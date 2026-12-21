@@ -1,0 +1,1307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NaamSaathi prototype</title>
+<meta name="claude:search" content="Clickable bilingual (English and Hindi) prototype of NaamSaathi, an online legal services website in India for Gazette name change, affidavits, newspaper publication, ID corrections, e-stamp paper, rental agreements and legal notices. It has an animated marketing site with a services catalogue, a how-it-works slider with app mockups, a documents checklist and pricing, order forms with OTP login and mock payment, a customer dashboard with live trackers, and an operations panel. Indigo, coral and peach design, like a modern startup service website.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Mukta:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#110f26);--ink:light-dark(#1b1836,#f3f1ff);--mut:light-dark(#5d5a7a,#b9b5da);
+--ind:#2e2a86;--ind2:light-dark(#3d38a8,#7d78ff);--deep:#1c1960;
+--peach:light-dark(#fff3ec,#1b1736);--app:light-dark(#f6f5fd,#0d0b20);--card:light-dark(#ffffff,#1a1736);--line:light-dark(#e8e5f5,#302b58);
+--coral:light-dark(#e2401f,#ff7a5f);--coralbg:light-dark(#ffe6de,#3a1f2a);
+--ok:light-dark(#137a52,#4fd39c);--okbg:light-dark(#e2f6ec,#16352b);--warn:light-dark(#9a5b00,#f5b84a);--warnbg:light-dark(#fff3da,#3a2e12);
+--bad:light-dark(#c0262d,#ff7b80);--badbg:light-dark(#fde4e4,#3d1a1f);--soft:light-dark(#f3f1fc,#221e45);
+--sh:0 1px 2px rgba(27,24,54,.06),0 12px 32px -12px rgba(46,42,134,.22);--sh2:0 2px 4px rgba(27,24,54,.08),0 24px 48px -16px rgba(46,42,134,.35)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:80px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Mukta,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,h4{font-family:"Baloo 2",Mukta,system-ui,sans-serif;line-height:1.08;margin:0 0 .4em}
+h1{font-size:clamp(36px,5.2vw,56px);font-weight:800;letter-spacing:-.01em}
+h2{font-size:clamp(30px,3.8vw,44px);font-weight:800}
+h3{font-size:22px;font-weight:700}
+p{margin:0 0 .8em}
+a{color:inherit}
+img,svg{max-width:100%}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+.band{padding-block:clamp(56px,7vw,104px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+.head{max-width:760px;margin:0 auto 40px;text-align:center}
+.head p{color:var(--mut);font-size:18px}
+.kick{display:inline-flex;align-items:center;gap:8px;color:var(--coral);font-weight:700;font-size:15px;margin-bottom:10px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:48px;padding:10px 24px;border-radius:14px;border:2px solid transparent;font-weight:700;text-decoration:none;background:linear-gradient(135deg,#ff6a47,#e2401f);color:#fff;box-shadow:0 8px 20px -8px rgba(226,64,31,.7);position:relative;overflow:hidden}
+.btn.ghost{background:transparent;border-color:currentColor;color:inherit;box-shadow:none}
+.btn.light{background:var(--soft);color:var(--ink);box-shadow:none}
+.btn.white{background:#fff;color:var(--ind);box-shadow:none}
+.btn.sm{min-height:44px;padding:6px 16px;font-size:15px}
+.mut{color:var(--mut)}
+.small{font-size:14px}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:3px 12px;border-radius:99px;font-size:14px;font-weight:600;background:var(--soft);white-space:nowrap}
+.pill.ok{background:var(--okbg);color:var(--ok)}.pill.warn{background:var(--warnbg);color:var(--warn)}.pill.bad{background:var(--badbg);color:var(--bad)}.pill.cor{background:var(--coralbg);color:var(--coral)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:24px;box-shadow:var(--sh)}
+.grid{display:grid;gap:20px}
+input[type=text],input[type=email],input[type=tel],select,textarea{width:100%;min-height:50px;padding:10px 14px;border:1.5px solid var(--line);border-radius:14px;background:var(--bg)}
+input:focus,select:focus,textarea:focus{border-color:var(--ind2)}
+textarea{min-height:96px}
+label.f{display:block;font-weight:600;margin:16px 0 6px}
+.err{color:var(--bad);font-size:15px;margin-top:6px}
+[hidden]{display:none!important}
+.tile{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;flex:none;color:#fff;font-size:22px;background:linear-gradient(135deg,var(--g1,#7c6cff),var(--g2,#3d38a8));box-shadow:0 12px 22px -12px var(--g2,#3d38a8)}
+ul.inc{list-style:none;padding:0;margin:8px 0}
+ul.inc li{padding:5px 0 5px 30px;position:relative}
+ul.inc li::before{content:"\f00c";font-family:"Font Awesome 6 Free";font-weight:900;position:absolute;left:0;top:8px;width:20px;height:20px;border-radius:50%;background:var(--okbg);color:var(--ok);font-size:11px;display:grid;place-items:center}
+
+/* animations */
+@keyframes up{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes mq{to{transform:translateX(-50%)}}
+@keyframes fade{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes bar{from{width:12%}to{width:94%}}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(226,64,31,.5)}100%{box-shadow:0 0 0 14px rgba(226,64,31,0)}}
+@keyframes shine{from{left:-60%}to{left:130%}}
+@media(prefers-reduced-motion:no-preference){
+ .an{animation:up .8s cubic-bezier(.2,.7,.2,1) both;animation-delay:var(--d,0s)}
+ .chip{animation:bob 5s ease-in-out infinite;animation-delay:var(--d,0s)}
+ .rv{opacity:0;transform:translateY(30px);transition:opacity .75s ease,transform .75s cubic-bezier(.2,.7,.2,1);transition-delay:var(--d,0s)}
+ .rv.vis{opacity:1;transform:none}
+ .ring{animation:spin 50s linear infinite}
+ .mqt{animation:mq 70s linear infinite}
+ .mq:hover .mqt{animation-play-state:paused}
+ .dcard,.slide.on .mock{animation:fade .5s ease both}
+ .upbar i{animation:bar 2.2s ease-in-out infinite alternate}
+ .ptrk li.c>span{animation:pulse 1.6s infinite}
+ .btn::after{content:"";position:absolute;top:0;bottom:0;left:-60%;width:40%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent);transform:skewX(-20deg)}
+ .btn:hover::after{animation:shine .8s ease}
+ .btn,.opt,.svc,.svc .tile,.dtypes button,.plan,.kpi .tile{transition:transform .2s,box-shadow .2s,background .15s,border-color .15s}
+ .svc:hover,.plan:hover{transform:translateY(-6px);box-shadow:var(--sh2)}
+ .svc:hover .tile{transform:rotate(-8deg) scale(1.08)}
+ .btn:hover{transform:translateY(-2px)}
+ .ptrk li{transition:color .3s}
+}
+
+/* prototype strip */
+#proto{background:var(--coralbg);color:var(--ink);font-size:14px;padding:6px max(5vw,16px);display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
+#proto a{font-weight:600;text-decoration:none;padding:6px 10px;border-radius:8px;min-height:36px;display:inline-flex;align-items:center}
+#proto a.on{background:var(--coral);color:#fff}
+
+/* header */
+header{position:sticky;top:0;z-index:20;background:rgba(28,25,96,.94);backdrop-filter:saturate(1.4) blur(10px);color:#fff;padding:10px max(5vw,16px)}
+header .in{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:10px;text-decoration:none;font-family:"Baloo 2",sans-serif;font-weight:800;font-size:26px;color:#fff}
+.logo span{color:#ffb3a3}
+nav.top{display:flex;gap:2px;flex-wrap:wrap;margin-left:auto;align-items:center}
+nav.top a{color:#fff;text-decoration:none;padding:8px 12px;border-radius:10px;font-weight:500;min-height:44px;display:inline-flex;align-items:center}
+nav.top a:hover{background:rgba(255,255,255,.1)}
+.lang{min-height:44px;padding:6px 14px;border-radius:99px;border:1.5px solid rgba(255,255,255,.5);background:rgba(255,255,255,.08);color:#fff;font-weight:700;margin:0 6px;display:inline-flex;gap:8px;align-items:center}
+.lang:hover{background:rgba(255,255,255,.18)}
+@media(max-width:940px){nav.top a.hide{display:none}}
+
+/* hero */
+.hero{color:#fff;background:radial-gradient(55% 70% at 90% 0%,rgba(255,106,71,.45),transparent 65%),radial-gradient(50% 60% at 0% 100%,rgba(124,108,255,.55),transparent 60%),linear-gradient(160deg,#2e2a86,#1c1960);border-radius:0 0 clamp(28px,4vw,56px) clamp(28px,4vw,56px);padding-bottom:clamp(110px,10vw,150px)}
+.hero .in{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(28px,4vw,64px);align-items:center}
+.hero .tag{display:inline-flex;gap:8px;align-items:center;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);border-radius:99px;padding:6px 14px;font-size:15px;font-weight:600;margin-bottom:18px}
+.hero .tag .dot{width:8px;height:8px;border-radius:50%;background:#4fd39c;box-shadow:0 0 0 4px rgba(79,211,156,.25)}
+.hero p.lead{font-size:19px;color:#e3e1ff;max-width:34em}
+.qs{background:var(--card);color:var(--ink);border-radius:22px;padding:20px;margin-top:26px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:12px;align-items:end;max-width:660px;box-shadow:0 30px 60px -20px rgba(0,0,0,.45)}
+.qs label{font-weight:600;font-size:15px;display:block;margin-bottom:4px}
+.ticks{display:flex;flex-wrap:wrap;gap:10px 22px;margin-top:22px;color:#e3e1ff;font-size:16px}
+.ticks span{display:inline-flex;align-items:center;gap:8px}
+.ticks .fa-circle-check{color:#4fd39c;font-size:18px}
+.art{position:relative}
+.ringw{position:absolute;inset:-4% 2% 0 8%;pointer-events:none}
+.ring{width:100%;height:100%}
+.chip{position:absolute;display:flex;align-items:center;gap:10px;background:#fff;color:#1b1836;border-radius:14px;padding:10px 14px;font-weight:700;font-size:15px;box-shadow:0 18px 40px -12px rgba(0,0,0,.45)}
+.chip .ck{width:30px;height:30px;border-radius:50%;background:#e2f6ec;color:#137a52;display:grid;place-items:center;flex:none;font-size:14px}
+.chip small{display:block;font-weight:500;color:#5d5a7a;font-size:13px}
+.chip.a{left:-2%;top:6%}.chip.b{left:-4%;top:50%}.chip.c{right:-2%;bottom:-2%}
+@media(max-width:900px){.hero .in{grid-template-columns:minmax(0,1fr)}.qs{grid-template-columns:minmax(0,1fr)}.chip.a,.chip.b{left:0}}
+
+/* kpis */
+.kpiw{padding-inline:max(5vw,16px);position:relative;z-index:2;margin-top:-72px}
+.kpis{max-width:1240px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:24px;box-shadow:var(--sh2);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:8px}
+.kpi{padding:18px 22px;display:flex;gap:16px;align-items:center}
+.kpi+.kpi{border-left:1px solid var(--line)}
+.kpi b{font-family:"Baloo 2",sans-serif;font-size:36px;line-height:1;display:block;color:var(--ink)}
+.kpi .kl{color:var(--mut);font-size:15px;line-height:1.3;display:block}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media(max-width:900px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi+.kpi{border-left:0}}
+@media(max-width:460px){.kpis{grid-template-columns:minmax(0,1fr)}}
+
+/* services */
+.svcs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr));gap:18px}
+.svc{position:relative;display:flex;flex-direction:column;gap:8px;padding:24px;border-radius:22px;background:var(--card);border:1px solid var(--line);text-decoration:none;box-shadow:var(--sh);overflow:hidden}
+.svc .tile{margin-bottom:8px}
+.svc b{font-family:"Baloo 2",sans-serif;font-size:22px;line-height:1.1}
+.svc .ds{color:var(--mut);font-size:15px;flex:1}
+.svc .ft{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 10px;border-top:1px dashed var(--line);padding-top:12px;margin-top:6px}
+.svc em{font-style:normal;font-weight:700}
+.svc .go{color:var(--coral);font-weight:700;font-size:15px;white-space:nowrap;display:inline-flex;gap:6px;align-items:center}
+.svc.main{grid-column:span 2;background:radial-gradient(60% 90% at 100% 0%,rgba(255,106,71,.4),transparent 60%),linear-gradient(150deg,#3d38a8,#1c1960);color:#fff;border:0}
+.svc.main .ds{color:#dcdaff}.svc.main .tile{background:rgba(255,255,255,.16);box-shadow:none}.svc.main .ft{border-color:rgba(255,255,255,.25)}.svc.main .go{color:#ffb3a3}
+.svc.main .rib{position:absolute;top:18px;right:18px;background:#ffb3a3;color:#1c1960;font-weight:700;font-size:13px;padding:4px 12px;border-radius:99px}
+.svc.main ul{list-style:none;padding:0;margin:6px 0 4px;display:flex;flex-wrap:wrap;gap:6px 16px;color:#e3e1ff;font-size:15px}
+.svc.main li .fa-solid{color:#4fd39c;margin-right:6px}
+.svc.ask{background:var(--peach);border-style:dashed;box-shadow:none}
+@media(max-width:620px){.svc.main{grid-column:auto}}
+.grp{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 16px;align-items:baseline;margin:36px 0 16px}
+.grp h3{margin:0;font-size:26px}
+
+/* marquee */
+.mq{overflow:hidden;padding:14px 0;border-block:1px solid var(--line);background:var(--card);-webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
+.mqt{display:flex;width:max-content}
+.pcs{padding:6px 0}
+.pc{flex:none;width:260px;margin:0;padding:8px 22px;border-right:1px solid var(--line);text-align:center}
+.pm{height:240px;display:grid;place-items:center}
+.pm svg{width:216px;height:236px;display:block;overflow:visible}
+.pm img{width:210px;height:210px;object-fit:cover;border-radius:28px;box-shadow:var(--sh)}
+.pc figcaption b{display:block;font-family:"Baloo 2",Mukta,sans-serif;font-size:23px;line-height:1.1;margin-top:10px;color:var(--ink)}
+.pc figcaption span{display:block;color:var(--mut);font-size:14px;margin-top:2px}
+.plus{max-width:980px;margin:22px auto 0;text-align:center;color:var(--mut);font-size:15px}
+.plus b{color:var(--ink)}
+.cred{max-width:980px;margin:14px auto 0;font-size:13px;color:var(--mut)}
+.cred summary{font-size:14px;min-height:44px;justify-content:center;gap:8px}
+.cred ul{columns:2 260px;margin:8px 0 0;padding-left:18px}
+.cred a{color:inherit}
+
+/* how slider */
+.how{background:var(--app)}
+.slw{position:relative}
+.sl{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;border-radius:30px;box-shadow:var(--sh2)}
+.sl::-webkit-scrollbar{display:none}
+.slide{flex:0 0 100%;min-width:0;scroll-snap-align:start;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(24px,4vw,64px);align-items:center;padding:clamp(28px,5vw,60px);color:#fff;background:radial-gradient(50% 80% at 100% 0%,rgba(255,106,71,.42),transparent 60%),linear-gradient(150deg,#3d38a8,#1c1960)}
+.slide .sn{display:inline-flex;align-items:center;gap:10px;font-weight:700;color:#ffb3a3;margin-bottom:12px}
+.slide .sn .tile{width:44px;height:44px;font-size:18px;border-radius:14px}
+.slide h3{font-size:clamp(28px,3.4vw,40px);font-weight:800}
+.slide p{color:#dcdaff;font-size:18px;max-width:30em}
+.slide .day{display:inline-flex;gap:8px;align-items:center;background:rgba(255,255,255,.12);border-radius:99px;padding:6px 14px;font-weight:600;font-size:15px}
+.slnav{display:flex;align-items:center;justify-content:center;gap:16px;margin-top:22px}
+.slnav button.ar{width:50px;height:50px;border-radius:50%;border:1.5px solid var(--line);background:var(--card);color:var(--ink);box-shadow:var(--sh);display:grid;place-items:center}
+.dots{display:flex;gap:8px;align-items:center}
+.dots button{width:12px;height:12px;border-radius:99px;border:0;background:var(--line);padding:0;transition:width .3s,background .3s}
+.dots button[aria-current=true]{width:34px;background:var(--coral)}
+.dots button{min-height:12px}
+.dotsw{display:flex;align-items:center;min-height:44px;padding:0 6px}
+@media(max-width:820px){.slide{grid-template-columns:minmax(0,1fr)}}
+/* mockups */
+.mock{background:var(--card);color:var(--ink);border-radius:22px;box-shadow:0 30px 60px -20px rgba(0,0,0,.5);overflow:hidden}
+.mbar{display:flex;gap:6px;align-items:center;padding:12px 16px;background:var(--soft);border-bottom:1px solid var(--line);font-size:13px;color:var(--mut)}
+.mbar i.d{width:10px;height:10px;border-radius:50%;background:#ff6b6b;display:inline-block}.mbar i.d:nth-child(2){background:#fcc419}.mbar i.d:nth-child(3){background:#51cf66}
+.mbar b{margin-left:10px;font-weight:600}
+.mb{padding:18px}
+.mopts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.mopts div{border:2px solid var(--line);border-radius:14px;padding:12px;display:flex;gap:10px;align-items:center;font-weight:600;font-size:15px}
+.mopts div.on{border-color:var(--coral);background:var(--coralbg)}
+.mopts .fa-solid{color:var(--ind2);font-size:18px;width:22px;text-align:center}
+.mprice{display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding:12px 14px;background:var(--soft);border-radius:14px;font-weight:700}
+.mrow{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px dashed var(--line);font-size:15px}
+.mrow .di{width:40px;height:40px;border-radius:12px;background:var(--soft);color:var(--ind2);display:grid;place-items:center}
+.upbar{height:6px;border-radius:99px;background:var(--line);margin-top:6px;overflow:hidden}
+.upbar i{display:block;height:100%;width:60%;background:linear-gradient(90deg,#ff6a47,#e2401f);border-radius:99px}
+.paper{background:var(--soft);border-radius:14px;padding:16px;font-family:Georgia,serif}
+.paper .ln{height:7px;border-radius:4px;background:var(--line);margin:9px 0}
+.mbtns{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+.mbtns span{padding:10px 16px;border-radius:12px;font-weight:700;font-size:15px;background:var(--soft)}
+.mbtns span.p{background:linear-gradient(135deg,#ff6a47,#e2401f);color:#fff}
+.mtrk{list-style:none;padding:0;margin:0}
+.mtrk li{display:flex;gap:12px;align-items:center;padding:8px 0;font-size:15px;color:var(--mut)}
+.mtrk li .s{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;border:2px solid var(--line);font-size:12px;flex:none}
+.mtrk li.d{color:var(--ink)}.mtrk li.d .s{background:#1aa36f;border-color:#1aa36f;color:#fff}
+.mtrk li.c{color:var(--ink);font-weight:700}.mtrk li.c .s{border-color:var(--coral);color:var(--coral)}
+.wab{margin-top:12px;background:#e7f8ee;color:#145c37;border-radius:14px 14px 14px 4px;padding:10px 14px;font-size:14px;display:flex;gap:10px}
+.wab .fa-whatsapp{font-size:20px;color:#25a35a}
+.pdf{display:flex;gap:14px;align-items:center;padding:14px;border:1.5px solid var(--line);border-radius:16px}
+.pdf .fa-file-pdf{font-size:36px;color:#e03131}
+.idc{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+
+/* why */
+.tint{background:var(--peach)}
+.cmp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.cmp>div{background:var(--card);border-radius:22px;overflow:hidden;border:1px solid var(--line);box-shadow:var(--sh)}
+.cmp .bad{background:var(--badbg);color:var(--bad);padding:12px 20px;font-size:15px;font-weight:600;display:flex;gap:10px;align-items:center}
+.cmp .good{padding:18px 20px;display:flex;gap:14px}
+.cmp .good .fa-circle-check{color:#1aa36f;font-size:22px;margin-top:2px}
+.cmp .good b{display:block;font-family:"Baloo 2",sans-serif;font-size:21px;margin-bottom:4px;color:var(--ink)}
+.cmp .good span{color:var(--mut);font-size:15px}
+@media(max-width:900px){.cmp{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.cmp{grid-template-columns:minmax(0,1fr)}}
+
+/* tracker showcase */
+.show .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(28px,5vw,72px);align-items:center}
+.show ul{list-style:none;padding:0;margin:20px 0 26px}
+.show li{display:flex;gap:14px;align-items:center;padding:8px 0;font-size:18px;font-weight:500}
+.show li .tile{width:46px;height:46px;font-size:19px;border-radius:14px}
+.stage{position:relative;display:grid;place-items:center;padding:20px 0}
+.stage::before{content:"";position:absolute;width:min(440px,92%);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,rgba(124,108,255,.28),transparent 65%)}
+.phone{position:relative;width:min(310px,100%);background:#1b1836;border-radius:42px;padding:12px;box-shadow:var(--sh2)}
+.pscr{background:var(--card);border-radius:32px;padding:22px 18px;min-height:520px}
+.pscr .pb{display:flex;justify-content:space-between;align-items:center;font-size:14px;margin-bottom:6px}
+.pscr h4{font-size:20px;margin:6px 0 14px}
+.ptrk{list-style:none;padding:0;margin:0}
+.ptrk li{position:relative;padding:0 0 16px 36px;font-size:15px;color:var(--mut)}
+.ptrk li::before{content:"";position:absolute;left:11px;top:22px;bottom:-2px;width:2px;background:var(--line)}
+.ptrk li:last-child::before{display:none}
+.ptrk li>span{position:absolute;left:0;top:1px;width:24px;height:24px;border-radius:50%;border:2px solid var(--line);background:var(--card);display:grid;place-items:center;font-size:11px;color:transparent}
+.ptrk li.d{color:var(--ink)}.ptrk li.d>span{background:#1aa36f;border-color:#1aa36f;color:#fff}.ptrk li.d::before{background:#1aa36f}
+.ptrk li.c{color:var(--ink);font-weight:700}.ptrk li.c>span{border-color:var(--coral)}
+.notif{position:absolute;right:-8%;top:58%;width:min(260px,80%);background:var(--card);border-radius:18px;padding:12px 14px;box-shadow:var(--sh2);font-size:14px;display:flex;gap:10px}
+.notif .wa{width:36px;height:36px;border-radius:10px;background:#25a35a;color:#fff;display:grid;place-items:center;flex:none;font-size:20px}
+.notif b{display:block;font-size:13px;color:var(--mut)}
+@media(max-width:900px){.show .in{grid-template-columns:minmax(0,1fr)}.notif{right:0;top:auto;bottom:-4%}}
+
+/* pricing */
+.pricing{background:var(--app)}
+.plans{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:center}
+.plan{display:flex;flex-direction:column;border-radius:26px;padding:28px;background:var(--card);border:1px solid var(--line);box-shadow:var(--sh)}
+.plan.best{background:radial-gradient(70% 60% at 100% 0%,rgba(255,106,71,.45),transparent 60%),linear-gradient(160deg,#3d38a8,#1c1960);color:#fff;border:0;box-shadow:var(--sh2);padding-block:38px}
+.plan .ph{display:flex;gap:14px;align-items:center;margin-top:14px}
+.plan .price{font-family:"Baloo 2",sans-serif;font-size:48px;font-weight:800;line-height:1;margin-top:14px}
+.plan ul{list-style:none;padding:0;margin:18px 0;flex:1}
+.plan li{padding:7px 0 7px 30px;position:relative;font-size:16px}
+.plan li::before{content:"\f00c";font-family:"Font Awesome 6 Free";font-weight:900;position:absolute;left:0;top:9px;width:20px;height:20px;border-radius:50%;background:var(--okbg);color:var(--ok);font-size:11px;display:grid;place-items:center}
+.plan.best li::before{background:rgba(79,211,156,.2);color:#4fd39c}
+.plan li.no{color:var(--mut);opacity:.7}.plan li.no::before{content:"\f00d";background:var(--soft);color:var(--mut)}
+.plan.best .mut,.plan.best li.no{color:#c9c6f5}
+.plan .tm{background:var(--soft);border-radius:12px;padding:10px 14px;font-weight:600;font-size:15px;margin-bottom:16px;display:flex;gap:8px;align-items:center}
+.plan.best .tm{background:rgba(255,255,255,.12)}
+@media(max-width:900px){.plans{grid-template-columns:minmax(0,1fr)}}
+
+/* documents block */
+.dwrap{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.6fr);gap:24px;align-items:start}
+.dtypes{display:grid;gap:10px}
+.dtypes button{display:flex;gap:14px;align-items:center;text-align:left;border:1.5px solid var(--line);background:var(--card);border-radius:18px;padding:12px 16px;min-height:64px;box-shadow:var(--sh)}
+.dtypes button .ti{width:42px;height:42px;border-radius:12px;background:var(--soft);color:var(--ind2);display:grid;place-items:center;flex:none;font-size:18px}
+.dtypes button b{display:block;font-weight:700}
+.dtypes small{display:block;color:var(--mut);font-size:13px}
+.dtypes button .fa-chevron-right{margin-left:auto;color:var(--mut);font-size:13px}
+.dtypes button[aria-pressed=true]{border-color:transparent;background:linear-gradient(135deg,#3d38a8,#1c1960);color:#fff;box-shadow:var(--sh2)}
+.dtypes button[aria-pressed=true] .ti{background:rgba(255,255,255,.16);color:#fff}
+.dtypes button[aria-pressed=true] small,.dtypes button[aria-pressed=true] .fa-chevron-right{color:#c9c6f5}
+.dcard{background:var(--card);border:1px solid var(--line);border-radius:26px;box-shadow:var(--sh2);overflow:hidden}
+.dch{display:flex;gap:16px;align-items:center;flex-wrap:wrap;padding:22px 26px;background:linear-gradient(120deg,var(--peach),var(--card));border-bottom:1px solid var(--line)}
+.dch .tile{width:60px;height:60px;font-size:26px;border-radius:18px}
+.dch .cnt{margin-left:auto}
+.ditems{list-style:none;margin:0;padding:6px 26px}
+.ditem{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:16px;align-items:center;padding:16px 0;border-bottom:1px dashed var(--line)}
+.ditem:last-child{border-bottom:0}
+.ditem .di{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;background:var(--soft);color:var(--ind2);font-size:21px}
+.ditem.x .di{background:var(--coralbg);color:var(--coral)}
+.ditem b{display:block;line-height:1.3}
+.ditem .h{color:var(--mut);font-size:15px;display:block;margin-top:2px}
+.dtips{display:flex;flex-wrap:wrap;gap:12px 24px;padding:18px 26px;background:var(--soft);align-items:center}
+.dtips>span{display:inline-flex;gap:8px;align-items:center;font-weight:600;font-size:15px}
+.dtips>span .fa-solid{color:var(--coral)}
+.dtips .btn{margin-left:auto}
+@media(max-width:900px){.dwrap{grid-template-columns:minmax(0,1fr)}.dtypes{display:flex;overflow-x:auto;scroll-snap-type:x proximity;padding:4px 2px 10px}.dtypes button{flex:none;scroll-snap-align:start}.dtypes small,.dtypes .fa-chevron-right{display:none!important}}
+@media(max-width:560px){.ditem{grid-template-columns:44px minmax(0,1fr)}.ditem .di{width:44px;height:44px}.ditem .pill{grid-column:2;justify-self:start}.ditems,.dch,.dtips{padding-inline:18px}.dtips .btn{margin-left:0}}
+
+/* faq */
+.fq{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.4fr);gap:clamp(24px,5vw,64px);align-items:start}
+@media(max-width:860px){.fq{grid-template-columns:minmax(0,1fr)}}
+.help{background:linear-gradient(150deg,#3d38a8,#1c1960);color:#fff;border-radius:22px;padding:24px;margin-top:20px}
+.help p{color:#dcdaff}
+.help .fa-whatsapp{font-size:22px;color:#4fd39c}
+details{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:4px 20px;margin-bottom:12px;box-shadow:var(--sh)}
+summary{font-weight:700;font-size:18px;cursor:pointer;min-height:58px;display:flex;align-items:center;justify-content:space-between;gap:12px;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"\2b";font-family:"Font Awesome 6 Free";font-weight:900;width:32px;height:32px;border-radius:50%;background:var(--coralbg);color:var(--coral);display:grid;place-items:center;flex:none;font-size:14px;transition:transform .25s}
+details[open] summary::after{transform:rotate(45deg)}
+details p{margin:0 0 16px;color:var(--mut)}
+
+/* cta */
+.cta{background:radial-gradient(60% 120% at 0% 0%,rgba(255,106,71,.55),transparent 60%),linear-gradient(120deg,#3d38a8,#1c1960);color:#fff;border-radius:28px;padding:clamp(28px,5vw,56px);display:flex;flex-wrap:wrap;gap:20px;align-items:center;justify-content:space-between;box-shadow:var(--sh2)}
+.cta p{color:#e3e1ff;margin:0}
+.cta .bt{display:flex;gap:12px;flex-wrap:wrap}
+
+footer{background:#15133f;color:#c9c6f5}
+footer .in{display:grid;grid-template-columns:minmax(0,1.3fr) repeat(3,minmax(0,1fr));gap:28px}
+footer b{color:#fff;display:block;margin-bottom:8px}
+footer a{color:#e3e1ff;text-decoration:none;display:block;padding:4px 0}
+footer a:hover{color:#fff}
+.soc{display:flex;gap:10px;margin-top:14px}
+.soc a{width:44px;height:44px;border-radius:12px;background:rgba(255,255,255,.08);display:grid;place-items:center;padding:0}
+.soc a:hover{background:rgba(255,255,255,.16)}
+@media(max-width:900px){footer .in{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){footer .in{grid-template-columns:minmax(0,1fr)}}
+
+/* app views */
+main.appv{background:var(--app);min-height:70vh}
+.wz{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:900px){.wz{grid-template-columns:minmax(0,1fr)}}
+.crumb{font-size:15px;margin-bottom:12px}.crumb a{color:var(--mut)}
+.ghead{display:flex;gap:16px;align-items:center;margin-bottom:22px}
+.ghead .tile{width:64px;height:64px;font-size:28px;border-radius:20px}
+.prog{display:flex;gap:6px;margin:10px 0 22px}
+.prog span{flex:1;height:8px;border-radius:99px;background:var(--line)}
+.prog span.d{background:linear-gradient(90deg,#ff6a47,#e2401f)}
+.opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media(max-width:560px){.opts{grid-template-columns:minmax(0,1fr)}}
+.opt{text-align:left;border:2px solid var(--line);border-radius:16px;background:var(--card);padding:14px 16px;min-height:64px;display:flex;gap:14px;align-items:center}
+.opt .ti{width:42px;height:42px;border-radius:12px;background:var(--soft);color:var(--ind2);display:grid;place-items:center;flex:none;font-size:18px}
+.opt b{display:block;font-size:17px}
+.opt small{font-size:14px;color:var(--mut);display:block}
+.opt[aria-pressed=true]{border-color:var(--coral);background:var(--coralbg)}
+.opt[aria-pressed=true] .ti{background:var(--coral);color:#fff}
+.navb{display:flex;justify-content:space-between;gap:12px;margin-top:26px;flex-wrap:wrap}
+.gz{margin-top:16px;padding:16px;border-radius:14px;background:var(--soft);font-family:Georgia,serif;font-size:15px}
+.sum dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:0}
+.sum dt{color:var(--mut);font-size:15px}
+.sum dd{margin:0;font-weight:600;text-align:right}
+.sum .tot{border-top:2px solid var(--line);margin-top:12px;padding-top:12px;display:flex;justify-content:space-between;font-size:22px;font-weight:800;font-family:"Baloo 2",sans-serif}
+.chk{display:flex;gap:10px;align-items:flex-start;margin-top:14px}
+.chk input{width:22px;height:22px;margin-top:3px;flex:none;accent-color:#e2401f}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end}
+.modal{position:fixed;inset:0;background:rgba(10,8,30,.6);display:grid;place-items:center;z-index:50;padding:16px}
+.sheet{background:var(--card);border-radius:24px;max-width:430px;width:100%;padding:26px;box-shadow:var(--sh2)}
+.payopt{display:flex;gap:12px;align-items:center;border:1.5px solid var(--line);border-radius:14px;padding:12px;margin:8px 0;min-height:52px}
+.payopt .fa-solid{width:22px;text-align:center;color:var(--ind2)}
+.dash{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:22px;align-items:start}
+@media(max-width:900px){.dash{grid-template-columns:minmax(0,1fr)}}
+.trk{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(var(--n,9),minmax(0,1fr));gap:4px}
+.trk li{text-align:center;font-size:13px;line-height:1.25;color:var(--mut);position:relative;padding-top:44px}
+.trk li::before{content:"";position:absolute;top:17px;left:0;right:0;height:4px;background:var(--line)}
+.trk li>span{position:absolute;top:4px;left:50%;transform:translateX(-50%);width:30px;height:30px;border-radius:50%;background:var(--card);border:3px solid var(--line);display:grid;place-items:center;font-size:13px;font-weight:700;z-index:1}
+.trk li.d{color:var(--ink)}.trk li.d::before{background:#1aa36f}.trk li.d>span{background:#1aa36f;border-color:#1aa36f;color:#fff}
+.trk li.c{color:var(--ink);font-weight:700}.trk li.c>span{border-color:var(--coral);background:var(--coralbg);color:var(--coral);box-shadow:0 0 0 5px var(--coralbg)}
+@media(max-width:760px){.trk{grid-template-columns:minmax(0,1fr)}.trk li{text-align:left;padding:4px 0 16px 46px;font-size:15px}.trk li::before{top:0;bottom:0;left:14px;right:auto;width:4px;height:auto}.trk li>span{left:15px;top:0}}
+.next{background:radial-gradient(60% 120% at 100% 0%,rgba(255,106,71,.45),transparent 60%),linear-gradient(140deg,#3d38a8,#1c1960);color:#fff;border-radius:22px;padding:24px;display:flex;gap:16px;align-items:center;flex-wrap:wrap;justify-content:space-between;box-shadow:var(--sh2)}
+.next p{color:#dcdaff;margin:0}
+.next .btn.light{background:#fff;color:var(--ind)}
+.doc{display:grid;grid-template-columns:44px minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.doc .di{width:44px;height:44px;border-radius:12px;background:var(--soft);color:var(--ind2);display:grid;place-items:center}
+.doc small{display:block;color:var(--mut);font-size:13px}
+.up{position:relative;overflow:hidden}
+.up input{position:absolute;inset:0;opacity:0;cursor:pointer}
+@media(max-width:560px){.doc{grid-template-columns:44px minmax(0,1fr)}.doc .pill,.doc .up{grid-column:2;justify-self:start}}
+pre.draft{white-space:pre-wrap;font-family:Georgia,serif;font-size:15px;background:var(--soft);border-radius:14px;padding:16px;margin:8px 0 14px}
+.log{list-style:none;padding:0;margin:0;font-size:15px}
+.log li{padding:8px 0;border-bottom:1px dashed var(--line)}
+.log time{color:var(--mut);font-size:13px;display:block}
+.mgr{display:flex;gap:14px;align-items:center}
+.mgr .av{width:52px;height:52px;border-radius:50%;background:linear-gradient(135deg,#ff6a47,#e2401f);color:#fff;display:grid;place-items:center;font-weight:800;font-size:20px;flex:none}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.stats>div{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:var(--sh);display:flex;gap:14px;align-items:center}
+.stats b{display:block;font-family:"Baloo 2",sans-serif;font-size:36px;line-height:1}
+.stats .hot{background:var(--badbg);border-color:transparent}.stats .hot b{color:var(--bad)}
+@media(max-width:900px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.stats{grid-template-columns:minmax(0,1fr)}}
+.flt{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:20px 0 12px}
+.flt input[type=text]{max-width:300px}.flt select{max-width:300px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;color:var(--mut);font-weight:600;padding:12px 8px;border-bottom:2px solid var(--line)}
+td{padding:12px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+tbody tr{cursor:pointer}
+tbody tr:hover,tbody tr.sel{background:var(--soft)}
+td.late{color:var(--bad);font-weight:700}
+.ops{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:22px;align-items:start}
+@media(max-width:1000px){.ops{grid-template-columns:minmax(0,1fr)}}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1b1836;color:#fff;padding:12px 20px;border-radius:14px;z-index:60;max-width:calc(100vw - 32px);font-weight:600;box-shadow:var(--sh2);display:flex;gap:10px;align-items:center}
+.toast .fa-circle-check{color:#4fd39c}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<svg id="mapdefs" width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><linearGradient id="mapg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff8a5c"/><stop offset="1" stop-color="#e2401f"/></linearGradient></defs></svg>
+<div id="proto"></div>
+<header id="hdr"></header>
+<main data-view="home" id="vhome"></main>
+<main data-view="apply" class="appv" hidden>
+<section class="band"><div class="in">
+<div class="crumb" id="wcrumb"></div>
+<div class="wz">
+<div class="card" id="wiz">
+<div class="mut small" id="wstep"></div>
+<div class="prog" id="wprog"></div>
+<div id="wbody"></div>
+<p class="err" id="werr" role="alert"></p>
+<div class="navb" id="wnav"><button class="btn light" type="button" data-a="back"></button><button class="btn" type="button" data-a="next"></button></div>
+</div>
+<aside class="card sum" id="wsum"></aside>
+</div>
+</div></section>
+</main>
+<main data-view="service" class="appv" hidden>
+<section class="band"><div class="in">
+<div id="gtop"></div>
+<div class="wz">
+<div class="card" id="gwiz">
+<div class="mut small" id="gstep"></div>
+<div class="prog" id="gprog"></div>
+<div id="gbody"></div>
+<p class="err" id="gerr" role="alert"></p>
+<div class="navb" id="gnav"><button class="btn light" type="button" data-a="back"></button><button class="btn" type="button" data-a="next"></button></div>
+</div>
+<aside class="card sum" id="gsum"></aside>
+</div>
+</div></section>
+</main>
+<main data-view="my-case" class="appv" hidden><section class="band"><div class="in" id="dash"></div></section></main>
+<main data-view="ops" class="appv" hidden><section class="band"><div class="in" id="opsv"></div></section></main>
+<footer class="band" id="ftr"></footer>
+<div class="modal" id="paym" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="payt" id="paysheet"></div></div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>'₹'+Math.round(n).toLocaleString('en-IN');
+const clean=s=>(s||'').trim().replace(/\s+/g,' ');
+const newNo=()=>'NS-'+(1000+Math.floor(Math.random()*9000));
+const RM=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+const fa=(c,b)=>`<i class="${b?'fa-brands':'fa-solid'} ${c}" aria-hidden="true"></i>`;
+
+/* ================= language ================= */
+const S={lang:'en',step:1,type:'',st:'',old:'',nw:'',more:false,old2:'',plan:'standard',pay:'full',mob:'',otpSent:false,otpOk:false,nm:'',em:'',paid:false,caseNo:'',dtab:'marriage',d:null,o:null,g:null,orders:[],oi:0,cur:'nc'};
+const hi=()=>S.lang==='hi';
+const B=p=>Array.isArray(p)?(hi()?(p[1]??p[0]):p[0]):(p??'');
+const T={
+ views:['Views:','पेज:'],proto:['Prototype for client review','क्लाइंट रिव्यू के लिए प्रोटोटाइप'],protoN:['Prices, names and numbers are samples.','कीमतें, नाम और नंबर सैंपल हैं।'],
+ vHome:['Website','वेबसाइट'],vApply:['Name change wizard','नाम बदलाव फ़ॉर्म'],vSvc:['Service order','सर्विस ऑर्डर'],vDash:['Customer dashboard','ग्राहक डैशबोर्ड'],vOps:['Ops panel','ऑप्स पैनल'],
+ nServices:['Services','सेवाएं'],nHow:['How it works','कैसे काम करता है'],nPricing:['Pricing','कीमत'],nFaq:['FAQ','सवाल-जवाब'],nOrders:['My orders','मेरे ऑर्डर'],nStart:['Start name change','नाम बदलना शुरू करें'],
+ langBtn:['हिंदी','English'],langAria:['Switch to Hindi','Switch to English'],
+ tag:['Gazette name change · 100% online','गजट नाम बदलाव · 100% ऑनलाइन'],
+ h1:['Change your name legally, and watch every step online','अपना नाम कानूनी रूप से बदलें, और हर कदम ऑनलाइन देखें'],
+ lead:['Affidavit, newspaper ad and Gazette notification handled for you. A fixed price before you pay, and a live tracker until your new name is published.','एफिडेविट, अख़बार में विज्ञापन और गजट नोटिफिकेशन, सब हम करते हैं। पेमेंट से पहले तय कीमत, और नया नाम छपने तक लाइव ट्रैकर।'],
+ qsType:['What happened?','क्या हुआ है?'],qsSt:['Your state','आपका राज्य'],qsBtn:['See my price','मेरी कीमत देखें'],selState:['Select state','राज्य चुनें'],
+ tk1:['Fixed price, no hidden charges','तय कीमत, कोई छिपा चार्ज नहीं'],tk2:['Name checked before you pay','पेमेंट से पहले नाम की जांच'],tk3:['You approve every draft','हर ड्राफ्ट आप मंज़ूर करते हैं'],tk4:['Updates on SMS and WhatsApp','SMS और WhatsApp पर अपडेट'],
+ chA:['Documents verified','दस्तावेज़ जांचे गए'],chAs:['Today, 11:20 am','आज, सुबह 11:20'],chB:['Draft approved','ड्राफ्ट मंज़ूर'],chBs:['By you, in one tap','आपने, एक टैप में'],chC:['Published in Gazette','गजट में प्रकाशित'],chCs:['PDF ready to download','PDF डाउनलोड के लिए तैयार'],
+ artGz:['Gazette notification','गजट नोटिफिकेशन'],artOld:['Old name','पुराना नाम'],artNew:['New name','नया नाम'],artPub:['PUBLISHED','प्रकाशित'],
+ k1:['legal services online','कानूनी सेवाएं ऑनलाइन'],k2:['states and UTs served','राज्य और केंद्र शासित प्रदेश'],k3:['online, no office visits','ऑनलाइन, दफ़्तर के चक्कर नहीं'],k4:['to place an order','में ऑर्डर'],min:[' min',' मिनट'],
+ svK:['Our services','हमारी सेवाएं'],svH:['Everything around your name, in one place','नाम से जुड़ा हर काम, एक ही जगह'],svP:['Fixed price, online form, document upload and a live tracker for every service.','हर सेवा में तय कीमत, ऑनलाइन फ़ॉर्म, दस्तावेज़ अपलोड और लाइव ट्रैकर।'],
+ g1:['Name change and corrections','नाम बदलाव और सुधार'],g1s:['Our main service and everything around it','हमारी मुख्य सेवा और उससे जुड़े काम'],g2:['Legal documents','कानूनी दस्तावेज़'],g2s:['Drafted, stamped and delivered to your door','ड्राफ्ट, स्टांप और घर तक डिलीवरी'],
+ from:['From','शुरुआत'],plusGst:['+ GST','+ GST'],orderNow:['Order now','ऑर्डर करें'],popular:['Most ordered','सबसे ज़्यादा ऑर्डर'],samplePrices:['Sample prices for client review. Final numbers to be confirmed.','क्लाइंट रिव्यू के लिए सैंपल कीमतें। अंतिम कीमतें तय होनी बाकी हैं।'],
+ mainL1:['Affidavit and notary','एफिडेविट और नोटरी'],mainL2:['Newspaper ad','अख़बार विज्ञापन'],mainL3:['Gazette filing','गजट फ़ाइलिंग'],mainL4:['Live tracking','लाइव ट्रैकिंग'],
+ askH:['Not sure which service you need?','समझ नहीं आ रहा कौन सी सेवा चाहिए?'],askP:['Tell us your situation on WhatsApp and we will suggest the right one, free.','WhatsApp पर अपनी स्थिति बताएं, हम मुफ़्त में सही सेवा सुझाएंगे।'],askB:['Chat on WhatsApp','WhatsApp पर बात करें'],
+ mqH:['We handle name changes for people living in','इन जगहों के लोगों का नाम बदलाव हम करते हैं'],stK:['Across India','पूरे भारत में'],stH:['Name change help in every state','हर राज्य में नाम बदलाव की मदद'],stP:['Wherever you live, the process is 100% online and originals are picked up from your door.','आप कहीं भी रहें, प्रक्रिया 100% ऑनलाइन है और ओरिजिनल आपके घर से लिए जाते हैं।'],plusL:['Also serving','इनमें भी सेवा:'],credH:['Photo and map credits','फ़ोटो और नक्शे का श्रेय'],credP:['Photos from Wikimedia Commons, used under the licences below and cropped to map shapes. Map outlines: svg-maps by Victor Cazanave, CC BY 4.0. Maps are illustrations, not official boundaries.','फ़ोटो Wikimedia Commons से, नीचे दिए लाइसेंस के तहत, नक्शे के आकार में काटे गए। नक्शे: svg-maps (Victor Cazanave), CC BY 4.0। नक्शे सिर्फ़ चित्र हैं, आधिकारिक सीमाएं नहीं।'],mqC:['Map outlines: svg-maps by Victor Cazanave, CC BY 4.0. For illustration only, not an official boundary map.','नक्शे: svg-maps (Victor Cazanave), CC BY 4.0। सिर्फ़ चित्र के लिए, आधिकारिक सीमा नक्शा नहीं।'],
+ howK:['How it works','कैसे काम करता है'],howH:['From order to Gazette in 5 steps','ऑर्डर से गजट तक, 5 कदम'],howP:['A look at the screens you will use. You only upload documents and approve drafts. We do the rest.','उन स्क्रीन की झलक जो आप इस्तेमाल करेंगे। आपको सिर्फ़ दस्तावेज़ अपलोड करने और ड्राफ्ट मंज़ूर करने हैं। बाकी हम करते हैं।'],
+ prev:['Previous slide','पिछली स्लाइड'],nextS:['Next slide','अगली स्लाइड'],goSlide:['Go to slide','स्लाइड पर जाएं'],
+ uploading:['Uploading…','अपलोड हो रहा है…'],reqChange:['Request change','बदलाव मांगें'],nextIds:['Next: update your IDs','अगला: अपने ID अपडेट करें'],yourCase:['Your case','आपका केस'],
+ whyK:['Why NaamSaathi','नामसाथी क्यों'],whyH:['Why people switch from local agents','लोग लोकल एजेंट छोड़कर हमें क्यों चुनते हैं'],whyP:['The problems customers keep reporting, and what we do instead.','ग्राहकों की आम शिकायतें, और हम उनके बदले क्या करते हैं।'],
+ shK:['Live tracking','लाइव ट्रैकिंग'],shH:['Track your name change like a parcel','अपने नाम बदलाव को पार्सल की तरह ट्रैक करें'],shP:['Every step shows in your account and reaches you on SMS and WhatsApp. No calling around to ask for status.','हर कदम आपके अकाउंट में दिखता है और SMS व WhatsApp पर आता है। स्टेटस पूछने के लिए बार-बार फ़ोन नहीं।'],
+ sh1:['A named case manager on WhatsApp','WhatsApp पर एक तय केस मैनेजर'],sh2:['Upload and re-upload documents from your phone','फ़ोन से दस्तावेज़ अपलोड और दोबारा अपलोड'],sh3:['Download the newspaper clipping and Gazette PDF','अख़बार की कटिंग और गजट PDF डाउनलोड'],
+ shBtn:['See a sample dashboard','सैंपल डैशबोर्ड देखें'],live:['Live','लाइव'],notifT:['WhatsApp · NaamSaathi','WhatsApp · नामसाथी'],notif:['Your newspaper ad is published. The clipping is in your account.','आपका अख़बार विज्ञापन छप गया है। कटिंग आपके अकाउंट में है।'],
+ prK:['Pricing','कीमत'],prH:['Gazette name change plans','गजट नाम बदलाव प्लान'],prP:['The price you see is the price you pay for a first-time name change. The government Gazette fee is paid at actuals.','पहली बार नाम बदलने के लिए जो कीमत दिखती है, वही देनी है। सरकारी गजट फ़ीस असल खर्च के अनुसार।'],
+ payFullS:['pay in full','पूरा भुगतान'],payHalfS:['pay in full or 50% now','पूरा या 50% अभी'],samplePT:['Sample prices and timelines for client review.','क्लाइंट रिव्यू के लिए सैंपल कीमतें और समय।'],
+ dcK:['Documents','दस्तावेज़'],dcH:['Documents you will need','आपको कौन से दस्तावेज़ चाहिए'],dcP:['Pick your situation to see the exact checklist. You upload these from your phone after payment.','सही चेकलिस्ट देखने के लिए अपनी स्थिति चुनें। पेमेंट के बाद ये फ़ोन से अपलोड करें।'],
+ dcFor:['Checklist for','चेकलिस्ट:'],extraTag:['Extra for this case','इस केस के लिए अतिरिक्त'],commonTag:['Needed for all','सबके लिए ज़रूरी'],tip1:['Phone photos are fine','फ़ोन की फ़ोटो चलेगी'],tip2:['JPG, PNG or PDF up to 5 MB','JPG, PNG या PDF, 5 MB तक'],tip3:['Originals picked up from home','ओरिजिनल घर से लिए जाएंगे'],dcStart:['Start with this case','इसी केस से शुरू करें'],
+ fqK:['FAQ','सवाल-जवाब'],fqH:['Questions people ask','अक्सर पूछे जाने वाले सवाल'],fqHelp:['Still unsure?','अब भी कोई सवाल?'],fqHelpP:['Talk to a name change expert on WhatsApp. Mon to Sat, 9 am to 7 pm.','WhatsApp पर नाम बदलाव विशेषज्ञ से बात करें। सोम से शनि, सुबह 9 से शाम 7।'],wa:['+91 55500 00000 (sample)','+91 55500 00000 (सैंपल)'],
+ ctaH:['Start your name change today','आज ही अपना नाम बदलना शुरू करें'],ctaP:['It takes about 2 minutes to place an order.','ऑर्डर करने में लगभग 2 मिनट लगते हैं।'],ctaB:['Browse all services','सभी सेवाएं देखें'],
+ ftP:['Online help with name change, corrections and everyday legal documents in India.','भारत में नाम बदलाव, सुधार और रोज़मर्रा के कानूनी दस्तावेज़ों के लिए ऑनलाइन मदद।'],
+ ftD:['NaamSaathi is a private service provider, not a government body or a law firm. Gazette publication is done by the Department of Publication, Government of India.','नामसाथी एक निजी सेवा प्रदाता है, कोई सरकारी संस्था या लॉ फ़र्म नहीं। गजट प्रकाशन भारत सरकार का प्रकाशन विभाग करता है।'],
+ contact:['Contact (sample)','संपर्क (सैंपल)'],hours:['Mon to Sat, 9 am to 7 pm','सोम से शनि, सुबह 9 से शाम 7'],refund:['Refund policy','रिफ़ंड नीति'],
+ pay:['Pay','भुगतान करें'],payProto:['Prototype only. On the live site this opens Razorpay checkout. No money is taken here.','सिर्फ़ प्रोटोटाइप। असली साइट पर यहाँ Razorpay चेकआउट खुलेगा। यहाँ कोई पैसा नहीं कटेगा।'],
+ upi:['UPI (GPay, PhonePe, Paytm)','UPI (GPay, PhonePe, Paytm)'],cardP:['Debit or credit card','डेबिट या क्रेडिट कार्ड'],nb:['Net banking','नेट बैंकिंग'],cancel:['Cancel','रद्द करें'],payNow:['Pay now','अभी भुगतान करें'],secure:['Payments are encrypted and processed by the gateway.','भुगतान एन्क्रिप्टेड है और गेटवे द्वारा प्रोसेस होता है।'],
+ back:['Back','पीछे'],cont:['Continue','आगे बढ़ें'],
+ stLbl:['State where you live now','आप अभी किस राज्य में रहते हैं'],stNote:['The price can depend on your state because stamp duty and notary charges differ.','कीमत आपके राज्य पर निर्भर कर सकती है क्योंकि स्टांप ड्यूटी और नोटरी शुल्क अलग होते हैं।'],
+ nmIntro:['Write the names exactly as you want them printed. We check the format as you type.','नाम ठीक वैसे लिखें जैसे छपवाना है। लिखते समय ही हम फ़ॉर्मेट जांचते हैं। नाम अंग्रेज़ी (English) अक्षरों में लिखें, क्योंकि गजट अंग्रेज़ी में छपता है।'],
+ oldLbl:['Old name (as on your ID proof)','पुराना नाम (जैसा ID प्रूफ़ में है)'],newLbl:['New name','नया नाम'],more:['My documents show more than one old name','मेरे दस्तावेज़ों में एक से ज़्यादा पुराने नाम हैं'],old2:['Other old name','दूसरा पुराना नाम'],
+ gzHow:['How it will read in the Gazette','गजट में ऐसा छपेगा'],gzWait:['A preview of the Gazette text appears here when both names look right.','दोनों नाम सही होने पर यहाँ गजट टेक्स्ट का प्रीव्यू दिखेगा।'],
+ eLetters:['Use English letters and spaces only. Numbers, dots, hyphens and symbols get rejected.','सिर्फ़ अंग्रेज़ी अक्षर और स्पेस इस्तेमाल करें। नंबर, डॉट, हाइफ़न और चिन्ह रिजेक्ट हो जाते हैं।'],eShort:['Name looks too short.','नाम बहुत छोटा लग रहा है।'],eBoth:['Enter both names.','दोनों नाम लिखें।'],eSame:['The new name must be different from the old name.','नया नाम पुराने नाम से अलग होना चाहिए।'],eOld2:['Enter your other old name, in English letters.','दूसरा पुराना नाम अंग्रेज़ी अक्षरों में लिखें।'],
+ eType:['Choose what happened.','चुनें कि क्या हुआ है।'],eState:['Choose your state.','अपना राज्य चुनें।'],eAgree:['Please tick the confirmation box.','कृपया पुष्टि वाले बॉक्स पर टिक करें।'],eMob:['Enter a valid 10-digit Indian mobile number.','सही 10 अंकों का भारतीय मोबाइल नंबर लिखें।'],eCode:['Enter the 6-digit code.','6 अंकों का कोड लिखें।'],eVerify:['Verify your mobile number first.','पहले अपना मोबाइल नंबर वेरिफ़ाई करें।'],eNm:['Enter your full name.','अपना पूरा नाम लिखें।'],eEm:['Enter a valid email address.','सही ईमेल पता लिखें।'],eAddr:['Enter the delivery address.','डिलीवरी का पता लिखें।'],
+ payHow:['How do you want to pay?','आप कैसे भुगतान करना चाहेंगे?'],payFull:['Pay in full now','अभी पूरा भुगतान करें'],payHalf:['Pay 50% now, rest when originals are collected','अभी 50% भुगतान, बाकी ओरिजिनल उठाते समय'],basicFull:['Basic is paid in full.','बेसिक प्लान में पूरा भुगतान होता है।'],
+ lgIntro:['No password. We send a 6-digit code by SMS or WhatsApp.','कोई पासवर्ड नहीं। हम SMS या WhatsApp पर 6 अंकों का कोड भेजते हैं।'],mob:['Mobile number','मोबाइल नंबर'],mobPh:['10-digit mobile','10 अंकों का मोबाइल'],send:['Send code','कोड भेजें'],resend:['Resend','दोबारा भेजें'],code:['Enter code','कोड डालें'],codePh:['6 digits','6 अंक'],verifyB:['Verify','वेरिफ़ाई करें'],anyCode:['Prototype: any 6 digits work.','प्रोटोटाइप: कोई भी 6 अंक चलेंगे।'],verified:['Mobile verified','मोबाइल वेरिफ़ाई हो गया'],fullName:['Your full name','आपका पूरा नाम'],emailL:['Email (for invoice and updates)','ईमेल (इनवॉइस और अपडेट के लिए)'],codeSent:['Code sent by SMS and WhatsApp (prototype)','SMS और WhatsApp पर कोड भेजा गया (प्रोटोटाइप)'],
+ lCase:['Case','केस'],lState:['State','राज्य'],lOld:['Old name','पुराना नाम'],lNew:['New name','नया नाम'],lPlan:['Plan','प्लान'],lMob:['Mobile','मोबाइल'],lSvc:['Service','सेवा'],lDeliv:['Delivery','डिलीवरी'],
+ promiseB:['Our promise:','हमारा वादा:'],promise:['if the Gazette office rejects your application because of a mistake we made, we re-file at no cost or refund the service fee.','अगर हमारी गलती से गजट ऑफ़िस आवेदन रिजेक्ट करता है, तो हम मुफ़्त में दोबारा फ़ाइल करेंगे या सर्विस फ़ीस लौटा देंगे।'],
+ agreeNC:['I confirm the names are correct and agree to the terms and refund policy.','मैं पुष्टि करता/करती हूँ कि नाम सही हैं और शर्तों व रिफ़ंड नीति से सहमत हूँ।'],agreeG:['I confirm these details are correct and agree to the terms and refund policy.','मैं पुष्टि करता/करती हूँ कि जानकारी सही है और शर्तों व रिफ़ंड नीति से सहमत हूँ।'],
+ paidH:['Payment received','भुगतान मिल गया'],caseIs:['Your case number is','आपका केस नंबर है'],orderIs:['Your order number is','आपका ऑर्डर नंबर है'],nextUp:['Next: upload your documents. It takes about 5 minutes from your phone.','अगला कदम: अपने दस्तावेज़ अपलोड करें। फ़ोन से लगभग 5 मिनट लगते हैं।'],gNextNone:['We have started on your order. You will get an SMS at every step.','हमने आपके ऑर्डर पर काम शुरू कर दिया है। हर कदम पर आपको SMS मिलेगा।'],goOrders:['Go to my orders','मेरे ऑर्डर पर जाएं'],
+ yourOrder:['Your order','आपका ऑर्डर'],fee:['Service fee','सर्विस फ़ीस'],gst:['GST 18%','GST 18%'],gzFee:['Gazette fee','गजट फ़ीस'],gzFeeV:['Govt fee at actuals, shown before you pay','सरकारी फ़ीस असल खर्च पर, पेमेंट से पहले दिखेगी'],total:['Total','कुल'],payNow50:['Pay now (50%)','अभी भुगतान (50%)'],help:['Need help? WhatsApp +91 55500 00000 (sample number)','मदद चाहिए? WhatsApp +91 55500 00000 (सैंपल नंबर)'],
+ whatGet:['What you get','आपको क्या मिलेगा'],time:['Time','समय'],docsNeed:['Documents needed','ज़रूरी दस्तावेज़'],govtCh:['Govt charges','सरकारी शुल्क'],stampVal:['Stamp value','स्टांप मूल्य'],
+ select:['Select','चुनें'],optional:['(optional)','(वैकल्पिक)'],courier:['Courier the original to me (free)','ओरिजिनल मुझे कूरियर करें (मुफ़्त)'],emailOnly:['Soft copy by email only','सिर्फ़ ईमेल पर सॉफ़्ट कॉपी'],addr:['Delivery address with PIN code','पिन कोड के साथ डिलीवरी पता'],courierS:['Courier','कूरियर'],emailS:['Email only','सिर्फ़ ईमेल'],
+ draftNote:['You will see the draft in your account and approve it before anything is final.','ड्राफ्ट आपके अकाउंट में दिखेगा और अंतिम होने से पहले आप उसे मंज़ूर करेंगे।'],
+ myOrders:['My orders','मेरे ऑर्डर'],newOrder:['New order','नया ऑर्डर'],sample:['sample','सैंपल'],orderL:['Order','ऑर्डर'],
+ upDocsP:['Clear photos from your phone are fine. We check each one within a working day.','फ़ोन से साफ़ फ़ोटो काफ़ी है। हम एक कार्य दिवस में हर दस्तावेज़ जांचते हैं।'],uploadNow:['Upload now','अभी अपलोड करें'],
+ checking:['We are checking your documents','हम आपके दस्तावेज़ जांच रहे हैं'],checkingP:['Usually done within one working day. You get an SMS when it is done.','आमतौर पर एक कार्य दिवस में हो जाता है। पूरा होने पर SMS आएगा।'],simVerify:['Prototype: simulate verification','प्रोटोटाइप: जांच पूरी करें'],
+ apprT:['Check and approve your drafts','अपने ड्राफ्ट जांचें और मंज़ूर करें'],apprP:['Read your affidavit and newspaper ad. Nothing is printed until you approve.','अपना एफिडेविट और अख़बार का विज्ञापन पढ़ें। आपकी मंज़ूरी के बिना कुछ प्रिंट नहीं होगा।'],reviewDrafts:['Review drafts','ड्राफ्ट देखें'],
+ noAction:['No action needed from you. We will message you at the next step.','आपको कुछ नहीं करना है। अगले कदम पर हम मैसेज करेंगे।'],simNext:['Prototype: next step','प्रोटोटाइप: अगला कदम'],
+ pubT:['Your new name is published','आपका नया नाम प्रकाशित हो गया'],pubP:['Download your Gazette notification. We can update your IDs next.','अपना गजट नोटिफिकेशन डाउनलोड करें। अब हम आपके ID अपडेट कर सकते हैं।'],dlGz:['Download Gazette PDF','गजट PDF डाउनलोड करें'],
+ docsH:['Documents','दस्तावेज़'],docsHint:['JPG, PNG or PDF, up to 5 MB each.','JPG, PNG या PDF, हर फ़ाइल 5 MB तक।'],pending:['Pending','बाकी'],review:['Under review','जांच जारी'],verifiedS:['Verified','जांचा गया'],upload:['Upload','अपलोड'],replace:['Replace','बदलें'],
+ draftsH:['Drafts','ड्राफ्ट'],draftsWait:['Your affidavit and newspaper ad appear here after your documents are verified.','दस्तावेज़ जांचे जाने के बाद आपका एफिडेविट और अख़बार विज्ञापन यहाँ दिखेगा।'],affH:['Affidavit','एफिडेविट'],adH:['Newspaper ad','अख़बार विज्ञापन'],draftSample:['Sample format. The final wording is prepared by our legal team for your case. Legal drafts are in English.','सैंपल फ़ॉर्मेट। अंतिम शब्द हमारी लीगल टीम आपके केस के अनुसार तैयार करेगी। कानूनी ड्राफ्ट अंग्रेज़ी में होते हैं।'],
+ approvedDrafts:['You approved these drafts','आपने ये ड्राफ्ट मंज़ूर कर दिए'],approveB:['Approve drafts','ड्राफ्ट मंज़ूर करें'],orChange:['Or tell us what to change','या बताएं क्या बदलना है'],chgPh:["e.g. Please add my father's name",'जैसे: मेरे पिता का नाम जोड़ें'],sendChg:['Send change request','बदलाव का अनुरोध भेजें'],
+ updH:['Now update your records','अब अपने रिकॉर्ड अपडेट करें'],updP:['We can do this for you, or you can follow these steps.','यह काम हम कर सकते हैं, या आप ये कदम अपना सकते हैं।'],letUs:['Let NaamSaathi update my IDs','नामसाथी से मेरे ID अपडेट करवाएं'],
+ mgrH:['Your case manager','आपका केस मैनेजर'],mgrN:['Ananya (sample)','अनन्या (सैंपल)'],mgrP:['WhatsApp +91 55500 00001 · replies 9 am to 7 pm','WhatsApp +91 55500 00001 · सुबह 9 से शाम 7 तक जवाब'],
+ payH:['Payments','भुगतान'],paidL:['Paid','भुगतान हुआ'],bal:['Balance','बाकी'],inv:['GST invoice','GST इनवॉइस'],actH:['Activity','गतिविधि'],
+ compT:['Completed','पूरा हुआ'],compP:['Everything for this order is done.','इस ऑर्डर का सारा काम पूरा हो गया।'],dlCopy:['Download copy','कॉपी डाउनलोड करें'],apprGT:['Check and approve your draft','अपना ड्राफ्ट जांचें और मंज़ूर करें'],apprGP:['Nothing is final until you approve it.','आपकी मंज़ूरी के बिना कुछ भी अंतिम नहीं होगा।'],reviewDraft:['Review draft','ड्राफ्ट देखें'],
+ draftH:['Draft','ड्राफ्ट'],draftWait:['Your draft appears here when it is ready.','ड्राफ्ट तैयार होते ही यहाँ दिखेगा।'],approvedDraft:['You approved this draft','आपने यह ड्राफ्ट मंज़ूर कर दिया'],approveDB:['Approve draft','ड्राफ्ट मंज़ूर करें'],detH:['Order details','ऑर्डर की जानकारी'],paymentH:['Payment','भुगतान'],draftFull:['The full draft prepared by our legal team appears here for you to read and approve.','हमारी लीगल टीम का पूरा ड्राफ्ट यहाँ पढ़ने और मंज़ूर करने के लिए दिखेगा।'],
+ tBig:['File is larger than 5 MB','फ़ाइल 5 MB से बड़ी है'],tDocsFirst:['All documents must be uploaded first','पहले सारे दस्तावेज़ अपलोड होने चाहिए'],tDraftFirst:['The draft must be approved first','पहले ड्राफ्ट मंज़ूर होना चाहिए'],tSms:['SMS and email sent to customer (prototype)','ग्राहक को SMS और ईमेल भेजा गया (प्रोटोटाइप)'],tDl:['On the live site this downloads your document','असली साइट पर यहाँ आपका दस्तावेज़ डाउनलोड होगा'],tInv:['On the live site this downloads your GST invoice','असली साइट पर यहाँ GST इनवॉइस डाउनलोड होगा'],tDlGz:['On the live site this downloads the Gazette PDF','असली साइट पर यहाँ गजट PDF डाउनलोड होगा'],tWrite:['Write what should change first','पहले लिखें क्या बदलना है'],tSentMgr:['Sent to your case manager','आपके केस मैनेजर को भेज दिया गया'],tDrafts:['SMS and email sent: drafts ready (prototype)','SMS और ईमेल भेजा गया: ड्राफ्ट तैयार (प्रोटोटाइप)'],tReason:['Add a reason for each rejected document','हर रिजेक्ट दस्तावेज़ का कारण लिखें'],
+ lgMgr:['Case manager Ananya assigned (sample).','केस मैनेजर अनन्या असाइन की गईं (सैंपल)।'],lgAllUp:['All documents uploaded. Sent for verification.','सारे दस्तावेज़ अपलोड हो गए। जांच के लिए भेजे गए।'],lgAllUpG:['All documents uploaded.','सारे दस्तावेज़ अपलोड हो गए।'],lgVer:['All documents verified. Drafts ready for your approval.','सारे दस्तावेज़ जांचे गए। ड्राफ्ट आपकी मंज़ूरी के लिए तैयार।'],lgApprNC:['You approved the affidavit and newspaper ad.','आपने एफिडेविट और अख़बार विज्ञापन मंज़ूर किया।'],lgApprG:['You approved the draft.','आपने ड्राफ्ट मंज़ूर किया।'],
+ opsH:['Orders','ऑर्डर'],opsSub:['Ops panel · logged in as Ananya (sample data)','ऑप्स पैनल · अनन्या के रूप में लॉग इन (सैंपल डेटा)'],stOpen:['Open orders','खुले ऑर्डर'],stWait:['Waiting on customer','ग्राहक का इंतज़ार'],stLate:['No update for 5+ days','5+ दिन से कोई अपडेट नहीं'],stDone:['Completed this month','इस महीने पूरे हुए'],
+ searchPh:['Search order, customer, details','ऑर्डर, ग्राहक या जानकारी खोजें'],allSvc:['All services','सभी सेवाएं'],onlyLate:['Only delayed','सिर्फ़ देरी वाले'],
+ thOrder:['Order','ऑर्डर'],thSvc:['Service','सेवा'],thCust:['Customer','ग्राहक'],thStatus:['Status','स्टेटस'],thDays:['Days','दिन'],thMgr:['Manager','मैनेजर'],
+ noMatch:['No orders match.','कोई ऑर्डर नहीं मिला।'],noDocs:['No documents needed for this service.','इस सेवा के लिए दस्तावेज़ नहीं चाहिए।'],reason:['Reason the customer will see','कारण जो ग्राहक देखेगा'],rejected:['Rejected','रिजेक्ट'],ordStatus:['Order status','ऑर्डर स्टेटस'],note:['Internal note','आंतरिक नोट'],notePh:['Only the team sees this','यह सिर्फ़ टीम देखती है'],save:['Save and notify customer','सेव करें और ग्राहक को बताएं'],close:['Close','बंद करें'],saveHint:['Saving sends an SMS and email to the customer with the new status.','सेव करने पर ग्राहक को नए स्टेटस के साथ SMS और ईमेल जाता है।'],selH:['Select an order','एक ऑर्डर चुनें'],selP:['Click a row to verify documents, change status and add notes. Rows in red have had no update for more than 5 days.','दस्तावेज़ जांचने, स्टेटस बदलने और नोट जोड़ने के लिए किसी लाइन पर क्लिक करें। लाल वाले 5 दिन से ज़्यादा से अपडेट नहीं हुए।']
+};
+const t=k=>B(T[k])||k;
+const F={
+ step:(n,m)=>hi()?`कदम ${n} / ${m}`:`Step ${n} of ${m}`,
+ payX:x=>hi()?`${fmt(x)} भुगतान करें`:`Pay ${fmt(x)}`,
+ chooseP:n=>hi()?`${n} चुनें`:`Choose ${n}`,
+ sent:(m,e)=>hi()?`यह +91 ${m} और ${e} पर भेज दिया गया है।`:`We have sent it to +91 ${m} and ${e}.`,
+ upDocs:(a,b)=>hi()?`अपने दस्तावेज़ अपलोड करें (${b} में से ${a} हो गए)`:`Upload your documents (${a} of ${b} done)`,
+ inProg:s=>hi()?`${s}: काम जारी है`:`${s}: in progress`,
+ balDue:x=>hi()?`ओरिजिनल उठाते समय ${x} की बाकी राशि देनी होगी।`:`Balance of ${x} is due when originals are collected.`,
+ fillIn:l=>hi()?`${l} भरें।`:`Fill in: ${l.toLowerCase()}.`,
+ oneOf:l=>hi()?`कम से कम एक चुनें: ${l}`:`Choose at least one: ${l.toLowerCase()}.`,
+ numOnly:l=>hi()?`${l}: सिर्फ़ अंक।`:`${l}: numbers only.`,
+ docN:n=>hi()?`${n} दस्तावेज़`:`${n} documents`,
+ slideN:(n,m)=>hi()?`कदम ${n} / ${m}`:`Step ${n} of ${m}`,
+ saved:(n,s)=>hi()?`${n}: "${s}" ग्राहक को SMS और ईमेल से भेजा गया (प्रोटोटाइप)`:`${n}: "${s}" sent to customer by SMS and email (prototype)`
+};
+const LG={
+ paid:(x,no)=>[`Payment of ${fmt(x)} received. Case ${no} created.`,`${fmt(x)} का भुगतान मिला। केस ${no} बनाया गया।`],
+ order:(x,no)=>[`Payment of ${fmt(x)} received. Order ${no} created.`,`${fmt(x)} का भुगतान मिला। ऑर्डर ${no} बनाया गया।`],
+ up:d=>[`Uploaded: ${d[0]}`,`अपलोड हुआ: ${d[1]||d[0]}`],
+ stage:s=>[s[0]+'.',(s[1]||s[0])+'।'],
+ chg:x=>[`Change request sent: ${x}`,`बदलाव का अनुरोध भेजा गया: ${x}`]
+};
+const now=()=>new Date().toLocaleString(hi()?'hi-IN':'en-IN',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+const toast=m=>{const el=$('#toast');el.innerHTML=fa('fa-circle-check')+' '+esc(m);el.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>el.hidden=true,2800)};
+
+/* ================= data ================= */
+const TYPES=[
+{id:'adult',ic:'fa-user',t:['Individual (adult)','व्यक्तिगत (वयस्क)'],d:['Any personal reason','कोई भी निजी कारण']},
+{id:'marriage',ic:'fa-heart',t:['After marriage','शादी के बाद'],d:['Take or add spouse surname','पति/पत्नी का सरनेम लें या जोड़ें']},
+{id:'divorce',ic:'fa-heart-crack',t:['After divorce','तलाक़ के बाद'],d:['Go back to an earlier name','पुराना नाम वापस लें']},
+{id:'minor',ic:'fa-child',t:['Minor (child)','नाबालिग (बच्चा)'],d:['Parents apply for a child under 18','18 से कम उम्र के बच्चे के लिए माता-पिता']},
+{id:'spelling',ic:'fa-spell-check',t:['Spelling correction','स्पेलिंग सुधार'],d:['Fix a wrong letter or initial','गलत अक्षर या इनिशियल ठीक करें']},
+{id:'govt',ic:'fa-building-columns',t:['Government employee','सरकारी कर्मचारी'],d:['Needs a department NOC','विभाग की NOC चाहिए']},
+{id:'religion',ic:'fa-hands-praying',t:['Religious conversion','धर्म परिवर्तन'],d:['New name after conversion','धर्म परिवर्तन के बाद नया नाम']},
+{id:'gender',ic:'fa-venus-mars',t:['Change of gender','लिंग परिवर्तन'],d:['Name and gender change','नाम और लिंग दोनों बदलें']}];
+const tname=id=>B((TYPES.find(x=>x.id===id)||{}).t);
+const COMMON=[['ID proof with old name (Aadhaar, PAN, Passport or Voter ID), self-attested','पुराने नाम वाला ID प्रूफ़ (आधार, PAN, पासपोर्ट या वोटर ID), स्व-सत्यापित'],['2 passport-size photos','2 पासपोर्ट साइज़ फ़ोटो'],['Address proof','पते का प्रमाण']];
+const EXTRA={adult:[],marriage:[['Marriage certificate','विवाह प्रमाण पत्र'],['Spouse ID proof','पति/पत्नी का ID प्रूफ़']],divorce:[['Divorce decree','तलाक़ की डिक्री']],minor:[['Child birth certificate','बच्चे का जन्म प्रमाण पत्र'],["Both parents' ID proofs",'माता-पिता दोनों के ID प्रूफ़']],spelling:[['A document with the correct spelling','सही स्पेलिंग वाला दस्तावेज़'],['A document with the wrong spelling','गलत स्पेलिंग वाला दस्तावेज़']],govt:[['NOC from your department','आपके विभाग से NOC']],religion:[['Conversion certificate or declaration','धर्म परिवर्तन प्रमाण पत्र या घोषणा']],gender:[['Medical certificate','मेडिकल सर्टिफ़िकेट']]};
+const docsFor=x=>[...COMMON,...(EXTRA[x]||[])];
+const DOCMETA={
+ [COMMON[0][0]]:['fa-address-card',['Must show your old name. Sign the copy (self-attested).','पुराना नाम दिखना चाहिए। कॉपी पर साइन करें (स्व-सत्यापित)।']],
+ [COMMON[1][0]]:['fa-image-portrait',['Recent, white background. A phone photo works for now.','हाल की, सफ़ेद बैकग्राउंड वाली। अभी फ़ोन की फ़ोटो भी चलेगी।']],
+ [COMMON[2][0]]:['fa-house',['Aadhaar, electricity bill, rent agreement or bank statement.','आधार, बिजली का बिल, रेंट एग्रीमेंट या बैंक स्टेटमेंट।']],
+ 'Marriage certificate':['fa-certificate',['Or a wedding card with a photo, if not registered.','रजिस्टर्ड नहीं है तो फ़ोटो के साथ शादी का कार्ड।']],
+ 'Spouse ID proof':['fa-id-badge',['Any government ID of your husband or wife.','पति या पत्नी का कोई भी सरकारी ID।']],
+ 'Divorce decree':['fa-scale-balanced',['Final court order of divorce.','तलाक़ का अंतिम कोर्ट आदेश।']],
+ 'Child birth certificate':['fa-baby',['Shows the name that is being changed.','जिसमें बदला जाने वाला नाम हो।']],
+ "Both parents' ID proofs":['fa-user-group',['Both parents sign the affidavit for a minor.','नाबालिग के एफिडेविट पर माता-पिता दोनों साइन करते हैं।']],
+ 'A document with the correct spelling':['fa-spell-check',['For example your 10th marksheet or passport.','जैसे 10वीं की मार्कशीट या पासपोर्ट।']],
+ 'A document with the wrong spelling':['fa-file-circle-xmark',['The document where the spelling is wrong.','वह दस्तावेज़ जिसमें स्पेलिंग गलत है।']],
+ 'NOC from your department':['fa-building-columns',['No objection letter from your office.','आपके ऑफ़िस से अनापत्ति पत्र।']],
+ 'Conversion certificate or declaration':['fa-hands-praying',['From the religious body, or a sworn declaration.','धार्मिक संस्था से, या शपथ लेकर घोषणा।']],
+ 'Medical certificate':['fa-file-medical',['From a government hospital, as per rules.','नियमों के अनुसार सरकारी अस्पताल से।']]
+};
+const dIcon=d=>(DOCMETA[d[0]]||['fa-file-lines'])[0];
+const STATES=[['Andhra Pradesh','आंध्र प्रदेश'],['Assam','असम'],['Bihar','बिहार'],['Chandigarh','चंडीगढ़'],['Chhattisgarh','छत्तीसगढ़'],['Delhi','दिल्ली'],['Goa','गोवा'],['Gujarat','गुजरात'],['Haryana','हरियाणा'],['Himachal Pradesh','हिमाचल प्रदेश'],['Jammu and Kashmir','जम्मू और कश्मीर'],['Jharkhand','झारखंड'],['Karnataka','कर्नाटक'],['Kerala','केरल'],['Ladakh','लद्दाख'],['Madhya Pradesh','मध्य प्रदेश'],['Maharashtra','महाराष्ट्र'],['Odisha','ओडिशा'],['Puducherry','पुडुचेरी'],['Punjab','पंजाब'],['Rajasthan','राजस्थान'],['Tamil Nadu','तमिलनाडु'],['Telangana','तेलंगाना'],['Uttar Pradesh','उत्तर प्रदेश'],['Uttarakhand','उत्तराखंड'],['West Bengal','पश्चिम बंगाल'],['Other state or UT','अन्य राज्य या केंद्र शासित प्रदेश'],['I live outside India (NRI)','मैं भारत से बाहर रहता/रहती हूँ (NRI)']];
+const stName=v=>B(STATES.find(s=>s[0]===v)||v);
+const stOpts=sel=>STATES.map(s=>`<option value="${esc(s[0])}" ${sel===s[0]?'selected':''}>${esc(B(s))}</option>`).join('');
+const PLANS=[
+{id:'basic',ic:'fa-file-lines',g:['#22b8cf','#1c7ed6'],n:['Basic','बेसिक'],p:3999,part:false,time:['File ready in about 10 working days','लगभग 10 कार्य दिवस में फ़ाइल तैयार'],tag:['You post the final file yourself','फ़ाइल आप खुद भेजते हैं']},
+{id:'standard',ic:'fa-star',g:['#ff8a5c','#e2401f'],n:['Standard','स्टैंडर्ड'],p:6999,part:true,time:['Published in about 45 to 60 days','लगभग 45 से 60 दिन में प्रकाशित'],tag:['Most popular','सबसे लोकप्रिय'],best:true},
+{id:'premium',ic:'fa-crown',g:['#845ef7','#5f3dc4'],n:['Premium','प्रीमियम'],p:9499,part:true,time:['Published in about 25 to 35 days','लगभग 25 से 35 दिन में प्रकाशित'],tag:['Fastest, with priority follow-up','सबसे तेज़, प्राथमिकता के साथ']}];
+const FEAT=[[['Expert case review','विशेषज्ञ द्वारा केस की जांच'],1,1,1],[['Affidavit drafted and notarised','एफिडेविट ड्राफ्ट और नोटरी'],1,1,1],[['Newspaper ad in 1 paper','1 अख़बार में विज्ञापन'],1,1,1],[['Gazette file and CD prepared','गजट फ़ाइल और CD तैयार'],1,1,1],[['We submit to the Gazette office','गजट ऑफ़िस में हम जमा करते हैं'],0,1,1],[['Live tracking and objection reply','लाइव ट्रैकिंग और आपत्ति का जवाब'],0,1,1],[['Doorstep pickup of originals','ओरिजिनल घर से पिकअप'],0,1,1],[['Priority follow-up','प्राथमिकता से फ़ॉलो-अप'],0,0,1]];
+const plan=id=>PLANS.find(p=>p.id===id)||PLANS[1];
+const PAID=['Payment received','भुगतान मिला'];
+const STAGES=[PAID,['Documents uploaded','दस्तावेज़ अपलोड हुए'],['Documents verified','दस्तावेज़ जांचे गए'],['Draft approved','ड्राफ्ट मंज़ूर'],['Affidavit notarised','एफिडेविट नोटरी हुआ'],['Newspaper ad published','अख़बार में विज्ञापन छपा'],['Originals collected','ओरिजिनल लिए गए'],['Submitted to Gazette','गजट में जमा'],['Published in Gazette','गजट में प्रकाशित']];
+const OLD=['Old name','पुराना नाम'],NEW=['New name','नया नाम'],OTHER=['Other','अन्य'];
+const SV=[
+{id:'gazette',g:'nc',ic:'fa-newspaper',gr:['#7c6cff','#3d38a8'],n:['Gazette name change','गजट नाम बदलाव'],d:['Complete legal name change: affidavit, newspaper ad and Gazette notification, with live tracking.','पूरा कानूनी नाम बदलाव: एफिडेविट, अख़बार विज्ञापन और गजट नोटिफिकेशन, लाइव ट्रैकिंग के साथ।'],p:3999,from:1,main:1},
+{id:'affidavit-name',g:'nc',ic:'fa-file-signature',gr:['#7c6cff','#4a45c4'],n:['Name change affidavit only','सिर्फ़ नाम बदलाव एफिडेविट'],d:['Drafted, printed on e-stamp paper, notarised and couriered.','ड्राफ्ट, ई-स्टांप पेपर पर प्रिंट, नोटरी और कूरियर।'],p:999,deliv:1,draft:1,time:['2 to 3 working days','2 से 3 कार्य दिवस'],
+ inc:[['Drafted by our legal team','हमारी लीगल टीम द्वारा ड्राफ्ट'],['Printed on e-stamp paper of your state','आपके राज्य के ई-स्टांप पेपर पर प्रिंट'],['Notarised','नोटरी से सत्यापित'],['Soft copy by email, original by courier','ईमेल पर सॉफ़्ट कॉपी, कूरियर से ओरिजिनल']],
+ f:[['old',OLD,'name'],['nw',NEW,'name'],['reason',['Reason','कारण'],'sel',[['Marriage','शादी'],['Spelling correction','स्पेलिंग सुधार'],['Personal choice','निजी पसंद'],['Divorce','तलाक़'],OTHER]]],
+ docs:[['ID proof with old name','पुराने नाम वाला ID प्रूफ़']],
+ stages:[PAID,['Details checked','जानकारी जांची गई'],['Draft approved','ड्राफ्ट मंज़ूर'],['Printed and notarised','प्रिंट और नोटरी'],['Dispatched','भेजा गया'],['Delivered','डिलीवर हुआ']]},
+{id:'newspaper',g:'nc',ic:'fa-bullhorn',gr:['#ff8a5c','#e2401f'],n:['Newspaper publication only','सिर्फ़ अख़बार में प्रकाशन'],d:['Name change notice in a daily newspaper. Clipping and full page sent to you.','दैनिक अख़बार में नाम बदलाव की सूचना। कटिंग और पूरा पेज आपको भेजा जाता है।'],p:1499,per:['per newspaper','प्रति अख़बार'],draft:1,time:['2 to 4 days','2 से 4 दिन'],
+ inc:[['Ad text in the format the Gazette accepts','गजट द्वारा मान्य फ़ॉर्मेट में विज्ञापन'],['Booked in a daily of your choice','आपकी पसंद के दैनिक अख़बार में बुकिंग'],['Clipping and full page sent to you','कटिंग और पूरा पेज आपको भेजा जाता है']],
+ f:[['old',OLD,'name'],['nw',NEW,'name'],['city',['City of publication','प्रकाशन का शहर'],'text'],['lang',['Newspaper language','अख़बार की भाषा'],'sel',[['English','अंग्रेज़ी'],['Hindi','हिंदी'],['Regional language','क्षेत्रीय भाषा']]],['papers',['Number of newspapers','अख़बारों की संख्या'],'sel',[['1'],['2']]]],
+ docs:[],
+ stages:[PAID,['Ad text approved','विज्ञापन टेक्स्ट मंज़ूर'],['Ad booked','विज्ञापन बुक'],['Published','प्रकाशित'],['Clipping sent','कटिंग भेजी गई']]},
+{id:'gazette-file',g:'nc',ic:'fa-folder-open',gr:['#3bc9db','#1c7ed6'],n:['Gazette file making (do it yourself)','गजट फ़ाइल तैयार करना (खुद जमा करें)'],d:['We prepare the complete Gazette file and CD. You submit it yourself.','हम पूरी गजट फ़ाइल और CD तैयार करते हैं। आप उसे खुद जमा करते हैं।'],p:2999,deliv:1,draft:1,time:['5 to 7 working days','5 से 7 कार्य दिवस'],
+ inc:[['Request letter and Gazette forms filled','अनुरोध पत्र और गजट फ़ॉर्म भरे जाते हैं'],['Every document checked against Gazette rules','हर दस्तावेज़ गजट नियमों के अनुसार जांचा जाता है'],['Text file and CD prepared','टेक्स्ट फ़ाइल और CD तैयार'],['Step-by-step guide to submit','जमा करने की स्टेप-बाय-स्टेप गाइड']],
+ f:[['old',OLD,'name'],['nw',NEW,'name'],['ctype',['Case type','केस का प्रकार'],'sel',TYPES.map(x=>x.t)]],
+ docs:COMMON,
+ stages:[PAID,['Documents uploaded','दस्तावेज़ अपलोड हुए'],['Documents verified','दस्तावेज़ जांचे गए'],['Draft approved','ड्राफ्ट मंज़ूर'],['File and CD prepared','फ़ाइल और CD तैयार'],['Dispatched to you','आपको भेजा गया']]},
+{id:'dob-correction',g:'nc',ic:'fa-calendar-check',gr:['#38d9a9','#0ca678'],n:['Date of birth or parent name correction','जन्म तिथि या माता-पिता के नाम में सुधार'],d:['Fix a wrong date of birth, father or mother name in your records.','अपने रिकॉर्ड में गलत जन्म तिथि, पिता या माता का नाम ठीक करवाएं।'],p:2499,draft:1,time:['15 to 45 days, depends on the office','15 से 45 दिन, ऑफ़िस पर निर्भर'],
+ inc:[['Case review by an expert','विशेषज्ञ द्वारा केस की जांच'],['Correction affidavit drafted and notarised','सुधार एफिडेविट ड्राफ्ट और नोटरी'],['Application filed with the right office','सही ऑफ़िस में आवेदन जमा'],['Status updates until it is corrected','सुधार होने तक स्टेटस अपडेट']],
+ f:[['doc',['Document to correct','किस दस्तावेज़ में सुधार'],'sel',[['Aadhaar','आधार'],['PAN'],['School certificate','स्कूल सर्टिफ़िकेट'],['Birth certificate','जन्म प्रमाण पत्र'],['Passport','पासपोर्ट'],OTHER]],['what',['What is wrong','क्या गलत है'],'sel',[['Date of birth','जन्म तिथि'],['Father name','पिता का नाम'],['Mother name','माता का नाम'],['Other detail','अन्य जानकारी']]],['wrong',['Wrong detail as printed','जो गलत छपा है'],'text'],['right',['Correct detail','सही जानकारी'],'text']],
+ docs:[['The document with the wrong detail','गलत जानकारी वाला दस्तावेज़'],['Proof of the correct detail (birth certificate or school record)','सही जानकारी का प्रमाण (जन्म प्रमाण पत्र या स्कूल रिकॉर्ड)'],['ID proof','ID प्रूफ़']],
+ stages:[PAID,['Documents uploaded','दस्तावेज़ अपलोड हुए'],['Documents verified','दस्तावेज़ जांचे गए'],['Affidavit approved','एफिडेविट मंज़ूर'],['Application filed','आवेदन जमा'],['Correction done','सुधार हो गया']]},
+{id:'id-update',g:'nc',ic:'fa-id-card',gr:['#fcc419','#f08c00'],n:['Update your IDs after a name change','नाम बदलने के बाद ID अपडेट'],d:['We file Aadhaar, PAN, passport, bank and other updates using your Gazette copy.','गजट कॉपी से आधार, PAN, पासपोर्ट, बैंक और बाकी अपडेट हम करवाते हैं।'],p:799,per:['per document','प्रति दस्तावेज़'],time:['7 to 30 days per document','प्रति दस्तावेज़ 7 से 30 दिन'],
+ inc:[['Forms filled for each document','हर दस्तावेज़ का फ़ॉर्म भरा जाता है'],['Appointment booked where needed','ज़रूरत पड़ने पर अपॉइंटमेंट बुक'],['Separate status for each document','हर दस्तावेज़ का अलग स्टेटस']],
+ f:[['ids',['Documents to update','कौन से दस्तावेज़ अपडेट करने हैं'],'multi',[['Aadhaar','आधार'],['PAN'],['Passport','पासपोर्ट'],['Voter ID','वोटर ID'],['Driving licence','ड्राइविंग लाइसेंस'],['Bank account','बैंक खाता']]],['gz',['Gazette notification number','गजट नोटिफिकेशन नंबर'],'text',null,1]],
+ docs:[['Gazette notification copy','गजट नोटिफिकेशन की कॉपी'],['Current ID cards to update','अपडेट होने वाले मौजूदा ID कार्ड'],['Recent photo','हाल की फ़ोटो']],
+ stages:[PAID,['Documents uploaded','दस्तावेज़ अपलोड हुए'],['Applications filed','आवेदन जमा'],['Updated','अपडेट हो गया']]},
+{id:'estamp',g:'legal',ic:'fa-stamp',gr:['#ff6b6b','#e03131'],n:['e-Stamp paper','ई-स्टांप पेपर'],d:['Official e-stamp paper of your state, printed and delivered to your door.','आपके राज्य का आधिकारिक ई-स्टांप पेपर, प्रिंट करके घर तक डिलीवर।'],p:149,per:['service fee + stamp value','सर्विस फ़ीस + स्टांप मूल्य'],deliv:1,time:['1 to 3 days','1 से 3 दिन'],
+ inc:[['Official e-stamp of your state','आपके राज्य का आधिकारिक ई-स्टांप'],['Printed with your parties and purpose','आपकी पार्टियों और उद्देश्य के साथ प्रिंट'],['Same-day dispatch for orders before 2 pm','दोपहर 2 बजे से पहले के ऑर्डर उसी दिन भेजे जाते हैं']],
+ f:[['den',['Stamp value','स्टांप मूल्य'],'sel',[['₹10'],['₹20'],['₹50'],['₹100'],['₹500']]],['p1',['First party name','पहली पार्टी का नाम'],'text'],['p2',['Second party name','दूसरी पार्टी का नाम'],'text'],['purpose',['Purpose','उद्देश्य'],'sel',[['Affidavit','एफिडेविट'],['Rental agreement','रेंट एग्रीमेंट'],['Agreement','एग्रीमेंट'],['Indemnity bond','इंडेम्निटी बॉन्ड'],OTHER]],['qty',['Quantity','संख्या'],'sel',[['1'],['2'],['3'],['5']]]],
+ docs:[],
+ stages:[PAID,['e-Stamp generated','ई-स्टांप बना'],['Printed','प्रिंट हुआ'],['Dispatched','भेजा गया'],['Delivered','डिलीवर हुआ']]},
+{id:'rent',g:'legal',ic:'fa-house-chimney',gr:['#4dabf7','#1971c2'],n:['Rental agreement','रेंट एग्रीमेंट'],d:['Drafted from your details, e-stamped, signed, with notary if you need it.','आपकी जानकारी से ड्राफ्ट, ई-स्टांप, साइन और ज़रूरत हो तो नोटरी।'],p:999,extra:['Stamp duty as per your state, added at actuals','आपके राज्य के अनुसार स्टांप ड्यूटी, असल खर्च पर'],deliv:1,draft:1,time:['1 to 2 days','1 से 2 दिन'],
+ inc:[['Agreement drafted from your details','आपकी जानकारी से एग्रीमेंट ड्राफ्ट'],['e-Stamped with the correct state duty','सही राज्य ड्यूटी के साथ ई-स्टांप'],['Signing by e-sign or at your door','ई-साइन या घर पर साइन'],['Notary on request','मांगने पर नोटरी']],
+ f:[['ll',['Landlord name','मकान मालिक का नाम'],'text'],['tn',['Tenant name','किरायेदार का नाम'],'text'],['rent',['Monthly rent (₹)','मासिक किराया (₹)'],'num'],['dep',['Security deposit (₹)','सिक्योरिटी डिपॉज़िट (₹)'],'num'],['dur',['Duration','अवधि'],'sel',[['11 months','11 महीने'],['12 months','12 महीने'],['24 months','24 महीने']]],['paddr',['Property address','प्रॉपर्टी का पता'],'text']],
+ docs:[['Landlord ID proof','मकान मालिक का ID प्रूफ़'],['Tenant ID proof','किरायेदार का ID प्रूफ़'],['Property ownership proof (optional)','प्रॉपर्टी के मालिकाना हक़ का प्रमाण (वैकल्पिक)']],
+ stages:[PAID,['Documents uploaded','दस्तावेज़ अपलोड हुए'],['Draft approved','ड्राफ्ट मंज़ूर'],['e-Stamped and printed','ई-स्टांप और प्रिंट'],['Signed','साइन हुआ'],['Delivered','डिलीवर हुआ']]},
+{id:'affidavit',g:'legal',ic:'fa-file-lines',gr:['#9775fa','#6741d9'],n:['Other affidavits','अन्य एफिडेविट'],d:['Address proof, income, gap year, lost document, one and same person and more.','पते का प्रमाण, आय, गैप ईयर, खोया दस्तावेज़, वन एंड सेम पर्सन और भी।'],p:699,deliv:1,draft:1,time:['2 to 3 working days','2 से 3 कार्य दिवस'],
+ inc:[['Drafted for your purpose','आपके उद्देश्य के लिए ड्राफ्ट'],['Printed on e-stamp paper','ई-स्टांप पेपर पर प्रिंट'],['Notarised and couriered','नोटरी और कूरियर']],
+ f:[['atype',['Affidavit type','एफिडेविट का प्रकार'],'sel',[['Address proof','पते का प्रमाण'],['Income declaration','आय घोषणा'],['Gap year (students)','गैप ईयर (छात्र)'],['Loss of document','दस्तावेज़ खोना'],['One and same person','वन एंड सेम पर्सन'],['Date of birth','जन्म तिथि'],OTHER]],['who',['Name of the person making it','एफिडेविट देने वाले का नाम'],'text'],['facts',['Short details','संक्षिप्त जानकारी'],'area']],
+ docs:[['ID proof','ID प्रूफ़']],
+ stages:[PAID,['Draft approved','ड्राफ्ट मंज़ूर'],['Printed and notarised','प्रिंट और नोटरी'],['Dispatched','भेजा गया'],['Delivered','डिलीवर हुआ']]},
+{id:'notice',g:'legal',ic:'fa-scale-balanced',gr:['#5c5f8a','#2b2a4c'],n:['Legal notice','लीगल नोटिस'],d:['Drafted and sent by an advocate, by Speed Post and email.','वकील द्वारा ड्राफ्ट करके स्पीड पोस्ट और ईमेल से भेजा जाता है।'],p:1999,draft:1,time:['Sent within 2 working days','2 कार्य दिवस में भेजा जाता है'],
+ inc:[['Drafted and signed by an advocate','वकील द्वारा ड्राफ्ट और साइन'],['Sent by Speed Post and email','स्पीड पोस्ट और ईमेल से भेजा जाता है'],['Delivery proof shared with you','डिलीवरी का प्रमाण आपको दिया जाता है'],['Advice on next steps','आगे के कदमों पर सलाह']],
+ f:[['ntype',['Type of notice','नोटिस का प्रकार'],'sel',[['Money recovery','पैसे की वसूली'],['Unpaid salary','बकाया वेतन'],['Cheque bounce','चेक बाउंस'],['Tenant or landlord','किरायेदार या मकान मालिक'],['Consumer complaint','उपभोक्ता शिकायत'],OTHER]],['to',['Send to (name)','किसे भेजना है (नाम)'],'text'],['amt',['Amount involved (₹)','संबंधित राशि (₹)'],'num',null,1],['facts',['What happened','क्या हुआ'],'area']],
+ docs:[['Proof (bills, chats, agreement or bank statement)','प्रमाण (बिल, चैट, एग्रीमेंट या बैंक स्टेटमेंट)']],
+ stages:[PAID,['Advocate drafting','वकील ड्राफ्ट कर रहे हैं'],['Draft approved','ड्राफ्ट मंज़ूर'],['Notice sent','नोटिस भेजा गया'],['Delivery confirmed','डिलीवरी की पुष्टि']]}
+];
+const svc=id=>SV.find(s=>s.id===id);
+const link=s=>s.id==='gazette'?'#apply':'#svc-'+s.id;
+const tile=(icon,g,brand)=>`<span class="tile" style="--g1:${g[0]};--g2:${g[1]}">${fa(icon,brand)}</span>`;
+const svTile=s=>tile(s.ic,s.gr);
+const optLabel=(f,v)=>{if(!f[3])return v;const o=f[3].find(x=>x[0]===v);return o?B(o):v};
+const fieldVal=(f,v)=>Array.isArray(v)?v.map(x=>optLabel(f,x)).join(', '):(f[2]==='sel'?optLabel(f,v):clean(v));
+const H=window.claude?.hot;
+let onPay=null;
+
+/* ================= motion helpers ================= */
+let io=null;
+function reveal(root){
+ const els=root.querySelectorAll('.rv:not(.vis)');
+ if(RM||!('IntersectionObserver' in window)){els.forEach(e=>e.classList.add('vis'));els.forEach(countUp);return}
+ if(!io)io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('vis');countUp(e.target);io.unobserve(e.target)}}),{threshold:.12,rootMargin:'0px 0px -40px 0px'});
+ els.forEach(e=>io.observe(e));
+}
+function countUp(el){
+ el.querySelectorAll('[data-n]').forEach(n=>{
+  const end=+n.dataset.n,suf=n.dataset.s||'';
+  if(RM){n.textContent=end+suf;return}
+  const t0=performance.now(),dur=1400;
+  const tick=tm=>{const p=Math.min(1,(tm-t0)/dur),v=Math.round(end*(1-Math.pow(1-p,3)));n.textContent=v+suf;if(p<1)requestAnimationFrame(tick)};
+  requestAnimationFrame(tick);
+ });
+}
+let ptT=null;
+function phoneLoop(){
+ clearInterval(ptT);if(RM)return;let i=5;
+ ptT=setInterval(()=>{const li=document.querySelectorAll('#ptrk li');if(!li.length)return;i=(i+1)%(li.length+2);li.forEach((x,j)=>{x.className=j<i?'d':j===i?'c':''})},1300);
+}
+let slT=null,slPause=false;
+function initSlider(){
+ clearInterval(slT);
+ const sl=$('#sl');if(!sl)return;
+ const n=sl.children.length;
+ const cur=()=>Math.round(sl.scrollLeft/Math.max(1,sl.clientWidth));
+ const mark=()=>{const c=cur();document.querySelectorAll('#dots button').forEach((b,i)=>b.setAttribute('aria-current',i===c));[...sl.children].forEach((s,i)=>{s.classList.toggle('on',i===c);s.setAttribute('aria-hidden',i!==c)})};
+ let raf=0;sl.addEventListener('scroll',()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(mark)});
+ const wrap=$('#slw');
+ wrap.addEventListener('mouseenter',()=>slPause=true);wrap.addEventListener('mouseleave',()=>slPause=false);
+ wrap.addEventListener('focusin',()=>slPause=true);wrap.addEventListener('focusout',()=>slPause=false);
+ wrap.addEventListener('keydown',e=>{if(e.key==='ArrowRight'){e.preventDefault();goSlide(cur()+1)}if(e.key==='ArrowLeft'){e.preventDefault();goSlide(cur()-1)}});
+ mark();
+ if(!RM)slT=setInterval(()=>{if(slPause||document.hidden||$('#vhome').hidden)return;goSlide((cur()+1)%n)},5500);
+}
+function goSlide(i){const sl=$('#sl');if(!sl)return;const n=sl.children.length;i=(i+n)%n;sl.scrollTo({left:i*sl.clientWidth,behavior:RM?'auto':'smooth'})}
+
+/* ================= chrome ================= */
+function rChrome(){
+ document.documentElement.lang=hi()?'hi':'en';
+ $('#proto').innerHTML=`<b>${t('proto')}</b><span class="mut">${t('protoN')}</span><span>${t('views')}</span><a href="#home" data-v="home">${t('vHome')}</a><a href="#apply" data-v="apply">${t('vApply')}</a><a href="#svc-rent" data-v="service">${t('vSvc')}</a><a href="#my-case" data-v="my-case">${t('vDash')}</a><a href="#ops" data-v="ops">${t('vOps')}</a>`;
+ $('#hdr').innerHTML=`<div class="in"><a class="logo" href="#home"><svg width="38" height="38" viewBox="0 0 38 38" aria-hidden="true"><defs><linearGradient id="lg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6a47"/><stop offset="1" stop-color="#e2401f"/></linearGradient></defs><rect width="38" height="38" rx="11" fill="url(#lg1)"/><path d="M10 27V11h3.2l8.6 10.6V11H25v16h-3.2L13.2 16.4V27z" fill="#fff"/><circle cx="30" cy="9" r="5" fill="#fff"/><path d="M27.6 9l1.6 1.6 3-3" stroke="#2e2a86" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>Naam<span>Saathi</span></a>
+ <nav class="top"><a class="hide" href="#services">${t('nServices')}</a><a class="hide" href="#how">${t('nHow')}</a><a class="hide" href="#pricing">${t('nPricing')}</a><a class="hide" href="#faq">${t('nFaq')}</a><a href="#my-case">${fa('fa-user')}&nbsp; ${t('nOrders')}</a><button class="lang" id="langb" type="button" aria-label="${t('langAria')}" lang="${hi()?'en':'hi'}">${fa('fa-language')} ${t('langBtn')}</button><a class="btn sm" href="#apply">${t('nStart')}</a></nav></div>`;
+ $('#ftr').innerHTML=`<div class="in">
+ <div><a class="logo" href="#home" style="padding:0">Naam<span>Saathi</span></a><p style="margin-top:12px">${t('ftP')}</p><p class="small">${t('ftD')}</p>
+ <div class="soc"><a href="#home" aria-label="Facebook">${fa('fa-facebook-f',1)}</a><a href="#home" aria-label="Instagram">${fa('fa-instagram',1)}</a><a href="#home" aria-label="YouTube">${fa('fa-youtube',1)}</a><a href="#home" aria-label="LinkedIn">${fa('fa-linkedin-in',1)}</a></div></div>
+ <div><b>${t('g1')}</b>${SV.filter(s=>s.g==='nc').map(s=>`<a href="${link(s)}">${B(s.n)}</a>`).join('')}</div>
+ <div><b>${t('g2')}</b>${SV.filter(s=>s.g==='legal').map(s=>`<a href="${link(s)}">${B(s.n)}</a>`).join('')}</div>
+ <div><b>${t('contact')}</b><p>${fa('fa-whatsapp',1)} +91 55500 00000<br>${fa('fa-envelope')} help@naamsaathi.com<br>${fa('fa-clock')} ${t('hours')}</p><a href="#my-case">${t('nOrders')}</a><a href="#faq">${t('refund')}</a></div></div>`;
+ $('#paysheet').innerHTML=`<h3 id="payt">${fa('fa-lock')} ${t('pay')} <span id="payamt"></span></h3><p class="small mut">${t('payProto')}</p>
+ <label class="payopt"><input type="radio" name="pm" checked> ${fa('fa-mobile-screen-button')} ${t('upi')}</label><label class="payopt"><input type="radio" name="pm"> ${fa('fa-credit-card')} ${t('cardP')}</label><label class="payopt"><input type="radio" name="pm"> ${fa('fa-building-columns')} ${t('nb')}</label>
+ <p class="small mut">${fa('fa-shield-halved')} ${t('secure')}</p>
+ <div class="navb"><button class="btn light" type="button" id="paycancel">${t('cancel')}</button><button class="btn" type="button" id="payok">${t('payNow')}</button></div>`;
+}
+$('#hdr').addEventListener('click',e=>{if(e.target.closest('#langb')){S.lang=hi()?'en':'hi';try{localStorage.setItem('ns-lang',S.lang)}catch(_){}renderAll(true)}});
+$('#paym').addEventListener('click',e=>{if(e.target.id==='paycancel')$('#paym').hidden=true;if(e.target.id==='payok'){$('#paym').hidden=true;onPay&&onPay()}});
+
+/* ================= website ================= */
+function heroArt(){
+ return `<div class="art an" style="--d:.25s"><div class="ringw"><svg class="ring" viewBox="0 0 400 400" aria-hidden="true"><circle cx="200" cy="200" r="194" fill="none" stroke="rgba(255,255,255,.28)" stroke-width="2" stroke-dasharray="3 12"/></svg></div>
+<svg viewBox="0 0 520 440" role="img" aria-label="${esc(t('artGz'))}" style="position:relative">
+<defs><linearGradient id="gl" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5a54d6"/><stop offset="1" stop-color="#2e2a86"/></linearGradient></defs>
+<circle cx="270" cy="215" r="200" fill="url(#gl)" opacity=".7"/><circle cx="270" cy="215" r="150" fill="#3a35a6" opacity=".55"/>
+<g transform="rotate(-8 140 190)"><rect x="58" y="70" width="170" height="220" rx="10" fill="#120f45" opacity=".5" transform="translate(8 12)"/><rect x="58" y="70" width="170" height="220" rx="10" fill="#f6f2ff"/>
+<rect x="58" y="70" width="170" height="44" rx="10" fill="#d9d2ff"/><rect x="58" y="100" width="170" height="14" fill="#d9d2ff"/>
+<text x="143" y="98" text-anchor="middle" font-family="Baloo 2,sans-serif" font-weight="800" font-size="15" fill="#2e2a86">e-STAMP ₹100</text>
+<text x="143" y="136" text-anchor="middle" font-family="Georgia,serif" font-size="13" font-weight="700" fill="#1b1836">AFFIDAVIT</text>
+<g fill="#c9c4e8"><rect x="76" y="148" width="134" height="6" rx="3"/><rect x="76" y="162" width="120" height="6" rx="3"/><rect x="76" y="176" width="128" height="6" rx="3"/><rect x="76" y="190" width="98" height="6" rx="3"/><rect x="76" y="204" width="116" height="6" rx="3"/></g>
+<path d="M80 252c10-14 18 8 28-4s14-10 22 2 12-6 20-2" stroke="#2e2a86" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+<circle cx="190" cy="250" r="22" fill="none" stroke="#ff5a3c" stroke-width="3"/><circle cx="190" cy="250" r="15" fill="none" stroke="#ff5a3c" stroke-width="1.5"/><text x="190" y="254" text-anchor="middle" font-size="9" font-weight="700" fill="#ff5a3c" font-family="Mukta,sans-serif">NOTARY</text></g>
+<g transform="rotate(5 300 150)"><rect x="236" y="52" width="150" height="150" rx="8" fill="#120f45" opacity=".5" transform="translate(8 12)"/><rect x="236" y="52" width="150" height="150" rx="8" fill="#efece4"/>
+<rect x="250" y="64" width="122" height="14" rx="2" fill="#3b3a40"/>
+<g fill="#bdb9ae"><rect x="250" y="86" width="56" height="5"/><rect x="250" y="96" width="56" height="5"/><rect x="250" y="106" width="50" height="5"/><rect x="250" y="116" width="56" height="5"/><rect x="250" y="126" width="44" height="5"/><rect x="250" y="136" width="56" height="5"/><rect x="250" y="146" width="52" height="5"/><rect x="250" y="156" width="56" height="5"/><rect x="250" y="166" width="40" height="5"/></g>
+<rect x="314" y="86" width="58" height="96" fill="#fff" stroke="#ff5a3c" stroke-width="2.5" stroke-dasharray="5 3"/>
+<text x="343" y="104" text-anchor="middle" font-size="9" font-weight="700" fill="#1b1836" font-family="Mukta,sans-serif">PUBLIC</text><text x="343" y="115" text-anchor="middle" font-size="9" font-weight="700" fill="#1b1836" font-family="Mukta,sans-serif">NOTICE</text>
+<g fill="#c9c4e8"><rect x="320" y="124" width="46" height="4"/><rect x="320" y="133" width="40" height="4"/><rect x="320" y="142" width="46" height="4"/><rect x="320" y="151" width="34" height="4"/><rect x="320" y="160" width="44" height="4"/></g></g>
+<rect x="268" y="196" width="196" height="206" rx="14" fill="#120f45" opacity=".55" transform="translate(10 14)"/><rect x="268" y="196" width="196" height="206" rx="14" fill="#ffffff"/>
+<rect x="268" y="196" width="196" height="42" rx="14" fill="#ffe4dc"/><rect x="268" y="224" width="196" height="14" fill="#ffe4dc"/>
+<text x="366" y="223" text-anchor="middle" font-family="Baloo 2,Mukta,sans-serif" font-weight="700" font-size="15" fill="#1b1836">${esc(t('artGz'))}</text>
+<text x="290" y="264" font-family="Mukta,sans-serif" font-size="13" fill="#5d5a7a">${esc(t('artOld'))}</text>
+<text x="290" y="284" font-family="Baloo 2,sans-serif" font-size="17" font-weight="700" fill="#8a87a3">Priya Kumari</text><line x1="290" y1="278" x2="392" y2="278" stroke="#8a87a3" stroke-width="1.5"/>
+<text x="290" y="312" font-family="Mukta,sans-serif" font-size="13" fill="#5d5a7a">${esc(t('artNew'))}</text>
+<text x="290" y="336" font-family="Baloo 2,sans-serif" font-size="24" font-weight="800" fill="#2e2a86">Priya Sharma</text>
+<g transform="rotate(-12 410 366)"><rect x="350" y="350" width="112" height="34" rx="8" fill="none" stroke="#137a52" stroke-width="3"/><text x="406" y="373" text-anchor="middle" font-family="Baloo 2,Mukta,sans-serif" font-weight="800" font-size="16" fill="#137a52">${esc(t('artPub'))}</text></g>
+</svg>
+<div class="chip a" style="--d:0s"><span class="ck">${fa('fa-check')}</span><div>${t('chA')}<small>${t('chAs')}</small></div></div>
+<div class="chip b" style="--d:1.6s"><span class="ck">${fa('fa-pen-nib')}</span><div>${t('chB')}<small>${t('chBs')}</small></div></div>
+<div class="chip c" style="--d:3.2s"><span class="ck">${fa('fa-file-circle-check')}</span><div>${t('chC')}<small>${t('chCs')}</small></div></div></div>`;
+}
+const STEPS=[
+ {ic:'fa-hand-pointer',g:['#7c6cff','#3d38a8'],t:['Pick your case in one tap','एक टैप में अपना केस चुनें'],p:['Marriage, minor, spelling correction and more. The price for your state shows right away, with GST and Gazette fee.','शादी, नाबालिग, स्पेलिंग सुधार और भी। आपके राज्य की कीमत GST और गजट फ़ीस के साथ तुरंत दिखती है।'],d:['2 minutes','2 मिनट']},
+ {ic:'fa-cloud-arrow-up',g:['#3bc9db','#1c7ed6'],t:['Upload documents from your phone','फ़ोन से दस्तावेज़ अपलोड करें'],p:['Take a photo or pick a PDF. Our team checks each document and marks it verified, or tells you exactly what to fix.','फ़ोटो खींचें या PDF चुनें। हमारी टीम हर दस्तावेज़ जांचकर "जांचा गया" मार्क करती है, या बताती है क्या ठीक करना है।'],d:['Day 1 to 2','दिन 1 से 2']},
+ {ic:'fa-file-signature',g:['#ff8a5c','#e2401f'],t:['Approve your draft before printing','प्रिंट से पहले ड्राफ्ट मंज़ूर करें'],p:['Read your affidavit and newspaper ad on screen. Ask for a change, or approve it in one tap.','अपना एफिडेविट और अख़बार विज्ञापन स्क्रीन पर पढ़ें। बदलाव मांगें, या एक टैप में मंज़ूर करें।'],d:['Day 2 to 4','दिन 2 से 4']},
+ {ic:'fa-truck-fast',g:['#38d9a9','#0ca678'],t:['We do the paperwork, you track it live','काग़ज़ी काम हम करते हैं, आप लाइव ट्रैक करें'],p:['Stamp paper, notary, newspaper ad and Gazette filing. Originals are picked up from your door. Every update reaches you on WhatsApp.','स्टांप पेपर, नोटरी, अख़बार विज्ञापन और गजट फ़ाइलिंग। ओरिजिनल घर से उठाए जाते हैं। हर अपडेट WhatsApp पर आता है।'],d:['Day 4 to 10','दिन 4 से 10']},
+ {ic:'fa-award',g:['#fcc419','#f08c00'],t:['Download your Gazette','अपना गजट डाउनलोड करें'],p:['Get the Gazette PDF in your account. Then let us update your Aadhaar, PAN and passport.','गजट PDF आपके अकाउंट में। फिर अपना आधार, PAN और पासपोर्ट हमसे अपडेट करवाएं।'],d:['As per plan','प्लान के अनुसार']}];
+function mockHTML(i){
+ const bar=x=>`<div class="mbar"><i class="d"></i><i class="d"></i><i class="d"></i><b>${x}</b></div>`;
+ if(i===0)return `<div class="mock">${bar('naamsaathi.com/apply')}<div class="mb"><b>${B(TITLES[0])}</b><div class="mopts" style="margin-top:12px">${['adult','marriage','minor','spelling'].map(id=>{const x=TYPES.find(y=>y.id===id);return `<div class="${id==='marriage'?'on':''}">${fa(x.ic)}${B(x.t)}</div>`}).join('')}</div><div class="mprice"><span>${B(PLANS[1].n)}</span><span>${fmt(6999)} + GST</span></div></div></div>`;
+ if(i===1)return `<div class="mock">${bar(t('docsH'))}<div class="mb">${[[COMMON[0],1],[COMMON[1],1],[EXTRA.marriage[0],0]].map(([d,ok])=>`<div class="mrow"><span class="di">${fa(dIcon(d))}</span><div>${esc(B(d)).slice(0,38)}${ok?'':`<div class="upbar"><i></i></div>`}</div>${ok?`<span class="pill ok">${fa('fa-check')} ${t('verifiedS')}</span>`:`<span class="pill warn">${t('uploading')}</span>`}</div>`).join('')}</div></div>`;
+ if(i===2)return `<div class="mock">${bar(t('affH'))}<div class="mb"><div class="paper"><b>AFFIDAVIT</b><div class="ln" style="width:92%"></div><div class="ln" style="width:80%"></div><div class="ln" style="width:88%"></div><div style="font-size:14px;margin:8px 0">I, PRIYA KUMARI … <b>PRIYA SHARMA</b></div><div class="ln" style="width:70%"></div><div class="ln" style="width:84%"></div></div><div class="mbtns"><span class="p">${fa('fa-check')} ${t('approveB')}</span><span>${fa('fa-pen')} ${t('reqChange')}</span></div></div></div>`;
+ if(i===3)return `<div class="mock">${bar(t('yourCase')+' · NS-1024')}<div class="mb"><ul class="mtrk">${STAGES.slice(3,8).map((s,j)=>`<li class="${j<2?'d':j===2?'c':''}"><span class="s">${j<2?fa('fa-check'):j+4}</span>${B(s)}</li>`).join('')}</ul><div class="wab">${fa('fa-whatsapp',1)}<span>${t('notif')}</span></div></div></div>`;
+ return `<div class="mock">${bar(t('dlGz'))}<div class="mb"><div class="pdf">${fa('fa-file-pdf')}<div style="flex:1"><b>Gazette_Priya_Sharma.pdf</b><div class="small mut">PDF · 1.2 MB</div></div><span class="pill ok">${fa('fa-download')}</span></div><div class="small mut" style="margin-top:16px">${t('nextIds')}</div><div class="idc">${[['Aadhaar','आधार'],['PAN'],['Passport','पासपोर्ट'],['Bank account','बैंक खाता']].map(x=>`<span class="pill">${fa('fa-id-card')} ${B(x)}</span>`).join('')}</div></div></div>`;
+}
+/* state map marquee */
+const MQS=['Delhi','Maharashtra','Uttar Pradesh','Karnataka','Tamil Nadu','Gujarat','Rajasthan','West Bengal','Telangana','Kerala','Punjab','Haryana','Madhya Pradesh','Bihar','Odisha','Andhra Pradesh','Jharkhand','Chhattisgarh','Assam','Uttarakhand','Himachal Pradesh','Jammu and Kashmir','Ladakh','Goa','Chandigarh','Sikkim','Arunachal Pradesh','Nagaland','Manipur','Mizoram','Tripura','Meghalaya','Andaman and Nicobar Islands','Puducherry'];
+const MQHI={'Andaman and Nicobar Islands':'अंडमान और निकोबार','Arunachal Pradesh':'अरुणाचल प्रदेश','Manipur':'मणिपुर','Meghalaya':'मेघालय','Mizoram':'मिज़ोरम','Nagaland':'नागालैंड','Sikkim':'सिक्किम','Tripura':'त्रिपुरा'};
+const PH=[
+ ['Delhi','delhi',['India Gate','इंडिया गेट'],'India_Gate_front.jpg','AKS.9955','CC BY-SA 4.0'],
+ ['Maharashtra','maharashtra',['Gateway of India, Mumbai','गेटवे ऑफ़ इंडिया, मुंबई'],'Mumbai_03-2016_30_Gateway_of_India.jpg','A.Savin','Free Art License'],
+ ['Karnataka','karnataka',['Virupaksha Temple, Hampi','विरुपाक्ष मंदिर, हम्पी'],'Wide_angle_of_Galigopuram_of_Virupaksha_Temple,_Hampi_(04)_(cropped).jpg','iMahesh','CC BY-SA 4.0'],
+ ['Tamil Nadu','tamilnadu',['Shore Temple, Mamallapuram','शोर मंदिर, महाबलीपुरम'],'Shore_Temple_-Mamallapuram_-Tamil_Nadu_-N-TN-C55.jpg','Swarna1311','CC BY-SA 4.0'],
+ ['Uttar Pradesh','uttarpradesh',['Taj Mahal, Agra','ताजमहल, आगरा'],'Taj_Mahal_(Edited).jpeg','Yann, edited by Jim Carter','CC BY-SA 4.0'],
+ ['West Bengal','westbengal',['Victoria Memorial, Kolkata','विक्टोरिया मेमोरियल, कोलकाता'],'Victoria_Memorial_situated_in_Kolkata.jpg','Subhrajyoti07','CC BY-SA 4.0'],
+ ['Rajasthan','rajasthan',['Hawa Mahal, Jaipur','हवा महल, जयपुर'],'East_facade_Hawa_Mahal_Jaipur_from_ground_level_(July_2022)_-_img_01.jpg','Chainwit.','CC BY-SA 4.0'],
+ ['Telangana','telangana',['Charminar, Hyderabad','चारमीनार, हैदराबाद'],'Charminar_Hyderabad_1.jpg','DidierTais','CC BY-SA 3.0'],
+ ['Punjab','punjab',['Golden Temple, Amritsar','स्वर्ण मंदिर, अमृतसर'],'The_Golden_Temple_of_Amrithsar_7.jpg','Shagil Kannur','CC BY-SA 4.0'],
+ ['Gujarat','gujarat',['Statue of Unity','स्टैच्यू ऑफ़ यूनिटी'],'Statue_of_Unity.jpg','Snehrashmi','CC BY-SA 4.0'],
+ ['Kerala','kerala',['Backwaters houseboat','बैकवाटर्स हाउसबोट'],'House_Boat_DSW.jpg','Augustus Binu','CC BY-SA 3.0'],
+ ['Madhya Pradesh','madhyapradesh',['Sanchi Stupa','सांची स्तूप'],'East_Gateway_-_Stupa_1_-_Sanchi_Hill_2013-02-21_4398.JPG','Biswarup Ganguly','CC BY 3.0'],
+ ['Odisha','odisha',['Konark Sun Temple','कोणार्क सूर्य मंदिर'],'Konarka_Temple.jpg','Subham9423','CC BY-SA 4.0'],
+ ['Bihar','bihar',['Mahabodhi Temple, Bodh Gaya','महाबोधि मंदिर, बोधगया'],'Mahabodhitemple.jpg','Bpilgrim','CC BY-SA 2.5']];
+let MAPS=null,mapP=null;
+const mqName=n=>hi()?(MQHI[n]||B(STATES.find(s=>s[0]===n)||n)):n;
+function mqHTML(){
+ const one=(r,hid)=>{const [n,f,lm]=r,m=MAPS&&MAPS[n];
+  const pic=m?`<svg viewBox="${m.vb}" aria-hidden="true"><use href="#sp-${m.id}" fill="rgba(46,42,134,.18)" transform="translate(${m.dx} ${m.dy})"/><image href="img/${f}.jpg" x="${m.b[0]}" y="${m.b[1]}" width="${m.b[2]}" height="${m.b[3]}" preserveAspectRatio="xMidYMid slice" clip-path="url(#c-${m.id})"/><use href="#sp-${m.id}" fill="none" stroke="#fff" stroke-width="${m.sw}" stroke-linejoin="round"/></svg>`:`<img src="img/${f}.jpg" alt="" loading="lazy">`;
+  return `<figure class="pc"${hid?' aria-hidden="true"':''}><div class="pm">${pic}</div><figcaption><b>${esc(mqName(n))}</b><span>${esc(B(lm))}</span></figcaption></figure>`};
+ return PH.map(r=>one(r,0)).join('')+PH.map(r=>one(r,1)).join('');
+}
+function loadMaps(){
+ if(mapP)return;
+ mapP=import('https://cdn.jsdelivr.net/npm/@svg-maps/india@2.0.0/index.js').then(m=>{
+  const data=m.default,NS='http://www.w3.org/2000/svg',defs=$('#mapdefs'),tmp=document.createElementNS(NS,'svg');
+  tmp.setAttribute('viewBox',data.viewBox);tmp.style.cssText='position:absolute;left:-9999px;top:0;width:612px;height:696px;visibility:hidden';
+  document.body.appendChild(tmp);const out={};
+  for(const loc of data.locations){
+   if(!PH.some(r=>r[0]===loc.name))continue;
+   const pa=document.createElementNS(NS,'path');pa.setAttribute('d',loc.path);tmp.appendChild(pa);
+   const b=pa.getBBox(),mx=Math.max(b.width,b.height),pad=mx*.05,id=String(loc.id).replace(/[^a-z0-9-]/gi,'');
+   const sp=document.createElementNS(NS,'path');sp.id='sp-'+id;sp.setAttribute('d',loc.path);defs.appendChild(sp);
+   const cp=document.createElementNS(NS,'clipPath');cp.id='c-'+id;const cpp=document.createElementNS(NS,'path');cpp.setAttribute('d',loc.path);cp.appendChild(cpp);defs.appendChild(cp);
+   out[loc.name]={id,b:[b.x,b.y,b.width,b.height],vb:`${b.x-pad} ${b.y-pad} ${b.width+pad*2} ${b.height+pad*2.6}`,dx:mx*.02,dy:mx*.035,sw:mx*.012};
+  }
+  tmp.remove();MAPS=out;const el=$('#mqt');if(el)el.innerHTML=mqHTML();
+ }).catch(()=>{});
+}
+function rHome(){
+ const card=(s,i)=>`<a class="svc rv${s.main?' main':''}" style="--d:${(i%4)*.08}s" href="${link(s)}">${s.main?`<span class="rib">${fa('fa-fire')} ${t('popular')}</span>`:''}${svTile(s)}<b>${B(s.n)}</b><span class="ds">${B(s.d)}</span>${s.main?`<ul>${['mainL1','mainL2','mainL3','mainL4'].map(k=>`<li>${fa('fa-circle-check')}${t(k)}</li>`).join('')}</ul>`:''}<div class="ft"><em>${s.from?t('from')+' ':''}${fmt(s.p)} ${t('plusGst')}${s.per?' · '+B(s.per):''}</em><span class="go">${t('orderNow')} ${fa('fa-arrow-right')}</span></div></a>`;
+ const why=[
+  [['No update after paying','पेमेंट के बाद कोई अपडेट नहीं'],['Live order tracker','लाइव ऑर्डर ट्रैकर'],['Every step in your account, on SMS and WhatsApp.','हर कदम आपके अकाउंट में, SMS और WhatsApp पर।']],
+  [['"Starting from" prices','"शुरुआत ₹..." वाली कीमतें'],['Fixed price before you pay','पेमेंट से पहले तय कीमत'],['GST and government fees shown separately.','GST और सरकारी फ़ीस अलग से दिखाई जाती है।']],
+  [['Rejected for a small mistake','छोटी गलती पर रिजेक्शन'],['Checks before you pay','पेमेंट से पहले जांच'],['Wrong name formats are caught on screen.','नाम की गलत फ़ॉर्मेटिंग स्क्रीन पर ही पकड़ी जाती है।']],
+  [['Spelling errors in documents','दस्तावेज़ों में स्पेलिंग की गलती'],['You approve every draft','हर ड्राफ्ट आप मंज़ूर करते हैं'],['Nothing is printed until you say yes.','आपकी हाँ के बिना कुछ भी प्रिंट नहीं होता।']],
+  [['Calls not answered','फ़ोन नहीं उठाया जाता'],['One named case manager','एक तय केस मैनेजर'],['Their name and WhatsApp number in your account.','उनका नाम और WhatsApp नंबर आपके अकाउंट में।']],
+  [['Refund fights','रिफ़ंड के लिए झगड़ा'],['Written re-filing promise','लिखित री-फ़ाइलिंग वादा'],['Our mistake means free re-filing or a refund.','हमारी गलती हुई तो मुफ़्त री-फ़ाइलिंग या रिफ़ंड।']]];
+ const faqs=[
+  [['Is the Gazette notification really needed?','क्या गजट नोटिफिकेशन सच में ज़रूरी है?'],['For a passport and most central government records, the Gazette notification is the accepted proof of a name change. The affidavit and newspaper ad are the first two steps of the same process.','पासपोर्ट और ज़्यादातर केंद्र सरकार के रिकॉर्ड के लिए गजट नोटिफिकेशन ही नाम बदलने का मान्य प्रमाण है। एफिडेविट और अख़बार का विज्ञापन इसी प्रक्रिया के पहले दो कदम हैं।']],
+  [['I live in another state, or abroad. Can I still apply?','मैं दूसरे राज्य या विदेश में रहता/रहती हूँ। क्या मैं आवेदन कर सकता/सकती हूँ?'],['Yes. Everything is online. Originals are picked up by courier, and NRIs can sign the affidavit at the nearest Indian mission.','हाँ। सब कुछ ऑनलाइन है। ओरिजिनल कूरियर से उठाए जाते हैं, और NRI नज़दीकी भारतीय दूतावास में एफिडेविट पर साइन कर सकते हैं।']],
+  [['What if the Gazette office raises an objection?','अगर गजट ऑफ़िस आपत्ति लगाए तो?'],['On Standard and Premium we reply and re-submit at no extra cost. You see the objection and our reply in your account.','स्टैंडर्ड और प्रीमियम में हम बिना अतिरिक्त शुल्क के जवाब देकर दोबारा जमा करते हैं। आपत्ति और हमारा जवाब आपके अकाउंट में दिखता है।']],
+  [['Can I order more than one service?','क्या मैं एक से ज़्यादा सेवाएं ऑर्डर कर सकता/सकती हूँ?'],['Yes. Every order gets its own tracker under My orders.','हाँ। हर ऑर्डर का अपना ट्रैकर "मेरे ऑर्डर" में दिखता है।']],
+  [['Who can see my documents?','मेरे दस्तावेज़ कौन देख सकता है?'],['Only you and your case manager. Files are stored privately and deleted 90 days after your order is completed.','सिर्फ़ आप और आपका केस मैनेजर। फ़ाइलें सुरक्षित रखी जाती हैं और ऑर्डर पूरा होने के 90 दिन बाद हटा दी जाती हैं।']],
+  [['Is NaamSaathi a government website?','क्या नामसाथी सरकारी वेबसाइट है?'],['No. We are a private service that prepares and files your documents. The Gazette is published by the Government of India.','नहीं। हम एक निजी सेवा हैं जो आपके दस्तावेज़ तैयार करके जमा करती है। गजट भारत सरकार द्वारा प्रकाशित किया जाता है।']]];
+ const kpis=[[10,'','k1','fa-layer-group',['#7c6cff','#3d38a8']],[36,'','k2','fa-map-location-dot',['#ff8a5c','#e2401f']],[100,'%','k3','fa-laptop',['#3bc9db','#1c7ed6']],[2,B(T.min),'k4','fa-stopwatch',['#38d9a9','#0ca678']]];
+ 
+ $('#vhome').innerHTML=`
+<section class="band hero"><div class="in"><div>
+ <span class="tag an"><span class="dot"></span>${t('tag')}</span>
+ <h1 class="an" style="--d:.08s">${t('h1')}</h1><p class="lead an" style="--d:.16s">${t('lead')}</p>
+ <form class="qs an" style="--d:.24s" id="qs"><div><label for="qs-type">${t('qsType')}</label><select id="qs-type">${TYPES.map(x=>`<option value="${x.id}" ${(S.type||'marriage')===x.id?'selected':''}>${B(x.t)}</option>`).join('')}</select></div>
+ <div><label for="qs-st">${t('qsSt')}</label><select id="qs-st"><option value="">${t('selState')}</option>${stOpts(S.st)}</select></div><button class="btn" type="submit">${t('qsBtn')} ${fa('fa-arrow-right')}</button></form>
+ <div class="ticks an" style="--d:.32s">${['tk1','tk2','tk3','tk4'].map(k=>`<span>${fa('fa-circle-check')}${t(k)}</span>`).join('')}</div>
+</div>${heroArt()}</div></section>
+
+<div class="kpiw"><div class="kpis rv">${kpis.map(k=>`<div class="kpi">${tile(k[3],k[4])}<div><b><span data-n="${k[0]}" data-s="${esc(k[1])}">${k[0]}${esc(k[1])}</span></b><span class="kl">${t(k[2])}</span></div></div>`).join('')}</div></div>
+
+<section class="band" id="services"><div class="in">
+ <div class="head rv"><span class="kick">${fa('fa-briefcase')} ${t('svK')}</span><h2>${t('svH')}</h2><p>${t('svP')}</p></div>
+ <div class="grp rv"><h3>${t('g1')}</h3><span class="small mut">${t('g1s')}</span></div>
+ <div class="svcs">${SV.filter(s=>s.g==='nc').map(card).join('')}<a class="svc ask rv" style="--d:.24s" href="#faq">${tile('fa-whatsapp',['#40c057','#2b8a3e'],1)}<b>${t('askH')}</b><span class="ds">${t('askP')}</span><div class="ft"><em>+91 55500 00000</em><span class="go">${t('askB')} ${fa('fa-arrow-right')}</span></div></a></div>
+ <div class="grp rv"><h3>${t('g2')}</h3><span class="small mut">${t('g2s')}</span></div>
+ <div class="svcs">${SV.filter(s=>s.g==='legal').map(card).join('')}</div>
+ <p class="small mut" style="margin-top:18px">${t('samplePrices')}</p>
+</div></section>
+
+<section class="band" id="states" style="padding-top:0"><div class="in">
+ <div class="head rv"><span class="kick">${fa('fa-map-location-dot')} ${t('stK')}</span><h2>${t('stH')}</h2><p>${t('stP')}</p></div></div>
+ <div class="mq pcs rv" aria-label="${esc(t('stH'))}"><div class="mqt" id="mqt">${mqHTML()}</div></div>
+ <div class="in"><p class="plus"><b>${t('plusL')}</b> ${MQS.filter(n=>!PH.some(r=>r[0]===n)).map(n=>esc(mqName(n))).join(' · ')}</p>
+ <details class="cred"><summary>${fa('fa-camera')} ${t('credH')}</summary><p>${t('credP')}</p><ul>${PH.map(r=>`<li>${esc(B(r[2]))}: <a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(r[3])}" target="_blank" rel="noopener">${esc(r[4])}</a>, ${esc(r[5])}</li>`).join('')}</ul></details></div>
+</section>
+
+<section class="band how" id="how"><div class="in">
+ <div class="head rv"><span class="kick">${fa('fa-route')} ${t('howK')}</span><h2>${t('howH')}</h2><p>${t('howP')}</p></div>
+ <div class="slw rv" id="slw" role="region" aria-roledescription="carousel" aria-label="${esc(t('howH'))}">
+  <div class="sl" id="sl" tabindex="0">${STEPS.map((s,i)=>`<div class="slide" role="group" aria-roledescription="slide" aria-label="${F.slideN(i+1,STEPS.length)}"><div><div class="sn">${tile(s.ic,s.g)} ${F.slideN(i+1,STEPS.length)}</div><h3>${B(s.t)}</h3><p>${B(s.p)}</p><span class="day">${fa('fa-clock')} ${B(s.d)}</span></div>${mockHTML(i)}</div>`).join('')}</div>
+  <div class="slnav"><button class="ar" type="button" data-sl="prev" aria-label="${t('prev')}">${fa('fa-chevron-left')}</button><div class="dots" id="dots">${STEPS.map((_,i)=>`<span class="dotsw"><button type="button" data-sl="${i}" aria-label="${t('goSlide')} ${i+1}"></button></span>`).join('')}</div><button class="ar" type="button" data-sl="next" aria-label="${t('nextS')}">${fa('fa-chevron-right')}</button></div>
+ </div>
+</div></section>
+
+<section class="band tint" id="why"><div class="in">
+ <div class="head rv"><span class="kick">${fa('fa-thumbs-up')} ${t('whyK')}</span><h2>${t('whyH')}</h2><p>${t('whyP')}</p></div>
+ <div class="cmp">${why.map((c,i)=>`<div class="rv" style="--d:${(i%3)*.1}s"><div class="bad">${fa('fa-circle-xmark')} ${B(c[0])}</div><div class="good">${fa('fa-circle-check')}<div><b>${B(c[1])}</b><span>${B(c[2])}</span></div></div></div>`).join('')}</div>
+</div></section>
+
+<section class="band show" id="track"><div class="in">
+ <div class="rv"><span class="kick">${fa('fa-location-crosshairs')} ${t('shK')}</span><h2>${t('shH')}</h2><p class="mut" style="font-size:18px">${t('shP')}</p>
+ <ul><li>${tile('fa-whatsapp',['#40c057','#2b8a3e'],1)}${t('sh1')}</li><li>${tile('fa-mobile-screen-button',['#7c6cff','#3d38a8'])}${t('sh2')}</li><li>${tile('fa-file-arrow-down',['#ff8a5c','#e2401f'])}${t('sh3')}</li></ul>
+ <a class="btn" href="#my-case">${t('shBtn')} ${fa('fa-arrow-right')}</a></div>
+ <div class="stage rv" style="--d:.15s"><div class="phone"><div class="pscr"><div class="pb"><b>NS-1024</b><span class="pill ok">${fa('fa-circle')} ${t('live')}</span></div>
+ <h4>Priya Kumari → Priya Sharma</h4>
+ <ol class="ptrk" id="ptrk">${STAGES.map((s,i)=>`<li class="${i<5?'d':i===5?'c':''}"><span>${fa('fa-check')}</span>${B(s)}</li>`).join('')}</ol></div></div>
+ <div class="notif"><span class="wa">${fa('fa-whatsapp',1)}</span><div><b>${t('notifT')}</b>${t('notif')}</div></div></div>
+</div></section>
+
+<section class="band pricing" id="pricing"><div class="in">
+ <div class="head rv"><span class="kick">${fa('fa-tags')} ${t('prK')}</span><h2>${t('prH')}</h2><p>${t('prP')}</p></div>
+ <div class="plans">${PLANS.map((p,i)=>`<div class="plan rv${p.best?' best':''}" style="--d:${i*.1}s"><span class="pill${p.best?' cor':''}" style="align-self:flex-start">${B(p.tag)}</span><div class="ph">${tile(p.ic,p.g)}<h3 style="margin:0;font-size:26px">${B(p.n)}</h3></div>
+ <div class="price">${fmt(p.p)}</div><div class="small mut">+ 18% GST · ${p.part?t('payHalfS'):t('payFullS')}</div>
+ <ul>${FEAT.map(f=>`<li class="${f[i+1]?'':'no'}">${B(f[0])}</li>`).join('')}</ul>
+ <div class="tm">${fa('fa-clock')} ${B(p.time)}</div><button class="btn${p.best?' white':' ghost'}" type="button" data-plan="${p.id}">${F.chooseP(B(p.n))} ${fa('fa-arrow-right')}</button></div>`).join('')}</div>
+ <p class="small mut" style="margin-top:18px;text-align:center">${t('samplePT')}</p>
+</div></section>
+
+<section class="band" id="docs"><div class="in">
+ <div class="head rv"><span class="kick">${fa('fa-folder-open')} ${t('dcK')}</span><h2>${t('dcH')}</h2><p>${t('dcP')}</p></div>
+ <div class="dwrap rv"><div class="dtypes" id="dtypes" role="group" aria-label="${t('lCase')}"></div><div id="dcw"></div></div>
+</div></section>
+
+<section class="band tint" id="faq"><div class="in fq">
+ <div class="rv"><span class="kick">${fa('fa-circle-question')} ${t('fqK')}</span><h2>${t('fqH')}</h2><div class="help"><h3>${t('fqHelp')}</h3><p>${t('fqHelpP')}</p><b>${fa('fa-whatsapp',1)} ${t('wa')}</b></div></div>
+ <div class="rv" style="--d:.1s">${faqs.map((f,i)=>`<details ${i===0?'open':''}><summary>${B(f[0])}</summary><p>${B(f[1])}</p></details>`).join('')}</div>
+</div></section>
+
+<section class="band"><div class="in"><div class="cta rv"><div><h2 style="margin-bottom:6px">${t('ctaH')}</h2><p>${t('ctaP')}</p></div>
+ <div class="bt"><a class="btn white" href="#apply">${t('nStart')} ${fa('fa-arrow-right')}</a><a class="btn ghost" href="#services">${t('ctaB')}</a></div></div></div></section>`;
+ rDocs();reveal($('#vhome'));initSlider();phoneLoop();loadMaps();
+}
+function rDocs(){
+ const ty=TYPES.find(x=>x.id===S.dtab)||TYPES[1],list=docsFor(ty.id);
+ $('#dtypes').innerHTML=TYPES.map(x=>`<button type="button" data-dt="${x.id}" aria-pressed="${ty.id===x.id}"><span class="ti">${fa(x.ic)}</span><span><b>${B(x.t)}</b><small>${F.docN(docsFor(x.id).length)}</small></span>${fa('fa-chevron-right')}</button>`).join('');
+ $('#dcw').innerHTML=`<div class="dcard"><div class="dch">${tile(ty.ic,['#ff8a5c','#e2401f'])}<div><span class="small mut">${t('dcFor')}</span><h3 style="margin:0">${B(ty.t)}</h3><span class="mut small">${B(ty.d)}</span></div><span class="pill cor cnt">${fa('fa-list-check')} ${F.docN(list.length)}</span></div>
+ <ul class="ditems">${list.map((d,i)=>{const m=DOCMETA[d[0]]||['fa-file-lines',['','']],x=i>=COMMON.length;return `<li class="ditem${x?' x':''}"><span class="di">${fa(m[0])}</span><div><b>${esc(B(d))}</b><span class="h">${B(m[1])}</span></div><span class="pill ${x?'cor':'ok'}">${x?fa('fa-plus'):fa('fa-check')} ${x?t('extraTag'):t('commonTag')}</span></li>`}).join('')}</ul>
+ <div class="dtips"><span>${fa('fa-camera')} ${t('tip1')}</span><span>${fa('fa-file-arrow-up')} ${t('tip2')}</span><span>${fa('fa-truck-fast')} ${t('tip3')}</span><button class="btn sm" type="button" data-dstart="${ty.id}">${t('dcStart')} ${fa('fa-arrow-right')}</button></div></div>`;
+}
+$('#vhome').addEventListener('submit',e=>{if(e.target.id!=='qs')return;e.preventDefault();S.type=$('#qs-type').value;S.st=$('#qs-st').value;S.dtab=S.type;if(!S.paid)S.step=S.st?3:2;location.hash='apply'});
+$('#vhome').addEventListener('click',e=>{
+ const p=e.target.closest('[data-plan]');if(p){S.plan=p.dataset.plan;if(!plan(S.plan).part)S.pay='full';location.hash='apply';return}
+ const d=e.target.closest('[data-dt]');if(d){S.dtab=d.dataset.dt;rDocs();return}
+ const ds=e.target.closest('[data-dstart]');if(ds){S.type=ds.dataset.dstart;S.dtab=S.type;if(!S.paid)S.step=2;location.hash='apply';return}
+ const s=e.target.closest('[data-sl]');if(s){const sl=$('#sl'),c=Math.round(sl.scrollLeft/Math.max(1,sl.clientWidth)),v=s.dataset.sl;goSlide(v==='prev'?c-1:v==='next'?c+1:+v)}
+});
+
+/* ================= shared login ================= */
+function loginHTML(p){
+ return `<p class="mut">${fa('fa-shield-halved')} ${t('lgIntro')}</p>
+ <div class="row2"><div><label class="f" for="${p}-mob">${t('mob')}</label><input type="tel" id="${p}-mob" data-lk="mob" value="${esc(S.mob)}" inputmode="numeric" maxlength="10" placeholder="${t('mobPh')}" ${S.otpOk?'disabled':''}></div><button class="btn light" type="button" data-a="otp" ${S.otpOk?'hidden':''}>${S.otpSent?t('resend'):t('send')}</button></div>
+ ${S.otpSent&&!S.otpOk?`<div class="row2"><div><label class="f" for="${p}-code">${t('code')}</label><input type="tel" id="${p}-code" inputmode="numeric" maxlength="6" placeholder="${t('codePh')}"></div><button class="btn" type="button" data-a="verify">${t('verifyB')}</button></div><p class="small mut">${t('anyCode')}</p>`:''}
+ ${S.otpOk?`<p class="pill ok" style="margin-top:12px">${fa('fa-check')} ${t('verified')}</p>
+ <label class="f" for="${p}-nm">${t('fullName')}</label><input type="text" id="${p}-nm" data-lk="nm" value="${esc(S.nm)}" autocomplete="name">
+ <label class="f" for="${p}-em">${t('emailL')}</label><input type="email" id="${p}-em" data-lk="em" value="${esc(S.em)}" autocomplete="email">`:''}`;
+}
+function loginErr(){if(!S.otpOk)return t('eVerify');if(!clean(S.nm))return t('eNm');if(!/^\S+@\S+\.\S+$/.test(S.em))return t('eEm');return ''}
+function doLogin(a,p,errEl,redraw){
+ if(a==='otp'){if(!/^[6-9]\d{9}$/.test(S.mob)){errEl.textContent=t('eMob');return}S.otpSent=true;redraw();toast(t('codeSent'));$('#'+p+'-code')?.focus()}
+ if(a==='verify'){if(!/^\d{6}$/.test($('#'+p+'-code').value)){errEl.textContent=t('eCode');return}S.otpOk=true;redraw();$('#'+p+'-nm')?.focus()}
+}
+function openPay(amt,fn){$('#payamt').textContent=fmt(amt);onPay=fn;$('#paym').hidden=false;$('#payok').focus()}
+
+/* ================= name change wizard ================= */
+const RX=/^[A-Za-z]+( [A-Za-z]+)*$/;
+function nameErr(v){v=clean(v);if(!v)return '';if(!RX.test(v))return t('eLetters');if(v.length<3)return t('eShort');return ''}
+function err3(){const o=clean(S.old),n=clean(S.nw);if(!o||!n)return t('eBoth');const e=nameErr(o)||nameErr(n);if(e)return e;if(o.toLowerCase()===n.toLowerCase())return t('eSame');if(S.more&&(!clean(S.old2)||nameErr(S.old2)))return t('eOld2');return ''}
+function canNext(){if(S.step===1&&!S.type)return t('eType');if(S.step===2&&!S.st)return t('eState');if(S.step===3)return err3();if(S.step===5)return loginErr();return ''}
+function price(){const p=plan(S.plan),g=Math.round(p.p*.18),tt=p.p+g,nw=S.pay==='half'&&p.part?Math.round(tt/2):tt;return{p,g,t:tt,now:nw}}
+const TITLES=[['What happened?','क्या हुआ है?'],['Where do you live?','आप कहाँ रहते हैं?'],['Your old and new name','आपका पुराना और नया नाम'],['Choose your plan','अपना प्लान चुनें'],['Log in with your mobile','मोबाइल से लॉग इन करें'],['Check and pay','जांचें और भुगतान करें']];
+function gzText(){const o=clean(S.old).toUpperCase(),n=clean(S.nw).toUpperCase(),o2=S.more?clean(S.old2).toUpperCase():'';return `I, ${o}${o2?' alias '+o2:''}, have changed my name and shall hereafter be known as ${n}.`}
+function rW(){
+ const b=$('#wbody');$('#werr').textContent='';
+ $('#wcrumb').innerHTML=`<a href="#services">${t('nServices')}</a> / ${B(svc('gazette').n)}`;
+ $('#wiz [data-a=back]').innerHTML=fa('fa-arrow-left')+' '+t('back');
+ if(S.paid&&S.step===7){
+  $('#wstep').textContent='';$('#wprog').innerHTML='';$('#wnav').hidden=true;
+  b.innerHTML=`<h2>${fa('fa-circle-check')} ${t('paidH')}</h2><p>${t('caseIs')} <b>${esc(S.caseNo)}</b>. ${F.sent(esc(S.mob),esc(S.em))}</p><p>${t('nextUp')}</p><a class="btn" href="#my-case">${t('goOrders')} ${fa('fa-arrow-right')}</a>`;
+  rSum();return;
+ }
+ $('#wnav').hidden=false;
+ $('#wstep').textContent=F.step(S.step,6);
+ $('#wprog').innerHTML=TITLES.map((_,i)=>`<span class="${i<S.step?'d':''}"></span>`).join('');
+ const h=`<h2>${B(TITLES[S.step-1])}</h2>`;
+ if(S.step===1)b.innerHTML=h+`<div class="opts">${TYPES.map(x=>`<button type="button" class="opt" data-type="${x.id}" aria-pressed="${S.type===x.id}"><span class="ti">${fa(x.ic)}</span><span><b>${B(x.t)}</b><small>${B(x.d)}</small></span></button>`).join('')}</div>`;
+ if(S.step===2)b.innerHTML=h+`<label class="f" for="w-st">${t('stLbl')}</label><select id="w-st" data-k="st"><option value="">${t('selState')}</option>${stOpts(S.st)}</select><p class="small mut" style="margin-top:10px">${fa('fa-circle-info')} ${t('stNote')}</p>`;
+ if(S.step===3)b.innerHTML=h+`<p class="mut">${t('nmIntro')}</p>
+  <label class="f" for="w-old">${t('oldLbl')}</label><input type="text" id="w-old" data-k="old" value="${esc(S.old)}" autocomplete="off" placeholder="Priya Kumari"><div class="err" id="e-old"></div>
+  <label class="f" for="w-new">${t('newLbl')}</label><input type="text" id="w-new" data-k="nw" value="${esc(S.nw)}" autocomplete="off" placeholder="Priya Sharma"><div class="err" id="e-new"></div>
+  <label class="chk"><input type="checkbox" id="w-more" data-k="more" ${S.more?'checked':''}> ${t('more')}</label>
+  <div id="w-o2" ${S.more?'':'hidden'}><label class="f" for="w-old2">${t('old2')}</label><input type="text" id="w-old2" data-k="old2" value="${esc(S.old2)}" autocomplete="off"></div>
+  <div class="gz" id="w-gz"></div>`;
+ if(S.step===4){const pp=price();b.innerHTML=h+`<div class="opts" style="grid-template-columns:minmax(0,1fr)">${PLANS.map(p=>`<button type="button" class="opt" data-pl="${p.id}" aria-pressed="${S.plan===p.id}"><span class="ti">${fa(p.ic)}</span><span><b>${B(p.n)} · ${fmt(p.p)} + GST</b><small>${B(p.time)}. ${B(p.tag)}.</small></span></button>`).join('')}</div>
+  ${pp.p.part?`<label class="f">${t('payHow')}</label>
+  <label class="chk"><input type="radio" name="w-pay" id="w-pay-f" value="full" ${S.pay!=='half'?'checked':''}> ${t('payFull')} (${fmt(pp.t)})</label>
+  <label class="chk"><input type="radio" name="w-pay" id="w-pay-h" value="half" ${S.pay==='half'?'checked':''}> ${t('payHalf')} (${fmt(Math.round(pp.t/2))})</label>`:`<p class="small mut" style="margin-top:12px">${t('basicFull')}</p>`}`}
+ if(S.step===5)b.innerHTML=h+loginHTML('w');
+ if(S.step===6){const pp=price();b.innerHTML=h+`<div class="sum"><dl>
+  <dt>${t('lCase')}</dt><dd>${esc(tname(S.type))}</dd><dt>${t('lState')}</dt><dd>${esc(stName(S.st))}</dd><dt>${t('lOld')}</dt><dd>${esc(clean(S.old))}${S.more?', '+esc(clean(S.old2)):''}</dd><dt>${t('lNew')}</dt><dd>${esc(clean(S.nw))}</dd><dt>${t('lPlan')}</dt><dd>${B(pp.p.n)}</dd><dt>${t('lMob')}</dt><dd>+91 ${esc(S.mob)}</dd></dl></div>
+  <div class="gz">${esc(gzText())}</div>
+  <p class="small" style="margin-top:14px">${fa('fa-shield-halved')} <b>${t('promiseB')}</b> ${t('promise')}</p>
+  <label class="chk"><input type="checkbox" id="w-agree"> ${t('agreeNC')}</label>`}
+ $('#wiz [data-a=back]').style.visibility=S.step>1?'visible':'hidden';
+ $('#wiz [data-a=next]').innerHTML=(S.step===6?fa('fa-lock')+' '+F.payX(price().now):t('cont')+' '+fa('fa-arrow-right'));
+ upd3();rSum();
+}
+function upd3(){
+ if(S.step!==3)return;
+ $('#e-old').textContent=nameErr(S.old);$('#e-new').textContent=nameErr(S.nw);$('#w-o2').hidden=!S.more;
+ $('#w-gz').innerHTML=!err3()?`<b class="small" style="font-family:Mukta">${fa('fa-eye')} ${t('gzHow')}</b><br>${esc(gzText())}`:`<span class="mut small" style="font-family:Mukta">${t('gzWait')}</span>`;
+}
+function rSum(){
+ const pp=price();
+ $('#wsum').innerHTML=`<h3>${t('yourOrder')}</h3><dl>
+ <dt>${t('lSvc')}</dt><dd>${B(svc('gazette').n)}</dd><dt>${t('lCase')}</dt><dd>${esc(tname(S.type))||'–'}</dd><dt>${t('lState')}</dt><dd>${esc(S.st?stName(S.st):'')||'–'}</dd>
+ <dt>${t('lNew')}</dt><dd>${esc(clean(S.nw))||'–'}</dd><dt>${t('lPlan')}</dt><dd>${B(pp.p.n)}</dd>
+ <dt>${t('fee')}</dt><dd>${fmt(pp.p.p)}</dd><dt>${t('gst')}</dt><dd>${fmt(pp.g)}</dd><dt>${t('gzFee')}</dt><dd class="small">${t('gzFeeV')}</dd></dl>
+ <div class="tot"><span>${t('total')}</span><span>${fmt(pp.t)}</span></div>
+ ${S.pay==='half'&&pp.p.part?`<div class="small" style="display:flex;justify-content:space-between;margin-top:6px"><span>${t('payNow50')}</span><b>${fmt(pp.now)}</b></div>`:''}
+ <p class="small mut" style="margin-top:14px">${fa('fa-whatsapp',1)} ${t('help')}</p>`;
+}
+function go(n){S.step=Math.min(6,Math.max(1,n));rW();$('#wiz').scrollIntoView({block:'start'})}
+$('#wiz').addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.type){S.type=b.dataset.type;S.dtab=b.dataset.type;go(2);return}
+ if(b.dataset.pl){S.plan=b.dataset.pl;if(!plan(S.plan).part)S.pay='full';rW();return}
+ const a=b.dataset.a;
+ if(a==='back')go(S.step-1);
+ if(a==='next'){
+  if(S.step===6){if(!$('#w-agree').checked){$('#werr').textContent=t('eAgree');return}
+   openPay(price().now,()=>{S.paid=true;S.caseNo=newNo();S.cur='nc';
+    S.d={docs:{},stage:1,draftOk:false,chg:'',log:[{t:now(),m:LG.paid(price().now,S.caseNo)},{t:now(),m:T.lgMgr}]};
+    S.step=7;rW()});return}
+  const er=canNext();if(er){$('#werr').textContent=er;return}go(S.step+1)}
+ if(a==='otp'||a==='verify')doLogin(a,'w',$('#werr'),rW);
+});
+$('#wiz').addEventListener('input',e=>{
+ const x=e.target;
+ if(x.name==='w-pay'){S.pay=x.value;rSum();return}
+ if(x.dataset.lk){S[x.dataset.lk]=x.value;if(x.dataset.lk==='mob')S.otpSent=false;$('#werr').textContent='';return}
+ const k=x.dataset.k;if(!k)return;
+ S[k]=x.type==='checkbox'?x.checked:x.value;$('#werr').textContent='';upd3();rSum();
+});
+
+/* ================= other service order ================= */
+function gPrice(sv,d){
+ let fee=sv.p,extra=0;
+ if(sv.id==='id-update')fee=sv.p*Math.max(1,(d.ids||[]).length);
+ if(sv.id==='newspaper')fee=sv.p*(+d.papers||1);
+ if(sv.id==='estamp'){const q=+d.qty||1;fee=sv.p*q;extra=(parseInt(String(d.den||'₹10').replace(/\D/g,''))||0)*q}
+ const gst=Math.round(fee*.18);return{fee,gst,extra,total:fee+gst+extra};
+}
+function gInit(id){if(!S.g||S.g.svc!==id)S.g={svc:id,step:1,data:{},st:'',dl:'courier',addr:''};return S.g}
+function fieldHTML(f,val){
+ const [k,l,ty,opts,opt]=f,id='g-'+k,o=opt?` <span class="mut small">${t('optional')}</span>`:'';
+ if(ty==='sel')return `<label class="f" for="${id}">${B(l)}</label><select id="${id}" data-gk="${k}"><option value="">${t('select')}</option>${opts.map(x=>`<option value="${esc(x[0])}" ${val===x[0]?'selected':''}>${esc(B(x))}</option>`).join('')}</select>`;
+ if(ty==='multi')return `<label class="f">${B(l)}</label><div class="opts">${opts.map((x,i)=>`<label class="chk" style="margin:0"><input type="checkbox" id="${id}-${i}" data-gm="${k}" value="${esc(x[0])}" ${(val||[]).includes(x[0])?'checked':''}> ${esc(B(x))}</label>`).join('')}</div>`;
+ if(ty==='area')return `<label class="f" for="${id}">${B(l)}${o}</label><textarea id="${id}" data-gk="${k}">${esc(val)}</textarea>`;
+ return `<label class="f" for="${id}">${B(l)}${o}</label><input type="${ty==='num'?'tel':'text'}" ${ty==='num'?'inputmode="numeric"':''} id="${id}" data-gk="${k}" value="${esc(val)}" autocomplete="off"><div class="err" id="ge-${k}"></div>`;
+}
+function gErr(){
+ const g=S.g,sv=svc(g.svc),d=g.data;
+ for(const [k,l,ty,,opt] of sv.f){
+  const v=d[k];
+  if(ty==='multi'){if(!(v||[]).length)return F.oneOf(B(l));continue}
+  if(!clean(v)){if(opt)continue;return F.fillIn(B(l))}
+  if(ty==='name'&&nameErr(v))return `${B(l)}: ${nameErr(v)}`;
+  if(ty==='num'&&!/^\d+$/.test(clean(v).replace(/,/g,'')))return F.numOnly(B(l));
+ }
+ if(!g.st)return t('eState');
+ if(sv.deliv&&g.dl==='courier'&&!clean(g.addr))return t('eAddr');
+ return '';
+}
+const GT=[['Your details','आपकी जानकारी'],['Log in with your mobile','मोबाइल से लॉग इन करें'],['Check and pay','जांचें और भुगतान करें']];
+function rG(){
+ const g=S.g,sv=svc(g.svc),b=$('#gbody');$('#gerr').textContent='';
+ $('#gnav [data-a=back]').innerHTML=fa('fa-arrow-left')+' '+t('back');
+ $('#gtop').innerHTML=`<div class="crumb"><a href="#services">${t('nServices')}</a> / ${B(sv.n)}</div><div class="ghead">${svTile(sv)}<div><h1 style="font-size:clamp(30px,4vw,44px);margin:0">${B(sv.n)}</h1><p class="mut" style="margin:4px 0 0;max-width:46em">${B(sv.d)}</p></div></div>`;
+ if(g.step===4){
+  $('#gstep').textContent='';$('#gprog').innerHTML='';$('#gnav').hidden=true;
+  b.innerHTML=`<h2>${fa('fa-circle-check')} ${t('paidH')}</h2><p>${t('orderIs')} <b>${esc(g.no)}</b>. ${F.sent(esc(S.mob),esc(S.em))}</p><p>${sv.docs.length?t('nextUp'):t('gNextNone')}</p><a class="btn" href="#my-case">${t('goOrders')} ${fa('fa-arrow-right')}</a>`;
+  rGS();return;
+ }
+ $('#gnav').hidden=false;
+ $('#gstep').textContent=F.step(g.step,3);
+ $('#gprog').innerHTML=GT.map((_,i)=>`<span class="${i<g.step?'d':''}"></span>`).join('');
+ const h=`<h2>${B(GT[g.step-1])}</h2>`;
+ if(g.step===1)b.innerHTML=h+sv.f.map(f=>fieldHTML(f,g.data[f[0]])).join('')+
+  `<label class="f" for="g-st">${t('lState')}</label><select id="g-st" data-gx="st"><option value="">${t('selState')}</option>${stOpts(g.st)}</select>`+
+  (sv.deliv?`<label class="f">${t('lDeliv')}</label>
+  <label class="chk"><input type="radio" name="g-dl" id="g-dl-c" value="courier" ${g.dl==='courier'?'checked':''}> ${fa('fa-truck-fast')} ${t('courier')}</label>
+  <label class="chk"><input type="radio" name="g-dl" id="g-dl-e" value="email" ${g.dl==='email'?'checked':''}> ${fa('fa-envelope')} ${t('emailOnly')}</label>
+  <div ${g.dl==='courier'?'':'hidden'} id="g-addr-w"><label class="f" for="g-addr">${t('addr')}</label><textarea id="g-addr" data-gx="addr">${esc(g.addr)}</textarea></div>`:'');
+ if(g.step===2)b.innerHTML=h+loginHTML('g');
+ if(g.step===3){const pr=gPrice(sv,g.data);b.innerHTML=h+`<div class="sum"><dl>${sv.f.map(f=>{const s=fieldVal(f,g.data[f[0]]);return s?`<dt>${B(f[1])}</dt><dd>${esc(s)}</dd>`:''}).join('')}
+  <dt>${t('lState')}</dt><dd>${esc(stName(g.st))}</dd>${sv.deliv?`<dt>${t('lDeliv')}</dt><dd>${g.dl==='courier'?t('courierS'):t('emailS')}</dd>`:''}<dt>${t('lMob')}</dt><dd>+91 ${esc(S.mob)}</dd></dl></div>
+  ${sv.draft?`<p class="small" style="margin-top:14px">${fa('fa-pen-nib')} ${t('draftNote')}</p>`:''}
+  <label class="chk"><input type="checkbox" id="g-agree"> ${t('agreeG')}</label>`;
+  $('#gnav [data-a=next]').innerHTML=fa('fa-lock')+' '+F.payX(pr.total)}
+ else $('#gnav [data-a=next]').innerHTML=t('cont')+' '+fa('fa-arrow-right');
+ $('#gnav [data-a=back]').style.visibility=g.step>1?'visible':'hidden';
+ rGS();
+}
+function rGS(){
+ const g=S.g,sv=svc(g.svc),pr=gPrice(sv,g.data);
+ $('#gsum').innerHTML=`<h3>${B(sv.n)}</h3><dl>
+ <dt>${t('fee')}</dt><dd>${fmt(pr.fee)}</dd><dt>${t('gst')}</dt><dd>${fmt(pr.gst)}</dd>${pr.extra?`<dt>${t('stampVal')}</dt><dd>${fmt(pr.extra)}</dd>`:''}${sv.extra?`<dt>${t('govtCh')}</dt><dd class="small">${B(sv.extra)}</dd>`:''}</dl>
+ <div class="tot"><span>${t('total')}</span><span>${fmt(pr.total)}</span></div>
+ <h4 style="margin-top:20px">${t('whatGet')}</h4><ul class="inc">${sv.inc.map(x=>`<li>${B(x)}</li>`).join('')}</ul>
+ <p>${fa('fa-clock')} <b>${t('time')}:</b> ${B(sv.time)}</p>
+ ${sv.docs.length?`<h4>${t('docsNeed')}</h4><ul class="inc">${sv.docs.map(x=>`<li>${esc(B(x))}</li>`).join('')}</ul>`:''}
+ <p class="small mut">${fa('fa-whatsapp',1)} ${t('help')}</p>`;
+}
+function mkOrder(id,data,st,no,demo,stage){
+ const sv=svc(id),tot=gPrice(sv,data).total;
+ return {id:no,svc:id,data:JSON.parse(JSON.stringify(data)),st,stage:stage||1,docs:{},draftOk:false,demo:!!demo,total:tot,log:[{t:now(),m:LG.order(tot,no)}]};
+}
+$('#gwiz').addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;const g=S.g,a=b.dataset.a;
+ if(a==='back'){g.step=Math.max(1,g.step-1);rG()}
+ if(a==='next'){
+  if(g.step===1){const er=gErr();if(er){$('#gerr').textContent=er;return}g.step=S.otpOk&&!loginErr()?3:2;rG();$('#gwiz').scrollIntoView({block:'start'});return}
+  if(g.step===2){const er=loginErr();if(er){$('#gerr').textContent=er;return}g.step=3;rG();return}
+  if(g.step===3){if(!$('#g-agree').checked){$('#gerr').textContent=t('eAgree');return}
+   openPay(gPrice(svc(g.svc),g.data).total,()=>{g.no=newNo();const o=mkOrder(g.svc,g.data,g.st,g.no);S.orders.push(o);S.cur=o.id;g.step=4;rG()})}
+ }
+ if(a==='otp'||a==='verify')doLogin(a,'g',$('#gerr'),rG);
+});
+$('#gwiz').addEventListener('input',e=>{
+ const x=e.target,g=S.g;$('#gerr').textContent='';
+ if(x.dataset.lk){S[x.dataset.lk]=x.value;if(x.dataset.lk==='mob')S.otpSent=false;return}
+ if(x.name==='g-dl'){g.dl=x.value;$('#g-addr-w').hidden=g.dl!=='courier';return}
+ if(x.dataset.gx){g[x.dataset.gx]=x.value;return}
+ if(x.dataset.gm){const k=x.dataset.gm;g.data[k]=[...document.querySelectorAll(`[data-gm="${k}"]:checked`)].map(c=>c.value);rGS();return}
+ if(x.dataset.gk){g.data[x.dataset.gk]=x.value;const ee=$('#ge-'+x.dataset.gk);const f=svc(g.svc).f.find(y=>y[0]===x.dataset.gk);if(ee&&f&&f[2]==='name')ee.textContent=nameErr(x.value);rGS()}
+});
+
+/* ================= customer dashboard ================= */
+const DEMO={type:'marriage',st:'Delhi',old:'Priya Kumari',nw:'Priya Sharma',plan:'standard',caseNo:'NS-1024',pay:'half'};
+function dd(){if(!S.d)S.d={docs:{},stage:1,draftOk:false,chg:'',log:[{t:now(),m:LG.paid(Math.round(6999*1.18/2),'NS-1024')}]};return S.d}
+function C(){return S.paid?S:DEMO}
+function ordInit(){if(!S.oi){S.oi=1;S.orders.unshift(mkOrder('rent',{ll:'Suresh Malhotra',tn:'Priya Kumari',rent:'18000',dep:'36000',dur:'11 months',paddr:'Flat 12, Sample Apartments, Dwarka'},'Delhi','NS-0999',true,1))}}
+const trk=(stages,st)=>`<div class="card" style="margin:18px 0"><ol class="trk" style="--n:${stages.length}">${stages.map((s,i)=>`<li class="${i<st?'d':i===st?'c':''}"><span>${i<st?fa('fa-check'):i+1}</span>${B(s)}</li>`).join('')}</ol></div>`;
+const docRows=(list,state,attr)=>list.map((x,i)=>{const v=state[i];const s=!v?[t('pending'),'']:v.s==='ok'?[t('verifiedS'),'ok']:[t('review'),'warn'];return `<div class="doc"><span class="di">${fa(dIcon(x))}</span><div>${esc(B(x))}${v?`<small>${fa('fa-paperclip')} ${esc(v.f)}</small>`:''}</div><span class="pill ${s[1]}">${s[0]}</span>${v&&v.s==='ok'?'<span></span>':`<label class="btn sm light up">${fa('fa-cloud-arrow-up')} ${v?t('replace'):t('upload')}<input type="file" accept=".jpg,.jpeg,.png,.pdf" ${attr}="${i}" aria-label="${t('upload')}: ${esc(B(x))}"></label>`}</div>`}).join('');
+const sideMgr=()=>`<div class="card"><h3>${t('mgrH')}</h3><div class="mgr"><span class="av">A</span><div><b>${t('mgrN')}</b><p class="mut small" style="margin:0">${fa('fa-whatsapp',1)} ${t('mgrP')}</p></div></div></div>`;
+const logCard=l=>`<div class="card"><h3>${t('actH')}</h3><ul class="log">${l.slice().reverse().map(x=>`<li><time>${esc(x.t)}</time>${esc(B(x.m))}</li>`).join('')}</ul></div>`;
+const head=(title,sub)=>`<div style="display:flex;flex-wrap:wrap;gap:10px 20px;align-items:baseline;justify-content:space-between;margin-top:10px"><h1 style="font-size:clamp(28px,4vw,42px);margin:0">${title}</h1><span class="mut">${sub}</span></div>`;
+const nextCard=nx=>`<div class="next"><div><h3 style="margin:0 0 4px">${nx[0]}</h3><p>${nx[1]}</p></div>${nx[2]}</div>`;
+function ncHTML(){
+ const c=C(),d=dd(),docs=docsFor(c.type),st=d.stage,p=plan(c.plan),tot=Math.round(p.p*1.18),half=c.pay==='half'&&p.part;
+ const up=docs.filter((_,i)=>d.docs[i]).length;
+ let nx;
+ if(st===1)nx=[F.upDocs(up,docs.length),t('upDocsP'),`<a class="btn white" href="#d-docs">${fa('fa-cloud-arrow-up')} ${t('uploadNow')}</a>`];
+ else if(st===2)nx=[t('checking'),t('checkingP'),`<button class="btn light" type="button" data-x="verify">${t('simVerify')}</button>`];
+ else if(st===3)nx=[t('apprT'),t('apprP'),`<a class="btn white" href="#d-draft">${fa('fa-file-signature')} ${t('reviewDrafts')}</a>`];
+ else if(st<9)nx=[F.inProg(B(STAGES[st])),st===6&&half?F.balDue(fmt(tot-Math.round(tot/2))):t('noAction'),`<button class="btn light" type="button" data-x="adv">${t('simNext')}</button>`];
+ else nx=[t('pubT'),t('pubP'),`<button class="btn white" type="button" data-x="dl">${fa('fa-download')} ${t('dlGz')}</button>`];
+ const O=esc(clean(c.old).toUpperCase()),N=esc(clean(c.nw).toUpperCase()),ST=esc(c.st);
+ const aff=`AFFIDAVIT\n\nI, ${O}, aged ___ years, resident of ____________, ${ST}, do hereby solemnly affirm and declare as under:\n\n1. That my name is recorded as ${O} in my documents.\n2. That I have changed my name to ${N}${c.type==='marriage'?' after my marriage':''}.\n3. That henceforth I shall be known as ${N} for all purposes.\n4. That both names belong to one and the same person, that is, me.\n\nDEPONENT\n\nVerification: verified at ________ on ________ that the contents above are true and correct.`;
+ const ad=`I, ${O}, R/o ____________, ${ST}, have changed my name to ${N} for all purposes.`;
+ const upd=[['Aadhaar: update at an Aadhaar Seva Kendra with the Gazette copy','आधार: गजट कॉपी के साथ आधार सेवा केंद्र पर अपडेट'],['PAN: apply for correction on the NSDL or UTIITSL website','PAN: NSDL या UTIITSL वेबसाइट पर सुधार के लिए आवेदन'],['Passport: apply for re-issue with the Gazette and old passport','पासपोर्ट: गजट और पुराने पासपोर्ट के साथ री-इश्यू के लिए आवेदन'],['Bank, insurance, employer: give a copy of the Gazette and new ID','बैंक, बीमा, नियोक्ता: गजट और नए ID की कॉपी दें']];
+ return head(`${esc(clean(c.old))} → ${esc(clean(c.nw))}`,`${B(svc('gazette').n)} · ${t('lCase')} <b>${esc(c.caseNo)}</b> · ${esc(tname(c.type))} · ${esc(stName(c.st))} · ${B(p.n)}`)+trk(STAGES,st)+nextCard(nx)+`
+ <div class="dash" style="margin-top:22px"><div class="grid">
+  <div class="card" id="d-docs"><h3>${t('docsH')}</h3><p class="small mut">${t('docsHint')}</p>${docRows(docs,d.docs,'data-doc')}</div>
+  <div class="card" id="d-draft"><h3>${t('draftsH')}</h3>
+  ${st<3?`<p class="mut">${t('draftsWait')}</p>`:`<b>${t('affH')}</b><pre class="draft">${aff}</pre><b>${t('adH')}</b><pre class="draft">${ad}</pre><p class="small mut">${t('draftSample')}</p>
+   ${d.draftOk?`<span class="pill ok">${fa('fa-check')} ${t('approvedDrafts')}</span>`:`<button class="btn" type="button" data-x="approve">${fa('fa-check')} ${t('approveB')}</button>
+   <label class="f" for="d-chg">${t('orChange')}</label><textarea id="d-chg" data-chg="1" placeholder="${esc(t('chgPh'))}">${esc(d.chg)}</textarea>
+   <button class="btn light sm" type="button" data-x="chg" style="margin-top:8px">${t('sendChg')}</button>`}`}</div>
+  ${st>=9?`<div class="card"><h3>${t('updH')}</h3><p>${t('updP')}</p><ul class="inc">${upd.map(x=>`<li>${B(x)}</li>`).join('')}</ul><a class="btn" href="#svc-id-update">${t('letUs')} ${fa('fa-arrow-right')}</a></div>`:''}
+ </div><div class="grid">${sideMgr()}
+  <div class="card"><h3>${t('payH')}</h3><div class="sum"><dl><dt>${t('total')}</dt><dd>${fmt(tot)}</dd><dt>${t('paidL')}</dt><dd>${fmt(half&&st<7?Math.round(tot/2):tot)}</dd><dt>${t('bal')}</dt><dd>${fmt(half&&st<7?tot-Math.round(tot/2):0)}</dd></dl></div>
+   <button class="btn sm light" type="button" data-x="inv" style="margin-top:12px">${fa('fa-file-invoice')} ${t('inv')}</button></div>
+  ${logCard(d.log)}</div></div>`;
+}
+function gHTML(o){
+ const sv=svc(o.svc),stg=sv.stages,st=o.stage,docs=sv.docs,all=docs.every((_,i)=>o.docs[i]);
+ const ai=stg.findIndex(s=>/approved/i.test(s[0])),cur=stg[st];
+ let nx;
+ if(st>=stg.length)nx=[t('compT'),t('compP'),sv.deliv?`<button class="btn white" type="button" data-g="dl">${fa('fa-download')} ${t('dlCopy')}</button>`:''];
+ else if(docs.length&&!all&&st<=2)nx=[F.upDocs(docs.filter((_,i)=>o.docs[i]).length,docs.length),t('upDocsP'),`<a class="btn white" href="#g-docs">${fa('fa-cloud-arrow-up')} ${t('uploadNow')}</a>`];
+ else if(/approved/i.test(cur[0])&&!o.draftOk)nx=[t('apprGT'),t('apprGP'),`<a class="btn white" href="#g-draft">${fa('fa-file-signature')} ${t('reviewDraft')}</a>`];
+ else nx=[F.inProg(B(cur)),t('noAction'),`<button class="btn light" type="button" data-g="adv">${t('simNext')}</button>`];
+ const det=sv.f.map(f=>{const s=fieldVal(f,o.data[f[0]]);return s?`<dt>${B(f[1])}</dt><dd>${esc(s)}</dd>`:''}).join('');
+ const draft=`${esc(B(sv.n)).toUpperCase()}\n\n`+sv.f.map(f=>{const s=fieldVal(f,o.data[f[0]]);return s?`${B(f[1])}: ${esc(s)}`:''}).filter(Boolean).join('\n')+`\n${t('lState')}: ${esc(stName(o.st))}\n\n${t('draftFull')}`;
+ return head(`${svTile(sv)} ${B(sv.n)}`,`${t('orderL')} <b>${esc(o.id)}</b> · ${esc(stName(o.st))}`)+trk(stg,st)+nextCard(nx)+`
+ <div class="dash" style="margin-top:22px"><div class="grid">
+ ${docs.length?`<div class="card" id="g-docs"><h3>${t('docsH')}</h3><p class="small mut">${t('docsHint')}</p>${docRows(docs,o.docs,'data-gdoc')}</div>`:''}
+ ${sv.draft?`<div class="card" id="g-draft"><h3>${t('draftH')}</h3>${st<ai?`<p class="mut">${t('draftWait')}</p>`:`<pre class="draft">${draft}</pre>${o.draftOk?`<span class="pill ok">${fa('fa-check')} ${t('approvedDraft')}</span>`:`<button class="btn" type="button" data-g="approve">${fa('fa-check')} ${t('approveDB')}</button>`}`}</div>`:''}
+ <div class="card"><h3>${t('detH')}</h3><div class="sum"><dl>${det}<dt>${t('lState')}</dt><dd>${esc(stName(o.st))}</dd></dl></div></div>
+ </div><div class="grid">${sideMgr()}
+ <div class="card"><h3>${t('paymentH')}</h3><div class="sum"><dl><dt>${t('paidL')}</dt><dd>${fmt(o.total)}</dd><dt>${t('bal')}</dt><dd>${fmt(0)}</dd></dl></div><button class="btn sm light" type="button" data-g="inv" style="margin-top:12px">${fa('fa-file-invoice')} ${t('inv')}</button></div>
+ ${logCard(o.log)}</div></div>`;
+}
+function rD(){
+ ordInit();dd();
+ const list=[{id:'nc',label:B(svc('gazette').n),no:C().caseNo,sample:!S.paid},...S.orders.map(o=>({id:o.id,label:B(svc(o.svc).n),no:o.id,sample:o.demo}))];
+ if(!list.some(x=>x.id===S.cur))S.cur='nc';
+ const o=S.orders.find(x=>x.id===S.cur);
+ $('#dash').innerHTML=`<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center"><h2 style="margin:0">${t('myOrders')}</h2><a class="btn sm" href="#services">${fa('fa-plus')} ${t('newOrder')}</a></div>
+ <div class="tabs" role="group" aria-label="${t('myOrders')}" style="display:flex;flex-wrap:wrap;gap:8px;margin:16px 0">${list.map(x=>`<button type="button" class="opt" style="min-height:44px;padding:6px 16px;border-radius:99px" data-cur="${esc(x.id)}" aria-pressed="${S.cur===x.id}">${esc(x.label)} · ${esc(x.no)}${x.sample?` (${t('sample')})`:''}</button>`).join('')}</div>
+ ${S.cur==='nc'?ncHTML():gHTML(o)}`;
+}
+$('#dash').addEventListener('change',e=>{
+ const x=e.target,f=x.files&&x.files[0];if(!f)return;
+ if(f.size>5*1024*1024){toast(t('tBig'));return}
+ if(x.dataset.doc!=null){
+  const d=dd(),c=C(),i=+x.dataset.doc,list=docsFor(c.type);d.docs[i]={f:f.name,s:'review'};d.log.push({t:now(),m:LG.up(list[i])});
+  if(list.every((_,j)=>d.docs[j])&&d.stage<2){d.stage=2;d.log.push({t:now(),m:T.lgAllUp})}
+ }
+ if(x.dataset.gdoc!=null){
+  const o=S.orders.find(y=>y.id===S.cur),sv=svc(o.svc),i=+x.dataset.gdoc;o.docs[i]={f:f.name,s:'review'};o.log.push({t:now(),m:LG.up(sv.docs[i])});
+  if(sv.docs.every((_,j)=>o.docs[j])&&/uploaded/i.test((sv.stages[o.stage]||[''])[0])){o.log.push({t:now(),m:T.lgAllUpG});o.stage++}
+ }
+ rD();
+});
+$('#dash').addEventListener('input',e=>{if(e.target.dataset.chg)dd().chg=e.target.value});
+$('#dash').addEventListener('click',e=>{
+ const cb=e.target.closest('[data-cur]');if(cb){S.cur=cb.dataset.cur;rD();return}
+ const g=e.target.closest('[data-g]')?.dataset.g;
+ if(g){const o=S.orders.find(x=>x.id===S.cur),sv=svc(o.svc),nxt=sv.stages[o.stage]||['',''];
+  if(g==='adv'){
+   if(/uploaded/i.test(nxt[0])&&!sv.docs.every((_,i)=>o.docs[i])){toast(t('tDocsFirst'));return}
+   if(/approved/i.test(nxt[0])&&!o.draftOk){toast(t('tDraftFirst'));return}
+   if(/verified|checked|filed/i.test(nxt[0]))sv.docs.forEach((_,i)=>{if(o.docs[i])o.docs[i].s='ok'});
+   o.log.push({t:now(),m:LG.stage(nxt)});o.stage++;toast(t('tSms'))}
+  if(g==='approve'){o.draftOk=true;o.log.push({t:now(),m:T.lgApprG});if(/approved/i.test(nxt[0]))o.stage++}
+  if(g==='dl')toast(t('tDl'));
+  if(g==='inv')toast(t('tInv'));
+  rD();return}
+ const x=e.target.closest('[data-x]')?.dataset.x;if(!x)return;const d=dd(),c=C();
+ if(x==='verify'){docsFor(c.type).forEach((_,i)=>d.docs[i]={f:d.docs[i]?.f||'file',s:'ok'});d.stage=3;d.log.push({t:now(),m:T.lgVer});toast(t('tDrafts'))}
+ if(x==='approve'){d.draftOk=true;d.stage=4;d.log.push({t:now(),m:T.lgApprNC})}
+ if(x==='chg'){if(!d.chg.trim()){toast(t('tWrite'));return}d.log.push({t:now(),m:LG.chg(d.chg.trim())});d.chg='';toast(t('tSentMgr'))}
+ if(x==='adv'&&d.stage<9){d.log.push({t:now(),m:LG.stage(STAGES[d.stage])});d.stage++}
+ if(x==='dl')toast(t('tDlGz'));
+ if(x==='inv')toast(t('tInv'));
+ rD();
+});
+
+/* ================= ops panel ================= */
+const OPSST=[['Awaiting documents','दस्तावेज़ का इंतज़ार'],['Documents under review','दस्तावेज़ जांच में'],['Draft sent to customer','ड्राफ्ट ग्राहक को भेजा'],['Affidavit and notary','एफिडेविट और नोटरी'],['Newspaper ad booked','अख़बार विज्ञापन बुक'],['Awaiting originals','ओरिजिनल का इंतज़ार'],['Submitted to Gazette','गजट में जमा'],['Gazette objection','गजट आपत्ति'],['Published','प्रकाशित']];
+const SEED=[
+['NS-1024','gazette','Priya Kumari','Priya Kumari → Priya Sharma · After marriage · Standard · Delhi',1,1,'Ananya','marriage'],
+['NS-1031','gazette','Rohit Kumar Singh','Rohit Kumar Singh → Rohit Singh Rathore · Individual · Premium · Rajasthan',6,2,'Vikram','adult'],
+['NS-1033','gazette','Neeraj Saxena','Aarav S → Aarav Saxena · Minor · Standard · Uttar Pradesh',0,7,'Ananya','minor'],
+['NS-1042','gazette','Sunita Devi','Sunita Devi → Sunita Verma · After divorce · Premium · Haryana',7,9,'Vikram','divorce'],
+['NS-1051','gazette','Anjali Rao','Anjali Rao → Anjali Rao Kulkarni · After marriage · Standard · Karnataka',8,4,'Ananya','marriage'],
+['NS-1060','estamp','Ramesh Gupta','₹100 stamp · Rental agreement · Qty 2 · Delhi',1,0,'Neha'],
+['NS-1062','rent','Suresh Malhotra','Rent ₹18,000 · 11 months · Delhi',2,2,'Ananya'],
+['NS-1066','notice','Kavita Joshi','Unpaid salary · ₹85,000 · Maharashtra',1,6,'Vikram'],
+['NS-1068','affidavit-name','Arjun Nair','Arjun Nair → Arjun Krishnan Nair · Kerala',3,1,'Neha'],
+['NS-1071','newspaper','Fatima Shaikh','Hindi daily · Lucknow · 1 paper',2,3,'Ananya'],
+['NS-1074','id-update','Meena Iyer','Aadhaar, PAN, Passport · Tamil Nadu',2,8,'Vikram'],
+['NS-1077','dob-correction','Sandeep Pal','Father name on school certificate · Punjab',0,1,'Neha'],
+['NS-1080','affidavit','Ritu Arora','Address proof affidavit · Haryana',4,0,'Ananya'],
+['NS-1083','gazette-file','Imran Qureshi','Mohd Imran → Imran Qureshi · Spelling correction · Maharashtra',2,5,'Neha']];
+const stl=r=>r.svc==='gazette'?OPSST:svc(r.svc).stages;
+const odocs=r=>r.svc==='gazette'?docsFor(r.t):svc(r.svc).docs;
+const done=r=>r.s>=stl(r).length-1;
+const waiting=r=>r.svc==='gazette'?r.s<=1:r.s===0;
+function od(){if(!S.o)S.o={sel:null,q:'',f:'',late:false,rows:SEED.map(r=>{const x={no:r[0],svc:r[1],cust:r[2],det:r[3],s:r[4],days:r[5],m:r[6],t:r[7]||'',rr:{},note:''};x.docs=odocs(x).map((_,i)=>x.s>1||(x.s===1&&i<2)?'ok':'pending');return x})};return S.o}
+function rO(){
+ const o=od(),R=o.rows,q=o.q.toLowerCase();
+ const list=R.filter(r=>(!q||(r.no+r.cust+r.det).toLowerCase().includes(q))&&(!o.f||r.svc===o.f)&&(!o.late||(r.days>5&&!done(r))));
+ const sel=R.find(r=>r.no===o.sel);
+ const st=[[R.filter(r=>!done(r)).length,'stOpen','fa-folder-open',['#7c6cff','#3d38a8']],[R.filter(r=>waiting(r)&&!done(r)).length,'stWait','fa-hourglass-half',['#fcc419','#f08c00']],[R.filter(r=>r.days>5&&!done(r)).length,'stLate','fa-triangle-exclamation',['#ff6b6b','#e03131']],[R.filter(done).length,'stDone','fa-circle-check',['#38d9a9','#0ca678']]];
+ $('#opsv').innerHTML=`<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:baseline"><h1 style="font-size:clamp(28px,4vw,42px)">${t('opsH')}</h1><span class="mut small">${t('opsSub')}</span></div>
+ <div class="stats">${st.map((s,i)=>`<div class="${i===2?'hot':''}">${tile(s[2],s[3])}<div><b>${s[0]}</b>${t(s[1])}</div></div>`).join('')}</div>
+ <div class="flt"><input type="text" id="o-q" placeholder="${t('searchPh')}" value="${esc(o.q)}" aria-label="${t('searchPh')}">
+ <select id="o-f" aria-label="${t('allSvc')}"><option value="">${t('allSvc')}</option>${SV.map(s=>`<option value="${s.id}" ${o.f===s.id?'selected':''}>${B(s.n)}</option>`).join('')}</select>
+ <label class="chk" style="margin:0"><input type="checkbox" id="o-late" ${o.late?'checked':''}> ${t('onlyLate')}</label></div>
+ <div class="ops"><div class="card" style="padding:8px 16px"><table class="stack"><thead><tr><th>${t('thOrder')}</th><th>${t('thSvc')}</th><th>${t('thCust')}</th><th>${t('thStatus')}</th><th>${t('thDays')}</th><th>${t('thMgr')}</th></tr></thead><tbody>
+ ${list.map(r=>`<tr data-no="${r.no}" class="${r.no===o.sel?'sel':''}" tabindex="0"><td><b>${r.no}</b></td><td>${fa(svc(r.svc).ic)} ${esc(B(svc(r.svc).n))}<br><span class="small mut">${esc(r.det)}</span></td><td>${esc(r.cust)}</td><td><span class="pill ${done(r)?'ok':r.svc==='gazette'&&r.s===7?'bad':waiting(r)?'warn':''}">${esc(B(stl(r)[r.s]))}</span></td><td class="${r.days>5&&!done(r)?'late':''}">${r.days}</td><td>${r.m}</td></tr>`).join('')||`<tr><td colspan="6" class="mut">${t('noMatch')}</td></tr>`}
+ </tbody></table></div>
+ <div class="card">${sel?`<h3>${sel.no} · ${esc(B(svc(sel.svc).n))}</h3><p class="small mut">${esc(sel.cust)} · ${esc(sel.det)}</p>
+ ${odocs(sel).length?`<b>${t('docsH')}</b>`:`<p class="mut small">${t('noDocs')}</p>`}${odocs(sel).map((x,i)=>`<div style="padding:10px 0;border-bottom:1px solid var(--line)"><div class="small">${fa(dIcon(x))} ${esc(B(x))}</div>
+  <select data-od="${i}" aria-label="${esc(B(x))}" style="margin-top:6px"><option value="pending" ${sel.docs[i]==='pending'?'selected':''}>${t('pending')}</option><option value="ok" ${sel.docs[i]==='ok'?'selected':''}>${t('verifiedS')}</option><option value="rej" ${sel.docs[i]==='rej'?'selected':''}>${t('rejected')}</option></select>
+  ${sel.docs[i]==='rej'?`<input type="text" data-rr="${i}" placeholder="${t('reason')}" value="${esc(sel.rr[i]||'')}" style="margin-top:6px" aria-label="${t('reason')}">`:''}</div>`).join('')}
+ <label class="f" for="o-s">${t('ordStatus')}</label><select id="o-s">${stl(sel).map((s,i)=>`<option value="${i}" ${sel.s===i?'selected':''}>${esc(B(s))}</option>`).join('')}</select>
+ <label class="f" for="o-n">${t('note')}</label><textarea id="o-n" placeholder="${t('notePh')}">${esc(sel.note)}</textarea>
+ <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px"><button class="btn" type="button" id="o-save">${fa('fa-paper-plane')} ${t('save')}</button><button class="btn light" type="button" id="o-close">${t('close')}</button></div>
+ <p class="small mut" style="margin-top:10px">${t('saveHint')}</p>`
+ :`<h3>${t('selH')}</h3><p class="mut">${t('selP')}</p>`}</div></div>`;
+}
+$('#opsv').addEventListener('click',e=>{
+ const o=od(),tr=e.target.closest('tr[data-no]');
+ if(tr){o.sel=tr.dataset.no;rO();return}
+ if(e.target.closest('#o-close')){o.sel=null;rO()}
+ if(e.target.closest('#o-save')){const r=o.rows.find(x=>x.no===o.sel);if(r.docs.some((v,i)=>v==='rej'&&!(r.rr[i]||'').trim())){toast(t('tReason'));return}r.s=+$('#o-s').value;r.days=0;r.note=$('#o-n').value;rO();toast(F.saved(r.no,B(stl(r)[r.s])))}
+});
+$('#opsv').addEventListener('keydown',e=>{const tr=e.target.closest('tr[data-no]');if(tr&&(e.key==='Enter'||e.key===' ')){e.preventDefault();od().sel=tr.dataset.no;rO()}});
+$('#opsv').addEventListener('input',e=>{
+ const o=od(),x=e.target,r=o.rows.find(y=>y.no===o.sel);
+ if(x.id==='o-q'){o.q=x.value;rO();const qq=$('#o-q');qq.focus();qq.setSelectionRange(qq.value.length,qq.value.length)}
+ if(x.id==='o-f'){o.f=x.value;rO()}
+ if(x.id==='o-late'){o.late=x.checked;rO()}
+ if(x.dataset.od!=null&&r){r.docs[+x.dataset.od]=x.value;rO()}
+ if(x.dataset.rr!=null&&r)r.rr[+x.dataset.rr]=x.value;
+ if(x.id==='o-n'&&r)r.note=x.value;
+});
+
+/* ================= router ================= */
+const VIEWS=['home','apply','my-case','ops'];
+function route(keep){
+ const h=location.hash.slice(1);
+ let v=VIEWS.includes(h)?h:'home';
+ if(h.startsWith('svc-')&&svc(h.slice(4)))v=h==='svc-gazette'?'apply':'service';
+ document.querySelectorAll('[data-view]').forEach(m=>m.hidden=m.dataset.view!==v);
+ document.querySelectorAll('#proto a').forEach(a=>a.classList.toggle('on',a.dataset.v===v));
+ if(v==='apply'){if(S.paid)S.step=7;rW()}
+ if(v==='service'){if(!keep&&S.g&&S.g.step===4)S.g=null;gInit(h.slice(4));rG()}
+ if(v==='my-case')rD();
+ if(v==='ops')rO();
+ if(keep)return;
+ const el=v==='home'&&h&&h!=='home'?document.getElementById(h):null;
+ if(el)el.scrollIntoView();else scrollTo(0,0);
+}
+addEventListener('hashchange',()=>route(false));
+function renderAll(keep){rChrome();rHome();route(keep)}
+
+/* ================= boot ================= */
+function start(data){
+ if(data&&data.S)Object.assign(S,data.S);
+ else{try{const l=localStorage.getItem('ns-lang');if(l==='hi'||l==='en')S.lang=l}catch(_){}}
+ renderAll(false);
+}
+H?.snapshot?.(()=>({S:JSON.parse(JSON.stringify(S))}));
+H?.ready?H.ready(start):start(H?.data??{});
+}
+</script>
+</body>
+</html>
