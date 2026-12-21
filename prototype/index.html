@@ -792,14 +792,16 @@ const PH=[
  ['Madhya Pradesh','madhyapradesh',['Sanchi Stupa','सांची स्तूप'],'East_Gateway_-_Stupa_1_-_Sanchi_Hill_2013-02-21_4398.JPG','Biswarup Ganguly','CC BY 3.0'],
  ['Odisha','odisha',['Konark Sun Temple','कोणार्क सूर्य मंदिर'],'Konarka_Temple.jpg','Subham9423','CC BY-SA 4.0'],
  ['Bihar','bihar',['Mahabodhi Temple, Bodh Gaya','महाबोधि मंदिर, बोधगया'],'Mahabodhitemple.jpg','Bpilgrim','CC BY-SA 2.5']];
-let MAPS=null,mapP=null;
+let MAPS=null,mapP=null,IMGB='img/';
 const mqName=n=>hi()?(MQHI[n]||B(STATES.find(s=>s[0]===n)||n)):n;
 function mqHTML(){
  const one=(r,hid)=>{const [n,f,lm]=r,m=MAPS&&MAPS[n];
-  const pic=m?`<svg viewBox="${m.vb}" aria-hidden="true"><use href="#sp-${m.id}" fill="rgba(46,42,134,.18)" transform="translate(${m.dx} ${m.dy})"/><image href="img/${f}.jpg" x="${m.b[0]}" y="${m.b[1]}" width="${m.b[2]}" height="${m.b[3]}" preserveAspectRatio="xMidYMid slice" clip-path="url(#c-${m.id})"/><use href="#sp-${m.id}" fill="none" stroke="#fff" stroke-width="${m.sw}" stroke-linejoin="round"/></svg>`:`<img src="img/${f}.jpg" alt="" loading="lazy">`;
+  const pic=m?`<svg viewBox="${m.vb}" aria-hidden="true"><use href="#sp-${m.id}" fill="rgba(46,42,134,.18)" transform="translate(${m.dx} ${m.dy})"/><image href="${IMGB}${f}.jpg" x="${m.b[0]}" y="${m.b[1]}" width="${m.b[2]}" height="${m.b[3]}" preserveAspectRatio="xMidYMid slice" clip-path="url(#c-${m.id})"/><use href="#sp-${m.id}" fill="none" stroke="#fff" stroke-width="${m.sw}" stroke-linejoin="round"/></svg>`:`<img src="${IMGB}${f}.jpg" alt="" loading="lazy">`;
   return `<figure class="pc"${hid?' aria-hidden="true"':''}><div class="pm">${pic}</div><figcaption><b>${esc(mqName(n))}</b><span>${esc(B(lm))}</span></figcaption></figure>`};
  return PH.map(r=>one(r,0)).join('')+PH.map(r=>one(r,1)).join('');
 }
+/* if the page is served at a path without a trailing slash (e.g. /prototype), relative img/ points one level up: fall back to the page's own folder */
+(function(){const p=location.pathname;if(p.endsWith('/')||/\.[a-z0-9]+$/i.test(p))return;const im=new Image();im.onerror=()=>{IMGB=p+'/img/';const el=$('#mqt');if(el)el.innerHTML=mqHTML()};im.src='img/delhi.jpg'})();
 function loadMaps(){
  if(mapP)return;
  mapP=import('https://cdn.jsdelivr.net/npm/@svg-maps/india@2.0.0/index.js').then(m=>{
