@@ -88,10 +88,6 @@ ul.inc li::before{content:"\f00c";font-family:"Font Awesome 6 Free";font-weight:
  .ptrk li{transition:color .3s}
 }
 
-/* prototype strip */
-#proto{background:var(--coralbg);color:var(--ink);font-size:14px;padding:6px max(5vw,16px);display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
-#proto a{font-weight:600;text-decoration:none;padding:6px 10px;border-radius:8px;min-height:36px;display:inline-flex;align-items:center}
-#proto a.on{background:var(--coral);color:#fff}
 
 /* header */
 header{position:sticky;top:0;z-index:20;background:rgba(28,25,96,.94);backdrop-filter:saturate(1.4) blur(10px);color:#fff;padding:10px max(5vw,16px)}
@@ -327,6 +323,15 @@ footer b{color:#fff;display:block;margin-bottom:8px}
 footer a{color:#e3e1ff;text-decoration:none;display:block;padding:4px 0}
 footer a:hover{color:#fff}
 .soc{display:flex;gap:10px;margin-top:14px}
+.fbot{max-width:1240px;margin:32px auto 0;padding-top:18px;border-top:1px solid rgba(255,255,255,.14);display:flex;flex-wrap:wrap;gap:0 24px;align-items:center;font-size:14px;color:#a9a6d8}
+.fbot>span{display:inline-flex;align-items:center;min-height:44px}
+.fbot a{display:inline-flex;gap:6px;align-items:center;min-height:44px;padding:0;color:#c9c6f5}
+footer .fcred{background:transparent;border:0;box-shadow:none;padding:0;margin:0;color:#a9a6d8;flex:1 1 100%}
+footer .fcred summary{font-size:14px;font-weight:500;min-height:44px;justify-content:flex-start;color:#c9c6f5}
+footer .fcred summary::after{display:none}
+footer .fcred p{color:#a9a6d8;margin:0 0 8px}
+footer .fcred ul{columns:2 260px;margin:0;padding-left:18px}
+footer .fcred a{display:inline;min-height:0;text-decoration:underline}
 .soc a{width:44px;height:44px;border-radius:12px;background:rgba(255,255,255,.08);display:grid;place-items:center;padding:0}
 .soc a:hover{background:rgba(255,255,255,.16)}
 @media(max-width:900px){footer .in{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -412,7 +417,6 @@ td.late{color:var(--bad);font-weight:700}
 <body>
 
 <svg id="mapdefs" width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><linearGradient id="mapg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff8a5c"/><stop offset="1" stop-color="#e2401f"/></linearGradient></defs></svg>
-<div id="proto"></div>
 <header id="hdr"></header>
 <main data-view="home" id="vhome"></main>
 <main data-view="apply" class="appv" hidden>
@@ -483,7 +487,7 @@ const T={
  from:['From','शुरुआत'],plusGst:['+ GST','+ GST'],orderNow:['Order now','ऑर्डर करें'],popular:['Most ordered','सबसे ज़्यादा ऑर्डर'],samplePrices:['Sample prices for client review. Final numbers to be confirmed.','क्लाइंट रिव्यू के लिए सैंपल कीमतें। अंतिम कीमतें तय होनी बाकी हैं।'],
  mainL1:['Affidavit and notary','एफिडेविट और नोटरी'],mainL2:['Newspaper ad','अख़बार विज्ञापन'],mainL3:['Gazette filing','गजट फ़ाइलिंग'],mainL4:['Live tracking','लाइव ट्रैकिंग'],
  askH:['Not sure which service you need?','समझ नहीं आ रहा कौन सी सेवा चाहिए?'],askP:['Tell us your situation on WhatsApp and we will suggest the right one, free.','WhatsApp पर अपनी स्थिति बताएं, हम मुफ़्त में सही सेवा सुझाएंगे।'],askB:['Chat on WhatsApp','WhatsApp पर बात करें'],
- mqH:['We handle name changes for people living in','इन जगहों के लोगों का नाम बदलाव हम करते हैं'],stK:['Across India','पूरे भारत में'],stH:['Name change help in every state','हर राज्य में नाम बदलाव की मदद'],stP:['Wherever you live, the process is 100% online and originals are picked up from your door.','आप कहीं भी रहें, प्रक्रिया 100% ऑनलाइन है और ओरिजिनल आपके घर से लिए जाते हैं।'],plusL:['Also serving','इनमें भी सेवा:'],credH:['Photo and map credits','फ़ोटो और नक्शे का श्रेय'],credP:['Photos from Wikimedia Commons, used under the licences below and cropped to map shapes. Map outlines: svg-maps by Victor Cazanave, CC BY 4.0. Maps are illustrations, not official boundaries.','फ़ोटो Wikimedia Commons से, नीचे दिए लाइसेंस के तहत, नक्शे के आकार में काटे गए। नक्शे: svg-maps (Victor Cazanave), CC BY 4.0। नक्शे सिर्फ़ चित्र हैं, आधिकारिक सीमाएं नहीं।'],mqC:['Map outlines: svg-maps by Victor Cazanave, CC BY 4.0. For illustration only, not an official boundary map.','नक्शे: svg-maps (Victor Cazanave), CC BY 4.0। सिर्फ़ चित्र के लिए, आधिकारिक सीमा नक्शा नहीं।'],
+ mqH:['We handle name changes for people living in','इन जगहों के लोगों का नाम बदलाव हम करते हैं'],stK:['Across India','पूरे भारत में'],stH:['Name change help in every state','हर राज्य में नाम बदलाव की मदद'],stP:['Wherever you live, the process is 100% online and originals are picked up from your door.','आप कहीं भी रहें, प्रक्रिया 100% ऑनलाइन है और ओरिजिनल आपके घर से लिए जाते हैं।'],plusL:['Also serving','इनमें भी सेवा:'],credH:['Photo and map credits','फ़ोटो और नक्शे का श्रेय'],teamLogin:['Team login','टीम लॉगिन'],credShort:['Photo credits','फ़ोटो श्रेय'],credP:['Photos from Wikimedia Commons, used under the licences below and cropped to map shapes. Map outlines: svg-maps by Victor Cazanave, CC BY 4.0. Maps are illustrations, not official boundaries.','फ़ोटो Wikimedia Commons से, नीचे दिए लाइसेंस के तहत, नक्शे के आकार में काटे गए। नक्शे: svg-maps (Victor Cazanave), CC BY 4.0। नक्शे सिर्फ़ चित्र हैं, आधिकारिक सीमाएं नहीं।'],mqC:['Map outlines: svg-maps by Victor Cazanave, CC BY 4.0. For illustration only, not an official boundary map.','नक्शे: svg-maps (Victor Cazanave), CC BY 4.0। सिर्फ़ चित्र के लिए, आधिकारिक सीमा नक्शा नहीं।'],
  howK:['How it works','कैसे काम करता है'],howH:['From order to Gazette in 5 steps','ऑर्डर से गजट तक, 5 कदम'],howP:['A look at the screens you will use. You only upload documents and approve drafts. We do the rest.','उन स्क्रीन की झलक जो आप इस्तेमाल करेंगे। आपको सिर्फ़ दस्तावेज़ अपलोड करने और ड्राफ्ट मंज़ूर करने हैं। बाकी हम करते हैं।'],
  prev:['Previous slide','पिछली स्लाइड'],nextS:['Next slide','अगली स्लाइड'],goSlide:['Go to slide','स्लाइड पर जाएं'],
  uploading:['Uploading…','अपलोड हो रहा है…'],reqChange:['Request change','बदलाव मांगें'],nextIds:['Next: update your IDs','अगला: अपने ID अपडेट करें'],yourCase:['Your case','आपका केस'],
@@ -707,15 +711,15 @@ function goSlide(i){const sl=$('#sl');if(!sl)return;const n=sl.children.length;i
 /* ================= chrome ================= */
 function rChrome(){
  document.documentElement.lang=hi()?'hi':'en';
- $('#proto').innerHTML=`<b>${t('proto')}</b><span class="mut">${t('protoN')}</span><span>${t('views')}</span><a href="#home" data-v="home">${t('vHome')}</a><a href="#apply" data-v="apply">${t('vApply')}</a><a href="#svc-rent" data-v="service">${t('vSvc')}</a><a href="#my-case" data-v="my-case">${t('vDash')}</a><a href="#ops" data-v="ops">${t('vOps')}</a>`;
  $('#hdr').innerHTML=`<div class="in"><a class="logo" href="#home"><svg width="38" height="38" viewBox="0 0 38 38" aria-hidden="true"><defs><linearGradient id="lg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6a47"/><stop offset="1" stop-color="#e2401f"/></linearGradient></defs><rect width="38" height="38" rx="11" fill="url(#lg1)"/><path d="M10 27V11h3.2l8.6 10.6V11H25v16h-3.2L13.2 16.4V27z" fill="#fff"/><circle cx="30" cy="9" r="5" fill="#fff"/><path d="M27.6 9l1.6 1.6 3-3" stroke="#2e2a86" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>Naam<span>Saathi</span></a>
- <nav class="top"><a class="hide" href="#services">${t('nServices')}</a><a class="hide" href="#how">${t('nHow')}</a><a class="hide" href="#pricing">${t('nPricing')}</a><a class="hide" href="#faq">${t('nFaq')}</a><a href="#my-case">${fa('fa-user')}&nbsp; ${t('nOrders')}</a><button class="lang" id="langb" type="button" aria-label="${t('langAria')}" lang="${hi()?'en':'hi'}">${fa('fa-language')} ${t('langBtn')}</button><a class="btn sm" href="#apply">${t('nStart')}</a></nav></div>`;
+ <nav class="top"><a class="hide" href="#services">${t('nServices')}</a><a class="hide" href="#how">${t('nHow')}</a><a class="hide" href="#pricing">${t('nPricing')}</a><a class="hide" href="#faq">${t('nFaq')}</a><a href="#my-case">${fa('fa-user')}&nbsp; ${t('nOrders')}</a><a class="hide" href="#ops">${fa('fa-lock')}&nbsp; ${t('teamLogin')}</a><button class="lang" id="langb" type="button" aria-label="${t('langAria')}" lang="${hi()?'en':'hi'}">${fa('fa-language')} ${t('langBtn')}</button><a class="btn sm" href="#apply">${t('nStart')}</a></nav></div>`;
  $('#ftr').innerHTML=`<div class="in">
  <div><a class="logo" href="#home" style="padding:0">Naam<span>Saathi</span></a><p style="margin-top:12px">${t('ftP')}</p><p class="small">${t('ftD')}</p>
  <div class="soc"><a href="#home" aria-label="Facebook">${fa('fa-facebook-f',1)}</a><a href="#home" aria-label="Instagram">${fa('fa-instagram',1)}</a><a href="#home" aria-label="YouTube">${fa('fa-youtube',1)}</a><a href="#home" aria-label="LinkedIn">${fa('fa-linkedin-in',1)}</a></div></div>
  <div><b>${t('g1')}</b>${SV.filter(s=>s.g==='nc').map(s=>`<a href="${link(s)}">${B(s.n)}</a>`).join('')}</div>
  <div><b>${t('g2')}</b>${SV.filter(s=>s.g==='legal').map(s=>`<a href="${link(s)}">${B(s.n)}</a>`).join('')}</div>
- <div><b>${t('contact')}</b><p>${fa('fa-whatsapp',1)} +91 55500 00000<br>${fa('fa-envelope')} help@naamsaathi.com<br>${fa('fa-clock')} ${t('hours')}</p><a href="#my-case">${t('nOrders')}</a><a href="#faq">${t('refund')}</a></div></div>`;
+ <div><b>${t('contact')}</b><p>${fa('fa-whatsapp',1)} +91 55500 00000<br>${fa('fa-envelope')} help@naamsaathi.com<br>${fa('fa-clock')} ${t('hours')}</p><a href="#my-case">${t('nOrders')}</a><a href="#faq">${t('refund')}</a></div></div>
+ <div class="fbot"><span>© 2026 NaamSaathi</span><a href="#ops">${fa('fa-lock')} ${t('teamLogin')}</a><details class="fcred"><summary>${t('credShort')}</summary><p>${t('credP')}</p><ul>${PH.map(r=>`<li>${esc(B(r[2]))}: <a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(r[3])}" target="_blank" rel="noopener">${esc(r[4])}</a>, ${esc(r[5])}</li>`).join('')}</ul></details></div>`;
  $('#paysheet').innerHTML=`<h3 id="payt">${fa('fa-lock')} ${t('pay')} <span id="payamt"></span></h3><p class="small mut">${t('payProto')}</p>
  <label class="payopt"><input type="radio" name="pm" checked> ${fa('fa-mobile-screen-button')} ${t('upi')}</label><label class="payopt"><input type="radio" name="pm"> ${fa('fa-credit-card')} ${t('cardP')}</label><label class="payopt"><input type="radio" name="pm"> ${fa('fa-building-columns')} ${t('nb')}</label>
  <p class="small mut">${fa('fa-shield-halved')} ${t('secure')}</p>
@@ -854,8 +858,7 @@ function rHome(){
 <section class="band" id="states" style="padding-top:0"><div class="in">
  <div class="head rv"><span class="kick">${fa('fa-map-location-dot')} ${t('stK')}</span><h2>${t('stH')}</h2><p>${t('stP')}</p></div></div>
  <div class="mq pcs rv" aria-label="${esc(t('stH'))}"><div class="mqt" id="mqt">${mqHTML()}</div></div>
- <div class="in"><p class="plus"><b>${t('plusL')}</b> ${MQS.filter(n=>!PH.some(r=>r[0]===n)).map(n=>esc(mqName(n))).join(' · ')}</p>
- <details class="cred"><summary>${fa('fa-camera')} ${t('credH')}</summary><p>${t('credP')}</p><ul>${PH.map(r=>`<li>${esc(B(r[2]))}: <a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(r[3])}" target="_blank" rel="noopener">${esc(r[4])}</a>, ${esc(r[5])}</li>`).join('')}</ul></details></div>
+ <div class="in"><p class="plus"><b>${t('plusL')}</b> ${MQS.filter(n=>!PH.some(r=>r[0]===n)).map(n=>esc(mqName(n))).join(' · ')}</p></div>
 </section>
 
 <section class="band how" id="how"><div class="in">
@@ -1281,7 +1284,6 @@ function route(keep){
  let v=VIEWS.includes(h)?h:'home';
  if(h.startsWith('svc-')&&svc(h.slice(4)))v=h==='svc-gazette'?'apply':'service';
  document.querySelectorAll('[data-view]').forEach(m=>m.hidden=m.dataset.view!==v);
- document.querySelectorAll('#proto a').forEach(a=>a.classList.toggle('on',a.dataset.v===v));
  if(v==='apply'){if(S.paid)S.step=7;rW()}
  if(v==='service'){if(!keep&&S.g&&S.g.step===4)S.g=null;gInit(h.slice(4));rG()}
  if(v==='my-case')rD();
