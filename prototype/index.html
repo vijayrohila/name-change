@@ -368,6 +368,29 @@ main.appv{background:var(--app);min-height:70vh}
 .sheet{background:var(--card);border-radius:24px;max-width:430px;width:100%;padding:26px;box-shadow:var(--sh2)}
 .payopt{display:flex;gap:12px;align-items:center;border:1.5px solid var(--line);border-radius:14px;padding:12px;margin:8px 0;min-height:52px}
 .payopt .fa-solid{width:22px;text-align:center;color:var(--ind2)}
+.sheet.pn{max-width:780px;max-height:88vh;overflow:auto}
+.sheet.pn h3{margin-top:18px}
+.pnt{overflow-x:auto;border:1px solid var(--line);border-radius:14px}
+.pnt td{vertical-align:top}
+.cons{margin-top:14px;padding:16px;border-radius:16px;background:var(--soft);border:1px solid var(--line)}
+.consh{display:flex;gap:8px;align-items:center;color:var(--ind2)}
+.consh b{color:var(--ink)}
+.auth{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);max-width:1100px;margin:0 auto;border-radius:28px;overflow:hidden;box-shadow:var(--sh2);background:var(--card);border:1px solid var(--line)}
+.auth .side{background:radial-gradient(60% 70% at 100% 0%,rgba(255,106,71,.45),transparent 60%),linear-gradient(150deg,#3d38a8,#1c1960);color:#fff;padding:clamp(28px,4vw,52px);display:flex;flex-direction:column;justify-content:center}
+.auth .side p{color:#dcdaff}
+.auth .side ul{list-style:none;padding:0;margin:22px 0 0}
+.auth .side li{display:flex;gap:14px;align-items:center;padding:9px 0;font-weight:500}
+.auth .side li .tile{width:42px;height:42px;font-size:17px;border-radius:13px}
+.auth .main{padding:clamp(24px,4vw,48px)}
+.seg{display:flex;background:var(--soft);border-radius:14px;padding:4px;gap:4px;margin-bottom:20px;flex-wrap:wrap}
+.seg button{flex:1;min-height:44px;border:0;border-radius:10px;background:transparent;font-weight:700;color:var(--mut);padding:6px 12px}
+.seg button[aria-pressed=true]{background:var(--card);box-shadow:var(--sh);color:var(--coral)}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}
+@media(max-width:820px){.auth{grid-template-columns:minmax(0,1fr)}.g2{grid-template-columns:minmax(0,1fr)}}
+.vhead{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:20px}
+.vhead .av{width:60px;height:60px;border-radius:50%;background:linear-gradient(135deg,#7c6cff,#3d38a8);color:#fff;display:grid;place-items:center;font-weight:800;font-size:22px;flex:none}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.lnk{background:none;border:0;padding:0;color:var(--coral);font-weight:700;text-decoration:underline;cursor:pointer;font-size:inherit;min-height:0}
 .dash{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:22px;align-items:start}
 @media(max-width:900px){.dash{grid-template-columns:minmax(0,1fr)}}
 .trk{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(var(--n,9),minmax(0,1fr));gap:4px}
@@ -451,8 +474,12 @@ td.late{color:var(--bad);font-weight:700}
 </main>
 <main data-view="my-case" class="appv" hidden><section class="band"><div class="in" id="dash"></div></section></main>
 <main data-view="ops" class="appv" hidden><section class="band"><div class="in" id="opsv"></div></section></main>
+<main data-view="login" class="appv" hidden><section class="band"><div class="in" id="loginv"></div></section></main>
+<main data-view="team-login" class="appv" hidden><section class="band"><div class="in" id="tlv"></div></section></main>
+<main data-view="vendor" class="appv" hidden><section class="band"><div class="in" id="vendv"></div></section></main>
 <footer class="band" id="ftr"></footer>
 <div class="modal" id="paym" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="payt" id="paysheet"></div></div>
+<div class="modal" id="pnm" hidden><div class="sheet pn" role="dialog" aria-modal="true" aria-labelledby="pnt" id="pnsheet"></div></div>
 <div class="toast" id="toast" hidden></div>
 
 <script>
@@ -466,7 +493,7 @@ const RM=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').match
 const fa=(c,b)=>`<i class="${b?'fa-brands':'fa-solid'} ${c}" aria-hidden="true"></i>`;
 
 /* ================= language ================= */
-const S={lang:'en',step:1,type:'',st:'',old:'',nw:'',more:false,old2:'',plan:'standard',pay:'full',mob:'',otpSent:false,otpOk:false,nm:'',em:'',paid:false,caseNo:'',dtab:'marriage',d:null,o:null,g:null,orders:[],oi:0,cur:'nc'};
+const S={lang:'en',step:1,type:'',st:'',old:'',nw:'',more:false,old2:'',plan:'standard',pay:'full',mob:'',otpSent:false,otpOk:false,nm:'',em:'',paid:false,caseNo:'',dtab:'marriage',d:null,o:null,g:null,orders:[],oi:0,cur:'nc',cons:{proc:false,mkt:false,guard:false,at:'',wd:'',wconf:false},auth:{cust:false,staff:''},lm:'login',lnext:'',tr:'ops',paDone:false,vd:null,vt:null};
 const hi=()=>S.lang==='hi';
 const B=p=>Array.isArray(p)?(hi()?(p[1]??p[0]):p[0]):(p??'');
 const T={
@@ -477,7 +504,7 @@ const T={
  tag:['Gazette name change · 100% online','गजट नाम बदलाव · 100% ऑनलाइन'],
  h1:['Change your name legally, and watch every step online','अपना नाम कानूनी रूप से बदलें, और हर कदम ऑनलाइन देखें'],
  lead:['Affidavit, newspaper ad and Gazette notification handled for you. A fixed price before you pay, and a live tracker until your new name is published.','एफिडेविट, अख़बार में विज्ञापन और गजट नोटिफिकेशन, सब हम करते हैं। पेमेंट से पहले तय कीमत, और नया नाम छपने तक लाइव ट्रैकर।'],
- qsType:['What happened?','क्या हुआ है?'],qsSt:['Your state','आपका राज्य'],qsBtn:['See my price','मेरी कीमत देखें'],selState:['Select state','राज्य चुनें'],
+ qsType:['Reason for name change','नाम बदलने का कारण'],qsSt:['Your state','आपका राज्य'],qsBtn:['See my price','मेरी कीमत देखें'],selState:['Select state','राज्य चुनें'],
  tk1:['Fixed price, no hidden charges','तय कीमत, कोई छिपा चार्ज नहीं'],tk2:['Name checked before you pay','पेमेंट से पहले नाम की जांच'],tk3:['You approve every draft','हर ड्राफ्ट आप मंज़ूर करते हैं'],tk4:['Updates on SMS and WhatsApp','SMS और WhatsApp पर अपडेट'],
  chA:['Documents verified','दस्तावेज़ जांचे गए'],chAs:['Today, 11:20 am','आज, सुबह 11:20'],chB:['Draft approved','ड्राफ्ट मंज़ूर'],chBs:['By you, in one tap','आपने, एक टैप में'],chC:['Published in Gazette','गजट में प्रकाशित'],chCs:['PDF ready to download','PDF डाउनलोड के लिए तैयार'],
  artGz:['Gazette notification','गजट नोटिफिकेशन'],artOld:['Old name','पुराना नाम'],artNew:['New name','नया नाम'],artPub:['PUBLISHED','प्रकाशित'],
@@ -487,7 +514,34 @@ const T={
  from:['From','शुरुआत'],plusGst:['+ GST','+ GST'],orderNow:['Order now','ऑर्डर करें'],popular:['Most ordered','सबसे ज़्यादा ऑर्डर'],samplePrices:['Sample prices for client review. Final numbers to be confirmed.','क्लाइंट रिव्यू के लिए सैंपल कीमतें। अंतिम कीमतें तय होनी बाकी हैं।'],
  mainL1:['Affidavit and notary','एफिडेविट और नोटरी'],mainL2:['Newspaper ad','अख़बार विज्ञापन'],mainL3:['Gazette filing','गजट फ़ाइलिंग'],mainL4:['Live tracking','लाइव ट्रैकिंग'],
  askH:['Not sure which service you need?','समझ नहीं आ रहा कौन सी सेवा चाहिए?'],askP:['Tell us your situation on WhatsApp and we will suggest the right one, free.','WhatsApp पर अपनी स्थिति बताएं, हम मुफ़्त में सही सेवा सुझाएंगे।'],askB:['Chat on WhatsApp','WhatsApp पर बात करें'],
- mqH:['We handle name changes for people living in','इन जगहों के लोगों का नाम बदलाव हम करते हैं'],stK:['Across India','पूरे भारत में'],stH:['Name change help in every state','हर राज्य में नाम बदलाव की मदद'],stP:['Wherever you live, the process is 100% online and originals are picked up from your door.','आप कहीं भी रहें, प्रक्रिया 100% ऑनलाइन है और ओरिजिनल आपके घर से लिए जाते हैं।'],plusL:['Also serving','इनमें भी सेवा:'],credH:['Photo and map credits','फ़ोटो और नक्शे का श्रेय'],teamLogin:['Team login','टीम लॉगिन'],credShort:['Photo credits','फ़ोटो श्रेय'],credP:['Photos from Wikimedia Commons, used under the licences below and cropped to map shapes. Map outlines: svg-maps by Victor Cazanave, CC BY 4.0. Maps are illustrations, not official boundaries.','फ़ोटो Wikimedia Commons से, नीचे दिए लाइसेंस के तहत, नक्शे के आकार में काटे गए। नक्शे: svg-maps (Victor Cazanave), CC BY 4.0। नक्शे सिर्फ़ चित्र हैं, आधिकारिक सीमाएं नहीं।'],mqC:['Map outlines: svg-maps by Victor Cazanave, CC BY 4.0. For illustration only, not an official boundary map.','नक्शे: svg-maps (Victor Cazanave), CC BY 4.0। सिर्फ़ चित्र के लिए, आधिकारिक सीमा नक्शा नहीं।'],
+ mqH:['We handle name changes for people living in','इन जगहों के लोगों का नाम बदलाव हम करते हैं'],stK:['Across India','पूरे भारत में'],stH:['Name change help in every state','हर राज्य में नाम बदलाव की मदद'],stP:['Wherever you live, the process is 100% online and originals are picked up from your door.','आप कहीं भी रहें, प्रक्रिया 100% ऑनलाइन है और ओरिजिनल आपके घर से लिए जाते हैं।'],plusL:['Also serving','इनमें भी सेवा:'],credH:['Photo and map credits','फ़ोटो और नक्शे का श्रेय'],teamLogin:['Team login','टीम लॉगिन'],
+ nLogin:['Login / Sign up','लॉगिन / साइन अप'],logout:['Log out','लॉग आउट'],
+ lgSideH:['Your name change, in your pocket','आपका नाम बदलाव, आपकी जेब में'],lgSideP:['One account for all your orders with NaamSaathi.','नामसाथी के सारे ऑर्डर के लिए एक अकाउंट।'],lgSide1:['Track every order live','हर ऑर्डर लाइव ट्रैक करें'],lgSide2:['Upload documents from your phone','फ़ोन से दस्तावेज़ अपलोड करें'],lgSide3:['Approve drafts in one tap','एक टैप में ड्राफ्ट मंज़ूर करें'],lgSide4:['Download invoices and your Gazette','इनवॉइस और गजट डाउनलोड करें'],
+ tabLogin:['Log in','लॉग इन'],tabSignup:['Create account','अकाउंट बनाएं'],lgWelcome:['Welcome back','फिर से स्वागत है'],lgWelcomeP:['Log in with your mobile number. No password to remember.','अपने मोबाइल नंबर से लॉग इन करें। कोई पासवर्ड याद नहीं रखना।'],
+ suH:['Create your account','अपना अकाउंट बनाएं'],suP:['It takes a minute. Place orders and track them in one place.','एक मिनट लगता है। ऑर्डर दें और एक ही जगह ट्रैक करें।'],lgFinish:['Continue','आगे बढ़ें'],lgNewName:['New here? Add your name and email to finish your account.','नए हैं? अकाउंट पूरा करने के लिए अपना नाम और ईमेल जोड़ें।'],
+ lgDemo:['Continue with sample account','सैंपल अकाउंट से आगे बढ़ें'],lgNeed:['Log in to see your orders.','अपने ऑर्डर देखने के लिए लॉग इन करें।'],lgDone:['You are logged in','आप लॉग इन हैं'],loggedOut:['You are logged out','आप लॉग आउट हो गए'],
+ tlH:['Admin and lawyer login','एडमिन और वकील लॉगिन'],tlP:['For the NaamSaathi admin and the lawyers we have added.','नामसाथी एडमिन और हमारे जोड़े गए वकीलों के लिए।'],tlOps:['Admin','एडमिन'],tlVend:['Lawyer','वकील'],tlApply:['Become a partner','पार्टनर बनें'],
+ email:['Work email','वर्क ईमेल'],pass:['Password','पासवर्ड'],forgot:['Forgot password?','पासवर्ड भूल गए?'],tl2fa:['On the live site, admin and lawyer logins also need a one-time code (2-step verification).','असली साइट पर एडमिन और वकील लॉगिन के लिए एक बार का कोड (2-स्टेप वेरिफ़िकेशन) भी चाहिए।'],tlHint:['Prototype: any email and password work.','प्रोटोटाइप: कोई भी ईमेल और पासवर्ड चलेगा।'],eLogin:['Enter your email and password.','अपना ईमेल और पासवर्ड लिखें।'],tForgot:['Reset link sent (prototype)','रीसेट लिंक भेजा गया (प्रोटोटाइप)'],
+ tlSideH:['A secure workspace','सुरक्षित वर्कस्पेस'],tlSideP:['Separate panels for the admin and for lawyers.','एडमिन और वकीलों के लिए अलग-अलग पैनल।'],tlSide1:['Lawyers see only the cases given to them','वकीलों को सिर्फ़ उन्हें दिए गए केस दिखते हैं'],tlSide2:['Every action is logged','हर कार्रवाई दर्ज होती है'],tlSide3:['Customer data is shared only as needed','ग्राहक डेटा सिर्फ़ ज़रूरत भर साझा होता है'],
+ paH:['Apply to become a partner','पार्टनर बनने के लिए आवेदन करें'],paP:['Advocates, notaries, newspaper ad agents and e-stamp vendors can join. We verify your registration before you get tasks.','वकील, नोटरी, अख़बार विज्ञापन एजेंट और ई-स्टांप विक्रेता जुड़ सकते हैं। काम मिलने से पहले हम आपका रजिस्ट्रेशन जांचते हैं।'],paName:['Full name','पूरा नाम'],paType:['You are a','आप हैं'],paCity:['City','शहर'],paReg:['Bar Council enrolment no.','बार काउंसिल नामांकन नंबर'],paCons:['I agree that NaamSaathi may verify these details and contact me about partner work.','मैं सहमत हूँ कि नामसाथी इन विवरणों की जांच कर सकता है और पार्टनर काम के लिए मुझसे संपर्क कर सकता है।'],paBtn:['Submit application','आवेदन भेजें'],paDone:['Application received. Our team will verify your registration number and call you within 2 working days.','आवेदन मिल गया। हमारी टीम आपका रजिस्ट्रेशन नंबर जांचकर 2 कार्य दिवस में कॉल करेगी।'],ePa:['Fill in all fields and tick the consent box.','सभी फ़ील्ड भरें और सहमति बॉक्स पर टिक करें।'],
+ vpH:['Lawyer panel','वकील पैनल'],vpNew:['New tasks','नए काम'],vpProg:['In progress','काम जारी'],vpSub:['Waiting for review','समीक्षा बाकी'],vpEarn:['Earned this month','इस महीने की कमाई'],vpTasks:['My cases','मेरे केस'],vpMin:['You see only the details each case needs. Customer contact details stay with NaamSaathi.','आपको हर केस के लिए सिर्फ़ ज़रूरी जानकारी दिखती है। ग्राहक के संपर्क विवरण नामसाथी के पास रहते हैं।'],
+ thTask:['Case work','केस का काम'],thDue:['Due','समय सीमा'],thPay:['Payout','भुगतान'],thAct:['Action','कार्रवाई'],vAccept:['Accept','स्वीकार करें'],vDecline:['Decline','मना करें'],vUpload:['Upload work','काम अपलोड करें'],vWait:['With admin for review','एडमिन के पास समीक्षा में'],vDone:['Approved','मंज़ूर'],vDeclined:['Declined','मना किया'],vPayH:['Payouts','भुगतान'],vPayP:['Approved tasks are paid on the 1st and 15th of each month to your bank account (sample schedule).','मंज़ूर काम का भुगतान हर महीने 1 और 15 तारीख को आपके बैंक खाते में (सैंपल शेड्यूल)।'],vNext:['Next payout: 1 Jan 2027','अगला भुगतान: 1 जनवरी 2027'],vProfile:['Profile','प्रोफ़ाइल'],vReg:['Registration no.','रजिस्ट्रेशन नंबर'],vArea:['Service area','सेवा क्षेत्र'],tAccepted:['Case accepted. Admin has been told.','केस स्वीकार किया। एडमिन को बता दिया गया।'],tDeclined:['Case declined. Admin will reassign it.','केस मना किया। एडमिन इसे दूसरे वकील को देगा।'],tUploaded:['Work uploaded and sent to admin for review','काम अपलोड होकर एडमिन को समीक्षा के लिए भेजा गया'],
+ oTabOrders:['Orders','ऑर्डर'],oTabVend:['Lawyers','वकील'],vAdd:['Add lawyer','वकील जोड़ें'],thName:['Name','नाम'],thType:['Type','प्रकार'],thLoc:['City','शहर'],thReg:['Bar Council no.','बार काउंसिल नं.'],thActive:['Active tasks','चालू काम'],vActive:['Active','सक्रिय'],vPending:['Pending verification','सत्यापन बाकी'],vInactive:['Inactive','निष्क्रिय'],vApprove:['Verify and approve','जांचकर मंज़ूर करें'],vDeact:['Deactivate','निष्क्रिय करें'],vAct:['Activate','सक्रिय करें'],vRate:['Payout per task (₹)','प्रति काम भुगतान (₹)'],vSave:['Save lawyer','वकील सेव करें'],vAdded:['Lawyer added. Login details sent by SMS and email (prototype).','वकील जोड़ा गया। लॉगिन विवरण SMS और ईमेल से भेजे गए (प्रोटोटाइप)।'],vApproved:['Lawyer activated (prototype)','वकील सक्रिय (प्रोटोटाइप)'],vHowH:['How lawyers are added','वकील कैसे जोड़े जाते हैं'],vHow:['Only the admin adds lawyers. Check the Bar Council enrolment number first, then tick the work each lawyer handles. Notary work needs a lawyer who is an appointed notary, so add their notary registration number.','सिर्फ़ एडमिन वकील जोड़ता है। पहले बार काउंसिल नामांकन नंबर जांचें, फिर हर वकील जो काम करता है उस पर टिक करें। नोटरी काम के लिए वकील का नियुक्त नोटरी होना ज़रूरी है, इसलिए उनका नोटरी रजिस्ट्रेशन नंबर जोड़ें।'],eVend:['Fill in name, city and mobile.','नाम, शहर और मोबाइल भरें।'],
+ workType:['Work type','काम का प्रकार'],thWork:['Work they handle','कौन से काम'],nReg:['Notary registration no.','नोटरी रजिस्ट्रेशन नंबर'],eNReg:['Notary work needs the notary registration number.','नोटरी काम के लिए नोटरी रजिस्ट्रेशन नंबर ज़रूरी है।'],eSkill:['Tick at least one type of work.','कम से कम एक काम पर टिक करें।'],myWork:['Work I handle','मेरे काम के प्रकार'],noLawyer:['No active lawyer handles this work yet.','इस काम के लिए अभी कोई सक्रिय वकील नहीं।'],
+ assignH:['Assign a lawyer','वकील असाइन करें'],assignBtn:['Send case','केस भेजें'],tAssigned:['Case sent to the lawyer (prototype)','केस वकील को भेजा गया (प्रोटोटाइप)'],noneSel:['Choose a lawyer','वकील चुनें'],assignedTo:['Assigned to','असाइन:'],
+ cnH:['Your consent (DPDP Act, 2023)','आपकी सहमति (DPDP अधिनियम, 2023)'],cnSum:['We use your name, mobile, email, address and the documents you upload only to prepare, file and track your order. You can withdraw consent anytime from My orders.','हम आपका नाम, मोबाइल, ईमेल, पता और अपलोड किए दस्तावेज़ सिर्फ़ आपका ऑर्डर तैयार करने, जमा करने और ट्रैक करने के लिए इस्तेमाल करते हैं। आप "मेरे ऑर्डर" से कभी भी सहमति वापस ले सकते हैं।'],cnRead:['Read the full privacy notice','पूरी प्राइवेसी सूचना पढ़ें'],
+ cn1:['I agree that NaamSaathi may process my personal data, as described in the privacy notice, to deliver this order.','मैं सहमत हूँ कि नामसाथी इस ऑर्डर को पूरा करने के लिए, प्राइवेसी सूचना के अनुसार, मेरा निजी डेटा प्रोसेस कर सकता है।'],cn2:['Send me offers and reminders on WhatsApp, SMS or email.','मुझे WhatsApp, SMS या ईमेल पर ऑफ़र और रिमाइंडर भेजें।'],cn3:['I am the parent or lawful guardian of the minor and give consent on the child\'s behalf.','मैं नाबालिग का माता-पिता या कानूनी अभिभावक हूँ और बच्चे की ओर से सहमति देता/देती हूँ।'],
+ eCons:['Please give consent to process your data to continue.','आगे बढ़ने के लिए डेटा प्रोसेसिंग की सहमति दें।'],eGuard:['For a minor, a parent or lawful guardian must confirm.','नाबालिग के लिए माता-पिता या कानूनी अभिभावक की पुष्टि ज़रूरी है।'],consGiven:['Consent recorded','सहमति दर्ज'],
+ pnTitle:['Privacy notice','प्राइवेसी सूचना'],pnDraft:['Sample text for client and legal review. Not legal advice.','क्लाइंट और कानूनी समीक्षा के लिए सैंपल टेक्स्ट। यह कानूनी सलाह नहीं है।'],
+ pnWho:['NaamSaathi (company details to be added) is the Data Fiduciary for the personal data you share on this website. We follow the Digital Personal Data Protection Act, 2023 and the DPDP Rules, 2025.','इस वेबसाइट पर आप जो निजी डेटा देते हैं, उसका डेटा फ़िड्यूशरी नामसाथी (कंपनी विवरण जोड़ना बाकी) है। हम डिजिटल व्यक्तिगत डेटा संरक्षण अधिनियम, 2023 और DPDP नियम, 2025 का पालन करते हैं।'],
+ thData:['Data we collect','हम कौन सा डेटा लेते हैं'],thWhy:['Why we need it','यह क्यों ज़रूरी है'],
+ pnShareH:['Who we share it with','हम किसके साथ साझा करते हैं'],pnShare:['Only what each one needs: notary, newspaper, the Department of Publication (Gazette office), courier partner, payment gateway, and our SMS, WhatsApp and email providers. We do not sell your data.','सिर्फ़ उतना जितना ज़रूरी हो: नोटरी, अख़बार, प्रकाशन विभाग (गजट ऑफ़िस), कूरियर पार्टनर, पेमेंट गेटवे और हमारे SMS, WhatsApp व ईमेल सेवा प्रदाता। हम आपका डेटा नहीं बेचते।'],
+ pnKeepH:['How long we keep it','हम इसे कब तक रखते हैं'],pnKeep:['Uploaded documents are deleted 90 days after your order is completed or cancelled. Invoices are kept for as long as tax law requires.','अपलोड किए दस्तावेज़ ऑर्डर पूरा या रद्द होने के 90 दिन बाद हटा दिए जाते हैं। इनवॉइस उतने समय तक रखे जाते हैं जितना टैक्स कानून कहता है।'],
+ pnRightsH:['Your rights','आपके अधिकार'],pnChildH:['Children','बच्चे'],pnChild:['For a minor\'s name change, a parent or lawful guardian gives consent. We verify the guardian with ID proof before processing.','नाबालिग के नाम बदलाव में माता-पिता या कानूनी अभिभावक सहमति देते हैं। प्रोसेसिंग से पहले हम अभिभावक का ID प्रूफ़ जांचते हैं।'],
+ pnGrvH:['Grievance officer','शिकायत अधिकारी'],pnGrv:['Name to be confirmed (sample) · privacy@naamsaathi.com · WhatsApp +91 55500 00000','नाम तय होना बाकी (सैंपल) · privacy@naamsaathi.com · WhatsApp +91 55500 00000'],
+ pnBoard:['If you are not satisfied with our reply, you can complain to the Data Protection Board of India.','अगर आप हमारे जवाब से संतुष्ट नहीं हैं, तो आप भारतीय डेटा संरक्षण बोर्ड में शिकायत कर सकते हैं।'],
+ pnLang:['This notice is available in English and Hindi. Use the language button at the top.','यह सूचना अंग्रेज़ी और हिंदी में उपलब्ध है। ऊपर भाषा बटन का इस्तेमाल करें।'],
+ pvH:['Privacy and consent','प्राइवेसी और सहमति'],pvSample:['Sample account: consent was recorded at login.','सैंपल अकाउंट: लॉगिन पर सहमति दर्ज की गई।'],pvMkt:['Offers and reminders','ऑफ़र और रिमाइंडर'],pvWithdraw:['Withdraw consent','सहमति वापस लें'],pvConfirm:['Tap again to confirm','पुष्टि के लिए दोबारा टैप करें'],pvData:['Get my data summary','मेरे डेटा का सारांश'],pvErase:['Request erasure','डेटा हटाने का अनुरोध'],pvWd:['Consent withdrawn. Pending orders are paused and your data will be deleted as per the privacy notice (prototype).','सहमति वापस ली गई। बाकी ऑर्डर रोक दिए गए हैं और प्राइवेसी सूचना के अनुसार डेटा हटा दिया जाएगा (प्रोटोटाइप)।'],pvWdS:['Consent withdrawn','सहमति वापस ली गई'],tReq:['Request sent to the grievance officer (prototype)','अनुरोध शिकायत अधिकारी को भेजा गया (प्रोटोटाइप)'],tMkt:['Preference saved','पसंद सेव हो गई'],credShort:['Photo credits','फ़ोटो श्रेय'],credP:['Photos from Wikimedia Commons, used under the licences below and cropped to map shapes. Map outlines: svg-maps by Victor Cazanave, CC BY 4.0. Maps are illustrations, not official boundaries.','फ़ोटो Wikimedia Commons से, नीचे दिए लाइसेंस के तहत, नक्शे के आकार में काटे गए। नक्शे: svg-maps (Victor Cazanave), CC BY 4.0। नक्शे सिर्फ़ चित्र हैं, आधिकारिक सीमाएं नहीं।'],mqC:['Map outlines: svg-maps by Victor Cazanave, CC BY 4.0. For illustration only, not an official boundary map.','नक्शे: svg-maps (Victor Cazanave), CC BY 4.0। सिर्फ़ चित्र के लिए, आधिकारिक सीमा नक्शा नहीं।'],
  howK:['How it works','कैसे काम करता है'],howH:['From order to Gazette in 5 steps','ऑर्डर से गजट तक, 5 कदम'],howP:['A look at the screens you will use. You only upload documents and approve drafts. We do the rest.','उन स्क्रीन की झलक जो आप इस्तेमाल करेंगे। आपको सिर्फ़ दस्तावेज़ अपलोड करने और ड्राफ्ट मंज़ूर करने हैं। बाकी हम करते हैं।'],
  prev:['Previous slide','पिछली स्लाइड'],nextS:['Next slide','अगली स्लाइड'],goSlide:['Go to slide','स्लाइड पर जाएं'],
  uploading:['Uploading…','अपलोड हो रहा है…'],reqChange:['Request change','बदलाव मांगें'],nextIds:['Next: update your IDs','अगला: अपने ID अपडेट करें'],yourCase:['Your case','आपका केस'],
@@ -512,7 +566,7 @@ const T={
  oldLbl:['Old name (as on your ID proof)','पुराना नाम (जैसा ID प्रूफ़ में है)'],newLbl:['New name','नया नाम'],more:['My documents show more than one old name','मेरे दस्तावेज़ों में एक से ज़्यादा पुराने नाम हैं'],old2:['Other old name','दूसरा पुराना नाम'],
  gzHow:['How it will read in the Gazette','गजट में ऐसा छपेगा'],gzWait:['A preview of the Gazette text appears here when both names look right.','दोनों नाम सही होने पर यहाँ गजट टेक्स्ट का प्रीव्यू दिखेगा।'],
  eLetters:['Use English letters and spaces only. Numbers, dots, hyphens and symbols get rejected.','सिर्फ़ अंग्रेज़ी अक्षर और स्पेस इस्तेमाल करें। नंबर, डॉट, हाइफ़न और चिन्ह रिजेक्ट हो जाते हैं।'],eShort:['Name looks too short.','नाम बहुत छोटा लग रहा है।'],eBoth:['Enter both names.','दोनों नाम लिखें।'],eSame:['The new name must be different from the old name.','नया नाम पुराने नाम से अलग होना चाहिए।'],eOld2:['Enter your other old name, in English letters.','दूसरा पुराना नाम अंग्रेज़ी अक्षरों में लिखें।'],
- eType:['Choose what happened.','चुनें कि क्या हुआ है।'],eState:['Choose your state.','अपना राज्य चुनें।'],eAgree:['Please tick the confirmation box.','कृपया पुष्टि वाले बॉक्स पर टिक करें।'],eMob:['Enter a valid 10-digit Indian mobile number.','सही 10 अंकों का भारतीय मोबाइल नंबर लिखें।'],eCode:['Enter the 6-digit code.','6 अंकों का कोड लिखें।'],eVerify:['Verify your mobile number first.','पहले अपना मोबाइल नंबर वेरिफ़ाई करें।'],eNm:['Enter your full name.','अपना पूरा नाम लिखें।'],eEm:['Enter a valid email address.','सही ईमेल पता लिखें।'],eAddr:['Enter the delivery address.','डिलीवरी का पता लिखें।'],
+ eType:['Choose the reason for your name change.','नाम बदलने का कारण चुनें।'],eState:['Choose your state.','अपना राज्य चुनें।'],eAgree:['Please tick the confirmation box.','कृपया पुष्टि वाले बॉक्स पर टिक करें।'],eMob:['Enter a valid 10-digit Indian mobile number.','सही 10 अंकों का भारतीय मोबाइल नंबर लिखें।'],eCode:['Enter the 6-digit code.','6 अंकों का कोड लिखें।'],eVerify:['Verify your mobile number first.','पहले अपना मोबाइल नंबर वेरिफ़ाई करें।'],eNm:['Enter your full name.','अपना पूरा नाम लिखें।'],eEm:['Enter a valid email address.','सही ईमेल पता लिखें।'],eAddr:['Enter the delivery address.','डिलीवरी का पता लिखें।'],
  payHow:['How do you want to pay?','आप कैसे भुगतान करना चाहेंगे?'],payFull:['Pay in full now','अभी पूरा भुगतान करें'],payHalf:['Pay 50% now, rest when originals are collected','अभी 50% भुगतान, बाकी ओरिजिनल उठाते समय'],basicFull:['Basic is paid in full.','बेसिक प्लान में पूरा भुगतान होता है।'],
  lgIntro:['No password. We send a 6-digit code by SMS or WhatsApp.','कोई पासवर्ड नहीं। हम SMS या WhatsApp पर 6 अंकों का कोड भेजते हैं।'],mob:['Mobile number','मोबाइल नंबर'],mobPh:['10-digit mobile','10 अंकों का मोबाइल'],send:['Send code','कोड भेजें'],resend:['Resend','दोबारा भेजें'],code:['Enter code','कोड डालें'],codePh:['6 digits','6 अंक'],verifyB:['Verify','वेरिफ़ाई करें'],anyCode:['Prototype: any 6 digits work.','प्रोटोटाइप: कोई भी 6 अंक चलेंगे।'],verified:['Mobile verified','मोबाइल वेरिफ़ाई हो गया'],fullName:['Your full name','आपका पूरा नाम'],emailL:['Email (for invoice and updates)','ईमेल (इनवॉइस और अपडेट के लिए)'],codeSent:['Code sent by SMS and WhatsApp (prototype)','SMS और WhatsApp पर कोड भेजा गया (प्रोटोटाइप)'],
  lCase:['Case','केस'],lState:['State','राज्य'],lOld:['Old name','पुराना नाम'],lNew:['New name','नया नाम'],lPlan:['Plan','प्लान'],lMob:['Mobile','मोबाइल'],lSvc:['Service','सेवा'],lDeliv:['Delivery','डिलीवरी'],
@@ -539,7 +593,7 @@ const T={
  draftH:['Draft','ड्राफ्ट'],draftWait:['Your draft appears here when it is ready.','ड्राफ्ट तैयार होते ही यहाँ दिखेगा।'],approvedDraft:['You approved this draft','आपने यह ड्राफ्ट मंज़ूर कर दिया'],approveDB:['Approve draft','ड्राफ्ट मंज़ूर करें'],detH:['Order details','ऑर्डर की जानकारी'],paymentH:['Payment','भुगतान'],draftFull:['The full draft prepared by our legal team appears here for you to read and approve.','हमारी लीगल टीम का पूरा ड्राफ्ट यहाँ पढ़ने और मंज़ूर करने के लिए दिखेगा।'],
  tBig:['File is larger than 5 MB','फ़ाइल 5 MB से बड़ी है'],tDocsFirst:['All documents must be uploaded first','पहले सारे दस्तावेज़ अपलोड होने चाहिए'],tDraftFirst:['The draft must be approved first','पहले ड्राफ्ट मंज़ूर होना चाहिए'],tSms:['SMS and email sent to customer (prototype)','ग्राहक को SMS और ईमेल भेजा गया (प्रोटोटाइप)'],tDl:['On the live site this downloads your document','असली साइट पर यहाँ आपका दस्तावेज़ डाउनलोड होगा'],tInv:['On the live site this downloads your GST invoice','असली साइट पर यहाँ GST इनवॉइस डाउनलोड होगा'],tDlGz:['On the live site this downloads the Gazette PDF','असली साइट पर यहाँ गजट PDF डाउनलोड होगा'],tWrite:['Write what should change first','पहले लिखें क्या बदलना है'],tSentMgr:['Sent to your case manager','आपके केस मैनेजर को भेज दिया गया'],tDrafts:['SMS and email sent: drafts ready (prototype)','SMS और ईमेल भेजा गया: ड्राफ्ट तैयार (प्रोटोटाइप)'],tReason:['Add a reason for each rejected document','हर रिजेक्ट दस्तावेज़ का कारण लिखें'],
  lgMgr:['Case manager Ananya assigned (sample).','केस मैनेजर अनन्या असाइन की गईं (सैंपल)।'],lgAllUp:['All documents uploaded. Sent for verification.','सारे दस्तावेज़ अपलोड हो गए। जांच के लिए भेजे गए।'],lgAllUpG:['All documents uploaded.','सारे दस्तावेज़ अपलोड हो गए।'],lgVer:['All documents verified. Drafts ready for your approval.','सारे दस्तावेज़ जांचे गए। ड्राफ्ट आपकी मंज़ूरी के लिए तैयार।'],lgApprNC:['You approved the affidavit and newspaper ad.','आपने एफिडेविट और अख़बार विज्ञापन मंज़ूर किया।'],lgApprG:['You approved the draft.','आपने ड्राफ्ट मंज़ूर किया।'],
- opsH:['Orders','ऑर्डर'],opsSub:['Ops panel · logged in as Ananya (sample data)','ऑप्स पैनल · अनन्या के रूप में लॉग इन (सैंपल डेटा)'],stOpen:['Open orders','खुले ऑर्डर'],stWait:['Waiting on customer','ग्राहक का इंतज़ार'],stLate:['No update for 5+ days','5+ दिन से कोई अपडेट नहीं'],stDone:['Completed this month','इस महीने पूरे हुए'],
+ opsH:['Orders','ऑर्डर'],opsSub:['Admin panel (sample data)','एडमिन पैनल (सैंपल डेटा)'],stOpen:['Open orders','खुले ऑर्डर'],stWait:['Waiting on customer','ग्राहक का इंतज़ार'],stLate:['No update for 5+ days','5+ दिन से कोई अपडेट नहीं'],stDone:['Completed this month','इस महीने पूरे हुए'],
  searchPh:['Search order, customer, details','ऑर्डर, ग्राहक या जानकारी खोजें'],allSvc:['All services','सभी सेवाएं'],onlyLate:['Only delayed','सिर्फ़ देरी वाले'],
  thOrder:['Order','ऑर्डर'],thSvc:['Service','सेवा'],thCust:['Customer','ग्राहक'],thStatus:['Status','स्टेटस'],thDays:['Days','दिन'],thMgr:['Manager','मैनेजर'],
  noMatch:['No orders match.','कोई ऑर्डर नहीं मिला।'],noDocs:['No documents needed for this service.','इस सेवा के लिए दस्तावेज़ नहीं चाहिए।'],reason:['Reason the customer will see','कारण जो ग्राहक देखेगा'],rejected:['Rejected','रिजेक्ट'],ordStatus:['Order status','ऑर्डर स्टेटस'],note:['Internal note','आंतरिक नोट'],notePh:['Only the team sees this','यह सिर्फ़ टीम देखती है'],save:['Save and notify customer','सेव करें और ग्राहक को बताएं'],close:['Close','बंद करें'],saveHint:['Saving sends an SMS and email to the customer with the new status.','सेव करने पर ग्राहक को नए स्टेटस के साथ SMS और ईमेल जाता है।'],selH:['Select an order','एक ऑर्डर चुनें'],selP:['Click a row to verify documents, change status and add notes. Rows in red have had no update for more than 5 days.','दस्तावेज़ जांचने, स्टेटस बदलने और नोट जोड़ने के लिए किसी लाइन पर क्लिक करें। लाल वाले 5 दिन से ज़्यादा से अपडेट नहीं हुए।']
@@ -558,6 +612,7 @@ const F={
  numOnly:l=>hi()?`${l}: सिर्फ़ अंक।`:`${l}: numbers only.`,
  docN:n=>hi()?`${n} दस्तावेज़`:`${n} documents`,
  slideN:(n,m)=>hi()?`कदम ${n} / ${m}`:`Step ${n} of ${m}`,
+ consAt:d=>hi()?`${d} को सहमति दी गई`:`Consent given on ${d}`,
  saved:(n,s)=>hi()?`${n}: "${s}" ग्राहक को SMS और ईमेल से भेजा गया (प्रोटोटाइप)`:`${n}: "${s}" sent to customer by SMS and email (prototype)`
 };
 const LG={
@@ -712,14 +767,14 @@ function goSlide(i){const sl=$('#sl');if(!sl)return;const n=sl.children.length;i
 function rChrome(){
  document.documentElement.lang=hi()?'hi':'en';
  $('#hdr').innerHTML=`<div class="in"><a class="logo" href="#home"><svg width="38" height="38" viewBox="0 0 38 38" aria-hidden="true"><defs><linearGradient id="lg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6a47"/><stop offset="1" stop-color="#e2401f"/></linearGradient></defs><rect width="38" height="38" rx="11" fill="url(#lg1)"/><path d="M10 27V11h3.2l8.6 10.6V11H25v16h-3.2L13.2 16.4V27z" fill="#fff"/><circle cx="30" cy="9" r="5" fill="#fff"/><path d="M27.6 9l1.6 1.6 3-3" stroke="#2e2a86" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>Naam<span>Saathi</span></a>
- <nav class="top"><a class="hide" href="#services">${t('nServices')}</a><a class="hide" href="#how">${t('nHow')}</a><a class="hide" href="#pricing">${t('nPricing')}</a><a class="hide" href="#faq">${t('nFaq')}</a><a href="#my-case">${fa('fa-user')}&nbsp; ${t('nOrders')}</a><a class="hide" href="#ops">${fa('fa-lock')}&nbsp; ${t('teamLogin')}</a><button class="lang" id="langb" type="button" aria-label="${t('langAria')}" lang="${hi()?'en':'hi'}">${fa('fa-language')} ${t('langBtn')}</button><a class="btn sm" href="#apply">${t('nStart')}</a></nav></div>`;
+ <nav class="top"><a class="hide" href="#services">${t('nServices')}</a><a class="hide" href="#how">${t('nHow')}</a><a class="hide" href="#pricing">${t('nPricing')}</a><a class="hide" href="#faq">${t('nFaq')}</a><a href="${S.auth.cust?'#my-case':'#login'}">${fa('fa-user')}&nbsp; ${S.auth.cust?t('nOrders'):t('nLogin')}</a><a class="hide" href="#team-login" data-tl="ops">${fa('fa-lock')}&nbsp; ${t('teamLogin')}</a><button class="lang" id="langb" type="button" aria-label="${t('langAria')}" lang="${hi()?'en':'hi'}">${fa('fa-language')} ${t('langBtn')}</button><a class="btn sm" href="#apply">${t('nStart')}</a></nav></div>`;
  $('#ftr').innerHTML=`<div class="in">
  <div><a class="logo" href="#home" style="padding:0">Naam<span>Saathi</span></a><p style="margin-top:12px">${t('ftP')}</p><p class="small">${t('ftD')}</p>
  <div class="soc"><a href="#home" aria-label="Facebook">${fa('fa-facebook-f',1)}</a><a href="#home" aria-label="Instagram">${fa('fa-instagram',1)}</a><a href="#home" aria-label="YouTube">${fa('fa-youtube',1)}</a><a href="#home" aria-label="LinkedIn">${fa('fa-linkedin-in',1)}</a></div></div>
  <div><b>${t('g1')}</b>${SV.filter(s=>s.g==='nc').map(s=>`<a href="${link(s)}">${B(s.n)}</a>`).join('')}</div>
  <div><b>${t('g2')}</b>${SV.filter(s=>s.g==='legal').map(s=>`<a href="${link(s)}">${B(s.n)}</a>`).join('')}</div>
- <div><b>${t('contact')}</b><p>${fa('fa-whatsapp',1)} +91 55500 00000<br>${fa('fa-envelope')} help@naamsaathi.com<br>${fa('fa-clock')} ${t('hours')}</p><a href="#my-case">${t('nOrders')}</a><a href="#faq">${t('refund')}</a></div></div>
- <div class="fbot"><span>© 2026 NaamSaathi</span><a href="#ops">${fa('fa-lock')} ${t('teamLogin')}</a><details class="fcred"><summary>${t('credShort')}</summary><p>${t('credP')}</p><ul>${PH.map(r=>`<li>${esc(B(r[2]))}: <a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(r[3])}" target="_blank" rel="noopener">${esc(r[4])}</a>, ${esc(r[5])}</li>`).join('')}</ul></details></div>`;
+ <div><b>${t('contact')}</b><p>${fa('fa-whatsapp',1)} +91 55500 00000<br>${fa('fa-envelope')} help@naamsaathi.com<br>${fa('fa-clock')} ${t('hours')}</p><a href="#my-case">${t('nOrders')}</a><a href="#faq">${t('refund')}</a><a href="#home" data-pn>${t('pnTitle')}</a></div></div>
+ <div class="fbot"><span>© 2026 NaamSaathi</span><a href="#team-login" data-tl="ops">${fa('fa-lock')} ${t('teamLogin')}</a><details class="fcred"><summary>${t('credShort')}</summary><p>${t('credP')}</p><ul>${PH.map(r=>`<li>${esc(B(r[2]))}: <a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(r[3])}" target="_blank" rel="noopener">${esc(r[4])}</a>, ${esc(r[5])}</li>`).join('')}</ul></details></div>`;
  $('#paysheet').innerHTML=`<h3 id="payt">${fa('fa-lock')} ${t('pay')} <span id="payamt"></span></h3><p class="small mut">${t('payProto')}</p>
  <label class="payopt"><input type="radio" name="pm" checked> ${fa('fa-mobile-screen-button')} ${t('upi')}</label><label class="payopt"><input type="radio" name="pm"> ${fa('fa-credit-card')} ${t('cardP')}</label><label class="payopt"><input type="radio" name="pm"> ${fa('fa-building-columns')} ${t('nb')}</label>
  <p class="small mut">${fa('fa-shield-halved')} ${t('secure')}</p>
@@ -924,19 +979,61 @@ $('#vhome').addEventListener('click',e=>{
  const s=e.target.closest('[data-sl]');if(s){const sl=$('#sl'),c=Math.round(sl.scrollLeft/Math.max(1,sl.clientWidth)),v=s.dataset.sl;goSlide(v==='prev'?c-1:v==='next'?c+1:+v)}
 });
 
+/* ================= privacy notice (DPDP) ================= */
+const PN_ROWS=[
+ [['Names: your name, old name and new name','नाम: आपका नाम, पुराना और नया नाम'],['To draft the affidavit, newspaper ad and Gazette application','एफिडेविट, अख़बार विज्ञापन और गजट आवेदन बनाने के लिए']],
+ [['Mobile number','मोबाइल नंबर'],['OTP login and order updates by SMS or WhatsApp','OTP लॉगिन और SMS या WhatsApp पर ऑर्डर अपडेट']],
+ [['Email address','ईमेल पता'],['GST invoice and order updates','GST इनवॉइस और ऑर्डर अपडेट']],
+ [['Postal address','डाक पता'],['Affidavit details, document pickup and delivery','एफिडेविट विवरण, दस्तावेज़ पिकअप और डिलीवरी']],
+ [['ID proofs, photos and certificates you upload (for example marriage, divorce or birth certificate)','आपके अपलोड किए ID प्रूफ़, फ़ोटो और प्रमाण पत्र (जैसे विवाह, तलाक़ या जन्म प्रमाण पत्र)'],['To verify identity and file your application, as the Gazette office requires','पहचान जांचने और आवेदन जमा करने के लिए, जैसा गजट ऑफ़िस मांगता है']],
+ [['Payment details','भुगतान विवरण'],['Processed by the payment gateway. We never see or store card numbers or UPI PINs; we keep the transaction ID for the invoice.','पेमेंट गेटवे द्वारा प्रोसेस। हम कार्ड नंबर या UPI PIN न देखते हैं, न रखते हैं; इनवॉइस के लिए ट्रांज़ैक्शन ID रखते हैं।']]];
+const PN_RIGHTS=[
+ ['See a summary of your data and who it was shared with','अपने डेटा और जिनसे वह साझा हुआ, उसका सारांश देखें'],
+ ['Correct, update or erase your data','अपना डेटा सुधारें, अपडेट करें या हटवाएं'],
+ ['Withdraw consent at any time, as easily as you gave it: My orders → Privacy and consent. Work already done stays valid; pending work stops.','कभी भी सहमति वापस लें, उतनी ही आसानी से जितनी से दी थी: मेरे ऑर्डर → प्राइवेसी और सहमति। जो काम हो चुका है वह मान्य रहेगा; बाकी काम रुक जाएगा।'],
+ ['Nominate a person to act for you in case of death or incapacity','मृत्यु या अक्षमता की स्थिति में अपनी ओर से कार्य करने के लिए किसी व्यक्ति को नामित करें'],
+ ['Raise a grievance with us','हमसे शिकायत दर्ज करें']];
+function openPN(){
+ $('#pnsheet').innerHTML=`<div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start"><h2 id="pnt" style="margin:0;font-size:30px">${fa('fa-shield-halved')} ${t('pnTitle')}</h2><button class="btn light sm" type="button" data-pnclose>${fa('fa-xmark')} ${t('close')}</button></div>
+ <p class="pill warn" style="margin:10px 0 14px">${t('pnDraft')}</p>
+ <p>${t('pnWho')}</p>
+ <div class="pnt"><table><thead><tr><th>${t('thData')}</th><th>${t('thWhy')}</th></tr></thead><tbody>${PN_ROWS.map(r=>`<tr><td><b>${B(r[0])}</b></td><td>${B(r[1])}</td></tr>`).join('')}</tbody></table></div>
+ <h3>${t('pnShareH')}</h3><p>${t('pnShare')}</p>
+ <h3>${t('pnKeepH')}</h3><p>${t('pnKeep')}</p>
+ <h3>${t('pnRightsH')}</h3><ul class="inc">${PN_RIGHTS.map(r=>`<li>${B(r)}</li>`).join('')}</ul>
+ <h3>${t('pnChildH')}</h3><p>${t('pnChild')}</p>
+ <h3>${t('pnGrvH')}</h3><p>${t('pnGrv')}</p><p>${t('pnBoard')}</p>
+ <p class="small mut">${fa('fa-language')} ${t('pnLang')}</p>`;
+ $('#pnm').hidden=false;$('#pnsheet [data-pnclose]').focus();
+}
+document.addEventListener('click',e=>{
+ if(e.target.closest('[data-pn]')){e.preventDefault();openPN();return}
+ if(e.target.closest('[data-pnclose]')||e.target.id==='pnm')$('#pnm').hidden=true;
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#pnm').hidden)$('#pnm').hidden=true});
+
 /* ================= shared login ================= */
+function consHTML(p){
+ const minor=p==='w'&&S.type==='minor';
+ const guard=minor?`<label class="chk"><input type="checkbox" id="${p}-c3" data-cons="guard" ${S.cons.guard?'checked':''}> ${t('cn3')}</label>`:'';
+ if(S.otpOk&&S.cons.proc)return `<p class="pill ok" style="margin-top:12px">${fa('fa-check')} ${t('consGiven')}</p>${minor&&!S.cons.guard?`<div class="cons">${guard}</div>`:''}`;
+ return `<div class="cons"><div class="consh">${fa('fa-shield-halved')} <b>${t('cnH')}</b></div>
+ <p class="small" style="margin:6px 0 4px">${t('cnSum')} <button type="button" class="lnk" data-pn>${t('cnRead')}</button></p>
+ <label class="chk"><input type="checkbox" id="${p}-c1" data-cons="proc" ${S.cons.proc?'checked':''}> ${t('cn1')}</label>${guard}
+ <label class="chk"><input type="checkbox" id="${p}-c2" data-cons="mkt" ${S.cons.mkt?'checked':''}> ${t('cn2')} <span class="mut small">${t('optional')}</span></label></div>`;
+}
 function loginHTML(p){
- return `<p class="mut">${fa('fa-shield-halved')} ${t('lgIntro')}</p>
+ return consHTML(p)+`<p class="mut" style="margin-top:16px">${fa('fa-mobile-screen-button')} ${t('lgIntro')}</p>
  <div class="row2"><div><label class="f" for="${p}-mob">${t('mob')}</label><input type="tel" id="${p}-mob" data-lk="mob" value="${esc(S.mob)}" inputmode="numeric" maxlength="10" placeholder="${t('mobPh')}" ${S.otpOk?'disabled':''}></div><button class="btn light" type="button" data-a="otp" ${S.otpOk?'hidden':''}>${S.otpSent?t('resend'):t('send')}</button></div>
  ${S.otpSent&&!S.otpOk?`<div class="row2"><div><label class="f" for="${p}-code">${t('code')}</label><input type="tel" id="${p}-code" inputmode="numeric" maxlength="6" placeholder="${t('codePh')}"></div><button class="btn" type="button" data-a="verify">${t('verifyB')}</button></div><p class="small mut">${t('anyCode')}</p>`:''}
  ${S.otpOk?`<p class="pill ok" style="margin-top:12px">${fa('fa-check')} ${t('verified')}</p>
  <label class="f" for="${p}-nm">${t('fullName')}</label><input type="text" id="${p}-nm" data-lk="nm" value="${esc(S.nm)}" autocomplete="name">
  <label class="f" for="${p}-em">${t('emailL')}</label><input type="email" id="${p}-em" data-lk="em" value="${esc(S.em)}" autocomplete="email">`:''}`;
 }
-function loginErr(){if(!S.otpOk)return t('eVerify');if(!clean(S.nm))return t('eNm');if(!/^\S+@\S+\.\S+$/.test(S.em))return t('eEm');return ''}
+function loginErr(){if(!S.cons.proc)return t('eCons');if(!S.otpOk)return t('eVerify');if(!clean(S.nm))return t('eNm');if(!/^\S+@\S+\.\S+$/.test(S.em))return t('eEm');return ''}
 function doLogin(a,p,errEl,redraw){
- if(a==='otp'){if(!/^[6-9]\d{9}$/.test(S.mob)){errEl.textContent=t('eMob');return}S.otpSent=true;redraw();toast(t('codeSent'));$('#'+p+'-code')?.focus()}
- if(a==='verify'){if(!/^\d{6}$/.test($('#'+p+'-code').value)){errEl.textContent=t('eCode');return}S.otpOk=true;redraw();$('#'+p+'-nm')?.focus()}
+ if(a==='otp'){if(!S.cons.proc){errEl.textContent=t('eCons');return}if(p==='w'&&S.type==='minor'&&!S.cons.guard){errEl.textContent=t('eGuard');return}if(!/^[6-9]\d{9}$/.test(S.mob)){errEl.textContent=t('eMob');return}S.cons.at=now();S.cons.wd='';S.otpSent=true;redraw();toast(t('codeSent'));$('#'+p+'-code')?.focus()}
+ if(a==='verify'){if(!/^\d{6}$/.test($('#'+p+'-code').value)){errEl.textContent=t('eCode');return}S.otpOk=true;S.auth.cust=true;rChrome();redraw();$('#'+p+'-nm')?.focus()}
 }
 function openPay(amt,fn){$('#payamt').textContent=fmt(amt);onPay=fn;$('#paym').hidden=false;$('#payok').focus()}
 
@@ -944,9 +1041,9 @@ function openPay(amt,fn){$('#payamt').textContent=fmt(amt);onPay=fn;$('#paym').h
 const RX=/^[A-Za-z]+( [A-Za-z]+)*$/;
 function nameErr(v){v=clean(v);if(!v)return '';if(!RX.test(v))return t('eLetters');if(v.length<3)return t('eShort');return ''}
 function err3(){const o=clean(S.old),n=clean(S.nw);if(!o||!n)return t('eBoth');const e=nameErr(o)||nameErr(n);if(e)return e;if(o.toLowerCase()===n.toLowerCase())return t('eSame');if(S.more&&(!clean(S.old2)||nameErr(S.old2)))return t('eOld2');return ''}
-function canNext(){if(S.step===1&&!S.type)return t('eType');if(S.step===2&&!S.st)return t('eState');if(S.step===3)return err3();if(S.step===5)return loginErr();return ''}
+function canNext(){if(S.step===1&&!S.type)return t('eType');if(S.step===2&&!S.st)return t('eState');if(S.step===3)return err3();if(S.step===5)return loginErr()||(S.type==='minor'&&!S.cons.guard?t('eGuard'):'');return ''}
 function price(){const p=plan(S.plan),g=Math.round(p.p*.18),tt=p.p+g,nw=S.pay==='half'&&p.part?Math.round(tt/2):tt;return{p,g,t:tt,now:nw}}
-const TITLES=[['What happened?','क्या हुआ है?'],['Where do you live?','आप कहाँ रहते हैं?'],['Your old and new name','आपका पुराना और नया नाम'],['Choose your plan','अपना प्लान चुनें'],['Log in with your mobile','मोबाइल से लॉग इन करें'],['Check and pay','जांचें और भुगतान करें']];
+const TITLES=[['Reason for name change','नाम बदलने का कारण'],['Where do you live?','आप कहाँ रहते हैं?'],['Your old and new name','आपका पुराना और नया नाम'],['Choose your plan','अपना प्लान चुनें'],['Log in with your mobile','मोबाइल से लॉग इन करें'],['Check and pay','जांचें और भुगतान करें']];
 function gzText(){const o=clean(S.old).toUpperCase(),n=clean(S.nw).toUpperCase(),o2=S.more?clean(S.old2).toUpperCase():'';return `I, ${o}${o2?' alias '+o2:''}, have changed my name and shall hereafter be known as ${n}.`}
 function rW(){
  const b=$('#wbody');$('#werr').textContent='';
@@ -1016,6 +1113,7 @@ $('#wiz').addEventListener('click',e=>{
 $('#wiz').addEventListener('input',e=>{
  const x=e.target;
  if(x.name==='w-pay'){S.pay=x.value;rSum();return}
+ if(x.dataset.cons){S.cons[x.dataset.cons]=x.checked;$('#werr').textContent='';return}
  if(x.dataset.lk){S[x.dataset.lk]=x.value;if(x.dataset.lk==='mob')S.otpSent=false;$('#werr').textContent='';return}
  const k=x.dataset.k;if(!k)return;
  S[k]=x.type==='checkbox'?x.checked:x.value;$('#werr').textContent='';upd3();rSum();
@@ -1107,6 +1205,7 @@ $('#gwiz').addEventListener('click',e=>{
 });
 $('#gwiz').addEventListener('input',e=>{
  const x=e.target,g=S.g;$('#gerr').textContent='';
+ if(x.dataset.cons){S.cons[x.dataset.cons]=x.checked;return}
  if(x.dataset.lk){S[x.dataset.lk]=x.value;if(x.dataset.lk==='mob')S.otpSent=false;return}
  if(x.name==='g-dl'){g.dl=x.value;$('#g-addr-w').hidden=g.dl!=='courier';return}
  if(x.dataset.gx){g[x.dataset.gx]=x.value;return}
@@ -1122,6 +1221,12 @@ function ordInit(){if(!S.oi){S.oi=1;S.orders.unshift(mkOrder('rent',{ll:'Suresh 
 const trk=(stages,st)=>`<div class="card" style="margin:18px 0"><ol class="trk" style="--n:${stages.length}">${stages.map((s,i)=>`<li class="${i<st?'d':i===st?'c':''}"><span>${i<st?fa('fa-check'):i+1}</span>${B(s)}</li>`).join('')}</ol></div>`;
 const docRows=(list,state,attr)=>list.map((x,i)=>{const v=state[i];const s=!v?[t('pending'),'']:v.s==='ok'?[t('verifiedS'),'ok']:[t('review'),'warn'];return `<div class="doc"><span class="di">${fa(dIcon(x))}</span><div>${esc(B(x))}${v?`<small>${fa('fa-paperclip')} ${esc(v.f)}</small>`:''}</div><span class="pill ${s[1]}">${s[0]}</span>${v&&v.s==='ok'?'<span></span>':`<label class="btn sm light up">${fa('fa-cloud-arrow-up')} ${v?t('replace'):t('upload')}<input type="file" accept=".jpg,.jpeg,.png,.pdf" ${attr}="${i}" aria-label="${t('upload')}: ${esc(B(x))}"></label>`}</div>`}).join('');
 const sideMgr=()=>`<div class="card"><h3>${t('mgrH')}</h3><div class="mgr"><span class="av">A</span><div><b>${t('mgrN')}</b><p class="mut small" style="margin:0">${fa('fa-whatsapp',1)} ${t('mgrP')}</p></div></div></div>`;
+const pvCard=()=>{const c=S.cons;return `<div class="card"><h3>${fa('fa-shield-halved')} ${t('pvH')}</h3>
+ ${c.wd?`<p class="pill bad">${t('pvWdS')}</p><p class="small mut">${esc(c.wd)}</p>`:`<p class="small mut" style="margin:0 0 8px">${c.at?esc(F.consAt(c.at)):t('pvSample')}</p>`}
+ <label class="chk" style="margin-top:4px"><input type="checkbox" id="pv-mkt" data-pv="mkt" ${c.mkt?'checked':''} ${c.wd?'disabled':''}> ${t('pvMkt')}</label>
+ <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px"><button class="btn sm light" type="button" data-pv="data">${fa('fa-file-lines')} ${t('pvData')}</button><button class="btn sm light" type="button" data-pv="erase">${fa('fa-trash-can')} ${t('pvErase')}</button>
+ ${c.wd?'':`<button class="btn sm ghost" type="button" data-pv="withdraw" style="color:var(--bad)">${fa('fa-hand')} ${c.wconf?t('pvConfirm'):t('pvWithdraw')}</button>`}</div>
+ <p class="small" style="margin:10px 0 0"><button type="button" class="lnk" data-pn>${t('pnTitle')}</button></p></div>`};
 const logCard=l=>`<div class="card"><h3>${t('actH')}</h3><ul class="log">${l.slice().reverse().map(x=>`<li><time>${esc(x.t)}</time>${esc(B(x.m))}</li>`).join('')}</ul></div>`;
 const head=(title,sub)=>`<div style="display:flex;flex-wrap:wrap;gap:10px 20px;align-items:baseline;justify-content:space-between;margin-top:10px"><h1 style="font-size:clamp(28px,4vw,42px);margin:0">${title}</h1><span class="mut">${sub}</span></div>`;
 const nextCard=nx=>`<div class="next"><div><h3 style="margin:0 0 4px">${nx[0]}</h3><p>${nx[1]}</p></div>${nx[2]}</div>`;
@@ -1147,7 +1252,7 @@ function ncHTML(){
    <label class="f" for="d-chg">${t('orChange')}</label><textarea id="d-chg" data-chg="1" placeholder="${esc(t('chgPh'))}">${esc(d.chg)}</textarea>
    <button class="btn light sm" type="button" data-x="chg" style="margin-top:8px">${t('sendChg')}</button>`}`}</div>
   ${st>=9?`<div class="card"><h3>${t('updH')}</h3><p>${t('updP')}</p><ul class="inc">${upd.map(x=>`<li>${B(x)}</li>`).join('')}</ul><a class="btn" href="#svc-id-update">${t('letUs')} ${fa('fa-arrow-right')}</a></div>`:''}
- </div><div class="grid">${sideMgr()}
+ </div><div class="grid">${sideMgr()}${pvCard()}
   <div class="card"><h3>${t('payH')}</h3><div class="sum"><dl><dt>${t('total')}</dt><dd>${fmt(tot)}</dd><dt>${t('paidL')}</dt><dd>${fmt(half&&st<7?Math.round(tot/2):tot)}</dd><dt>${t('bal')}</dt><dd>${fmt(half&&st<7?tot-Math.round(tot/2):0)}</dd></dl></div>
    <button class="btn sm light" type="button" data-x="inv" style="margin-top:12px">${fa('fa-file-invoice')} ${t('inv')}</button></div>
   ${logCard(d.log)}</div></div>`;
@@ -1167,7 +1272,7 @@ function gHTML(o){
  ${docs.length?`<div class="card" id="g-docs"><h3>${t('docsH')}</h3><p class="small mut">${t('docsHint')}</p>${docRows(docs,o.docs,'data-gdoc')}</div>`:''}
  ${sv.draft?`<div class="card" id="g-draft"><h3>${t('draftH')}</h3>${st<ai?`<p class="mut">${t('draftWait')}</p>`:`<pre class="draft">${draft}</pre>${o.draftOk?`<span class="pill ok">${fa('fa-check')} ${t('approvedDraft')}</span>`:`<button class="btn" type="button" data-g="approve">${fa('fa-check')} ${t('approveDB')}</button>`}`}</div>`:''}
  <div class="card"><h3>${t('detH')}</h3><div class="sum"><dl>${det}<dt>${t('lState')}</dt><dd>${esc(stName(o.st))}</dd></dl></div></div>
- </div><div class="grid">${sideMgr()}
+ </div><div class="grid">${sideMgr()}${pvCard()}
  <div class="card"><h3>${t('paymentH')}</h3><div class="sum"><dl><dt>${t('paidL')}</dt><dd>${fmt(o.total)}</dd><dt>${t('bal')}</dt><dd>${fmt(0)}</dd></dl></div><button class="btn sm light" type="button" data-g="inv" style="margin-top:12px">${fa('fa-file-invoice')} ${t('inv')}</button></div>
  ${logCard(o.log)}</div></div>`;
 }
@@ -1176,7 +1281,7 @@ function rD(){
  const list=[{id:'nc',label:B(svc('gazette').n),no:C().caseNo,sample:!S.paid},...S.orders.map(o=>({id:o.id,label:B(svc(o.svc).n),no:o.id,sample:o.demo}))];
  if(!list.some(x=>x.id===S.cur))S.cur='nc';
  const o=S.orders.find(x=>x.id===S.cur);
- $('#dash').innerHTML=`<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center"><h2 style="margin:0">${t('myOrders')}</h2><a class="btn sm" href="#services">${fa('fa-plus')} ${t('newOrder')}</a></div>
+ $('#dash').innerHTML=`<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center"><h2 style="margin:0">${t('myOrders')}</h2><div class="acts"><a class="btn sm" href="#services">${fa('fa-plus')} ${t('newOrder')}</a><button class="btn sm light" type="button" data-x="logout">${fa('fa-right-from-bracket')} ${t('logout')}</button></div></div>
  <div class="tabs" role="group" aria-label="${t('myOrders')}" style="display:flex;flex-wrap:wrap;gap:8px;margin:16px 0">${list.map(x=>`<button type="button" class="opt" style="min-height:44px;padding:6px 16px;border-radius:99px" data-cur="${esc(x.id)}" aria-pressed="${S.cur===x.id}">${esc(x.label)} · ${esc(x.no)}${x.sample?` (${t('sample')})`:''}</button>`).join('')}</div>
  ${S.cur==='nc'?ncHTML():gHTML(o)}`;
 }
@@ -1193,9 +1298,11 @@ $('#dash').addEventListener('change',e=>{
  }
  rD();
 });
-$('#dash').addEventListener('input',e=>{if(e.target.dataset.chg)dd().chg=e.target.value});
+$('#dash').addEventListener('input',e=>{if(e.target.dataset.chg)dd().chg=e.target.value;if(e.target.dataset.pv==='mkt'){S.cons.mkt=e.target.checked;toast(t('tMkt'))}});
 $('#dash').addEventListener('click',e=>{
  const cb=e.target.closest('[data-cur]');if(cb){S.cur=cb.dataset.cur;rD();return}
+ const pv=e.target.closest('button[data-pv]')?.dataset.pv;
+ if(pv){if(pv==='withdraw'){if(!S.cons.wconf){S.cons.wconf=true;rD();return}S.cons.proc=false;S.cons.mkt=false;S.cons.wconf=false;S.cons.wd=now();toast(t('pvWd'))}else toast(t('tReq'));rD();return}
  const g=e.target.closest('[data-g]')?.dataset.g;
  if(g){const o=S.orders.find(x=>x.id===S.cur),sv=svc(o.svc),nxt=sv.stages[o.stage]||['',''];
   if(g==='adv'){
@@ -1207,7 +1314,9 @@ $('#dash').addEventListener('click',e=>{
   if(g==='dl')toast(t('tDl'));
   if(g==='inv')toast(t('tInv'));
   rD();return}
- const x=e.target.closest('[data-x]')?.dataset.x;if(!x)return;const d=dd(),c=C();
+ const x=e.target.closest('[data-x]')?.dataset.x;if(!x)return;
+ if(x==='logout'){S.auth.cust=false;S.otpOk=false;S.otpSent=false;rChrome();toast(t('loggedOut'));goTo('home');return}
+ const d=dd(),c=C();
  if(x==='verify'){docsFor(c.type).forEach((_,i)=>d.docs[i]={f:d.docs[i]?.f||'file',s:'ok'});d.stage=3;d.log.push({t:now(),m:T.lgVer});toast(t('tDrafts'))}
  if(x==='approve'){d.draftOk=true;d.stage=4;d.log.push({t:now(),m:T.lgApprNC})}
  if(x==='chg'){if(!d.chg.trim()){toast(t('tWrite'));return}d.log.push({t:now(),m:LG.chg(d.chg.trim())});d.chg='';toast(t('tSentMgr'))}
@@ -1239,12 +1348,15 @@ const odocs=r=>r.svc==='gazette'?docsFor(r.t):svc(r.svc).docs;
 const done=r=>r.s>=stl(r).length-1;
 const waiting=r=>r.svc==='gazette'?r.s<=1:r.s===0;
 function od(){if(!S.o)S.o={sel:null,q:'',f:'',late:false,rows:SEED.map(r=>{const x={no:r[0],svc:r[1],cust:r[2],det:r[3],s:r[4],days:r[5],m:r[6],t:r[7]||'',rr:{},note:''};x.docs=odocs(x).map((_,i)=>x.s>1||(x.s===1&&i<2)?'ok':'pending');return x})};return S.o}
+function opsHead(){const o=od();return `<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center"><h1 style="font-size:clamp(28px,4vw,42px);margin:0">${o.tab==='vend'?t('oTabVend'):t('opsH')}</h1><div class="acts" style="align-items:center"><span class="mut small">${t('opsSub')}</span><button class="btn sm light" type="button" data-o="logout">${fa('fa-right-from-bracket')} ${t('logout')}</button></div></div>
+ <div class="seg" style="max-width:420px;margin-top:16px" role="group">${[['orders','oTabOrders','fa-folder-open'],['vend','oTabVend','fa-scale-balanced']].map(x=>`<button type="button" data-otab="${x[0]}" aria-pressed="${(o.tab||'orders')===x[0]}">${fa(x[2])} ${t(x[1])}</button>`).join('')}</div>`}
 function rO(){
+ if(od().tab==='vend'){rOV();return}
  const o=od(),R=o.rows,q=o.q.toLowerCase();
  const list=R.filter(r=>(!q||(r.no+r.cust+r.det).toLowerCase().includes(q))&&(!o.f||r.svc===o.f)&&(!o.late||(r.days>5&&!done(r))));
  const sel=R.find(r=>r.no===o.sel);
  const st=[[R.filter(r=>!done(r)).length,'stOpen','fa-folder-open',['#7c6cff','#3d38a8']],[R.filter(r=>waiting(r)&&!done(r)).length,'stWait','fa-hourglass-half',['#fcc419','#f08c00']],[R.filter(r=>r.days>5&&!done(r)).length,'stLate','fa-triangle-exclamation',['#ff6b6b','#e03131']],[R.filter(done).length,'stDone','fa-circle-check',['#38d9a9','#0ca678']]];
- $('#opsv').innerHTML=`<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:baseline"><h1 style="font-size:clamp(28px,4vw,42px)">${t('opsH')}</h1><span class="mut small">${t('opsSub')}</span></div>
+ $('#opsv').innerHTML=`${opsHead()}
  <div class="stats">${st.map((s,i)=>`<div class="${i===2?'hot':''}">${tile(s[2],s[3])}<div><b>${s[0]}</b>${t(s[1])}</div></div>`).join('')}</div>
  <div class="flt"><input type="text" id="o-q" placeholder="${t('searchPh')}" value="${esc(o.q)}" aria-label="${t('searchPh')}">
  <select id="o-f" aria-label="${t('allSvc')}"><option value="">${t('allSvc')}</option>${SV.map(s=>`<option value="${s.id}" ${o.f===s.id?'selected':''}>${B(s.n)}</option>`).join('')}</select>
@@ -1256,6 +1368,9 @@ function rO(){
  ${odocs(sel).length?`<b>${t('docsH')}</b>`:`<p class="mut small">${t('noDocs')}</p>`}${odocs(sel).map((x,i)=>`<div style="padding:10px 0;border-bottom:1px solid var(--line)"><div class="small">${fa(dIcon(x))} ${esc(B(x))}</div>
   <select data-od="${i}" aria-label="${esc(B(x))}" style="margin-top:6px"><option value="pending" ${sel.docs[i]==='pending'?'selected':''}>${t('pending')}</option><option value="ok" ${sel.docs[i]==='ok'?'selected':''}>${t('verifiedS')}</option><option value="rej" ${sel.docs[i]==='rej'?'selected':''}>${t('rejected')}</option></select>
   ${sel.docs[i]==='rej'?`<input type="text" data-rr="${i}" placeholder="${t('reason')}" value="${esc(sel.rr[i]||'')}" style="margin-top:6px" aria-label="${t('reason')}">`:''}</div>`).join('')}
+ <div style="margin-top:14px;padding:14px;border-radius:14px;background:var(--soft)"><b>${fa('fa-user-tie')} ${t('assignH')}</b>${sel.vendor?`<p class="small" style="margin:6px 0 0">${t('assignedTo')} <b>${esc(sel.vendor)}</b></p>`:''}
+ <label class="f" for="o-k" style="margin-top:8px">${t('workType')}</label><select id="o-k">${Object.keys(SK).map(k=>`<option value="${k}" ${(o.ak||'draft')===k?'selected':''}>${B(SK[k])}</option>`).join('')}</select>
+ ${(()=>{const L=vds().filter(v=>v.s==='active'&&(v.sk||['draft']).includes(o.ak||'draft'));return L.length?`<div class="row2" style="margin-top:8px"><select id="o-v" aria-label="${t('assignH')}"><option value="">${t('noneSel')}</option>${L.map(v=>`<option value="${v.id}">${esc(v.n)} · ${esc(v.city)}</option>`).join('')}</select><button class="btn sm" type="button" data-o="assign">${t('assignBtn')}</button></div>`:`<p class="small mut" style="margin:8px 0 0">${t('noLawyer')}</p>`})()}</div>
  <label class="f" for="o-s">${t('ordStatus')}</label><select id="o-s">${stl(sel).map((s,i)=>`<option value="${i}" ${sel.s===i?'selected':''}>${esc(B(s))}</option>`).join('')}</select>
  <label class="f" for="o-n">${t('note')}</label><textarea id="o-n" placeholder="${t('notePh')}">${esc(sel.note)}</textarea>
  <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px"><button class="btn" type="button" id="o-save">${fa('fa-paper-plane')} ${t('save')}</button><button class="btn light" type="button" id="o-close">${t('close')}</button></div>
@@ -1264,6 +1379,16 @@ function rO(){
 }
 $('#opsv').addEventListener('click',e=>{
  const o=od(),tr=e.target.closest('tr[data-no]');
+ const ot=e.target.closest('[data-otab]');if(ot){o.tab=ot.dataset.otab;rO();return}
+ const ob=e.target.closest('[data-o]')?.dataset.o;
+ if(ob==='logout'){S.auth.staff='';rChrome();toast(t('loggedOut'));goTo('team-login');return}
+ if(ob==='assign'){const r=o.rows.find(x=>x.no===o.sel),v=vds().find(x=>x.id===$('#o-v').value),ak=o.ak||'draft';if(!v){toast(t('noneSel'));return}
+  r.vendor=`${v.n} · ${B(SK[ak])}`;v.act++;vts().push({id:'T-'+(400+vts().length),o:r.no,lw:v.id,k:TK[ak],d:[r.det,r.det],due:['In 2 days','2 दिन में'],pay:v.rate||300,s:'new'});rO();toast(t('tAssigned'));return}
+ if(ob==='addv'){o.addv=!o.addv;rO();return}
+ if(ob==='savev'){const g=i=>clean($('#'+i).value);if(!g('nv-n')||!g('nv-c')||!/^[6-9]\d{9}$/.test(g('nv-p'))){$('#nverr').textContent=t('eVend');return}
+  const sk=Object.keys(SK).filter(k=>$('#nv-sk-'+k).checked);if(!sk.length){$('#nverr').textContent=t('eSkill');return}if(sk.includes('notary')&&!g('nv-nr')){$('#nverr').textContent=t('eNReg');return}
+  vds().push({id:'L-'+String(vds().length+1).padStart(2,'0'),n:g('nv-n'),ty:'advocate',city:g('nv-c'),reg:g('nv-r')||'–',ph:'+91 '+g('nv-p'),rate:+g('nv-rate')||0,s:'active',act:0,sk,nreg:g('nv-nr')});o.addv=false;rO();toast(t('vAdded'));return}
+ const va=e.target.closest('[data-va]');if(va){const v=vds().find(x=>x.id===va.dataset.vid);if(va.dataset.va==='approve'){v.s='active';toast(t('vApproved'))}if(va.dataset.va==='deact')v.s='inactive';if(va.dataset.va==='act')v.s='active';rO();return}
  if(tr){o.sel=tr.dataset.no;rO();return}
  if(e.target.closest('#o-close')){o.sel=null;rO()}
  if(e.target.closest('#o-save')){const r=o.rows.find(x=>x.no===o.sel);if(r.docs.some((v,i)=>v==='rej'&&!(r.rr[i]||'').trim())){toast(t('tReason'));return}r.s=+$('#o-s').value;r.days=0;r.note=$('#o-n').value;rO();toast(F.saved(r.no,B(stl(r)[r.s])))}
@@ -1274,22 +1399,138 @@ $('#opsv').addEventListener('input',e=>{
  if(x.id==='o-q'){o.q=x.value;rO();const qq=$('#o-q');qq.focus();qq.setSelectionRange(qq.value.length,qq.value.length)}
  if(x.id==='o-f'){o.f=x.value;rO()}
  if(x.id==='o-late'){o.late=x.checked;rO()}
+ if(x.id==='o-k'){o.ak=x.value;rO()}
  if(x.dataset.od!=null&&r){r.docs[+x.dataset.od]=x.value;rO()}
  if(x.dataset.rr!=null&&r)r.rr[+x.dataset.rr]=x.value;
  if(x.id==='o-n'&&r)r.note=x.value;
 });
 
+/* ================= partners (vendors) ================= */
+const VT={advocate:['Advocate','वकील']};
+const SK={draft:['Drafting and legal review','ड्राफ्टिंग और कानूनी समीक्षा'],notary:['Notary attestation','नोटरी सत्यापन'],stamp:['e-Stamp purchase','ई-स्टांप ख़रीद'],news:['Newspaper ad booking','अख़बार विज्ञापन बुकिंग']};
+const SKI={draft:'fa-pen-nib',notary:'fa-stamp',stamp:'fa-receipt',news:'fa-newspaper'};
+const TK={draft:['Draft documents','दस्तावेज़ ड्राफ्ट करें'],notary:['Notarise affidavit','एफिडेविट नोटरी करें'],stamp:['Buy e-stamp paper','ई-स्टांप पेपर ख़रीदें'],news:['Book newspaper ad','अख़बार विज्ञापन बुक करें']};
+const skPills=v=>(v.sk||['draft']).map(k=>`<span class="pill" style="margin:2px 4px 2px 0">${fa(SKI[k])} ${esc(B(SK[k]))}</span>`).join('');
+function vds(){if(!S.vd)S.vd=[
+ {id:'L-01',n:'Adv. Rakesh Mehta',ty:'advocate',city:'Delhi',reg:'D/1234/2012',ph:'+91 55500 10001',rate:300,s:'active',act:2,sk:['draft','stamp','news']},
+ {id:'L-02',n:'Adv. Priya Nair',ty:'advocate',city:'Kochi',reg:'K/889/2016',ph:'+91 55500 10002',rate:300,s:'active',act:1,sk:['draft','notary'],nreg:'NR-KL-112'},
+ {id:'L-03',n:'Adv. Imran Sheikh',ty:'advocate',city:'Lucknow',reg:'UP/4410/2019',ph:'+91 55500 10003',rate:300,s:'active',act:3,sk:['draft','notary','stamp','news'],nreg:'NR-UP-2045'},
+ {id:'L-04',n:'Adv. Kavya Rao',ty:'advocate',city:'Bengaluru',reg:'KAR/2207/2018',ph:'+91 55500 10004',rate:350,s:'inactive',act:0,sk:['draft']}];return S.vd}
+function rOV(){
+ const o=od(),V=vds(),pill=v=>v.s==='active'?`<span class="pill ok">${t('vActive')}</span>`:v.s==='pending'?`<span class="pill warn">${t('vPending')}</span>`:`<span class="pill bad">${t('vInactive')}</span>`;
+ $('#opsv').innerHTML=opsHead()+`<div class="card" style="margin-bottom:18px;display:flex;gap:16px;align-items:flex-start">${tile('fa-circle-info',['#7c6cff','#3d38a8'])}<div><h3 style="margin:0 0 4px">${t('vHowH')}</h3><p class="mut" style="margin:0">${t('vHow')}</p></div></div>
+ <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><span class="mut small">(${t('sample')})</span><button class="btn sm" type="button" data-o="addv">${fa('fa-user-plus')} ${t('vAdd')}</button></div>
+ ${o.addv?`<div class="card" style="margin-bottom:18px"><h3>${t('vAdd')}</h3><div class="g2">
+  <div><label class="f" for="nv-n">${t('paName')}</label><input type="text" id="nv-n"></div>
+  <div><label class="f" for="nv-c">${t('paCity')}</label><input type="text" id="nv-c"></div>
+  <div><label class="f" for="nv-p">${t('mob')}</label><input type="tel" id="nv-p" inputmode="numeric" maxlength="10"></div>
+  <div><label class="f" for="nv-r">${t('paReg')}</label><input type="text" id="nv-r"></div>
+  <div><label class="f" for="nv-rate">${t('vRate')}</label><input type="tel" id="nv-rate" inputmode="numeric"></div></div>
+  <label class="f">${t('thWork')}</label><div class="opts">${Object.keys(SK).map(k=>`<label class="chk" style="margin:0"><input type="checkbox" id="nv-sk-${k}" data-nsk="${k}" ${k==='draft'?'checked':''}> ${fa(SKI[k])} ${B(SK[k])}</label>`).join('')}</div>
+  <label class="f" for="nv-nr">${t('nReg')} <span class="mut small">(${B(SK.notary)})</span></label><input type="text" id="nv-nr">
+  <p class="err" id="nverr" role="alert"></p><button class="btn" type="button" data-o="savev">${fa('fa-check')} ${t('vSave')}</button></div>`:''}
+ <div class="card" style="padding:8px 16px"><table class="stack"><thead><tr><th>${t('thName')}</th><th>${t('thWork')}</th><th>${t('thLoc')}</th><th>${t('thReg')}</th><th>${t('thActive')}</th><th>${t('thStatus')}</th><th>${t('thAct')}</th></tr></thead><tbody>
+ ${V.map(v=>`<tr><td><b>${esc(v.n)}</b><br><span class="small mut">${v.id} · ${esc(v.ph)}</span></td><td>${skPills(v)}${v.nreg?`<br><span class="small mut">${t('nReg')}: ${esc(v.nreg)}</span>`:''}</td><td>${esc(v.city)}</td><td>${esc(v.reg)}</td><td>${v.act}</td><td>${pill(v)}</td><td><div class="acts">${v.s==='pending'?`<button class="btn sm" type="button" data-va="approve" data-vid="${v.id}">${t('vApprove')}</button>`:v.s==='active'?`<button class="btn sm light" type="button" data-va="deact" data-vid="${v.id}">${t('vDeact')}</button>`:`<button class="btn sm light" type="button" data-va="act" data-vid="${v.id}">${t('vAct')}</button>`}</div></td></tr>`).join('')}
+ </tbody></table></div>`;
+}
+function goTo(hh){if(location.hash==='#'+hh)route(false);else location.hash=hh}
+
+/* ================= customer login / sign up ================= */
+function rL(){
+ const su=S.lm==='signup',needName=S.otpOk&&!(clean(S.nm)&&/^\S+@\S+\.\S+$/.test(S.em));
+ $('#loginv').innerHTML=`<div class="auth"><div class="side"><h2 style="margin:0 0 8px">${t('lgSideH')}</h2><p>${t('lgSideP')}</p><ul>
+  <li>${tile('fa-location-crosshairs',['#ff8a5c','#e2401f'])}${t('lgSide1')}</li><li>${tile('fa-cloud-arrow-up',['#3bc9db','#1c7ed6'])}${t('lgSide2')}</li><li>${tile('fa-file-signature',['#38d9a9','#0ca678'])}${t('lgSide3')}</li><li>${tile('fa-file-arrow-down',['#fcc419','#f08c00'])}${t('lgSide4')}</li></ul></div>
+ <div class="main"><div class="seg" role="group">${[['login','tabLogin'],['signup','tabSignup']].map(x=>`<button type="button" data-lm="${x[0]}" aria-pressed="${S.lm===x[0]}">${t(x[1])}</button>`).join('')}</div>
+ ${S.lnext==='my-case'&&!S.auth.cust?`<p class="pill warn" style="margin:0 0 12px">${fa('fa-lock')} ${t('lgNeed')}</p>`:''}
+ <h2 style="margin:0 0 4px">${su?t('suH'):t('lgWelcome')}</h2><p class="mut">${su?t('suP'):t('lgWelcomeP')}</p>
+ ${su&&!S.otpOk?`<label class="f" for="su-nm">${t('fullName')}</label><input type="text" id="su-nm" data-lk="nm" value="${esc(S.nm)}" autocomplete="name"><label class="f" for="su-em">${t('emailL')}</label><input type="email" id="su-em" data-lk="em" value="${esc(S.em)}" autocomplete="email">`:''}
+ ${needName&&!su?`<p class="pill" style="margin-top:6px">${t('lgNewName')}</p>`:''}
+ ${loginHTML('l')}
+ <p class="err" id="lerr" role="alert"></p>
+ ${S.otpOk?`<button class="btn" type="button" data-a="finish" style="margin-top:8px">${t('lgFinish')} ${fa('fa-arrow-right')}</button>`:''}
+ <div style="border-top:1px solid var(--line);margin-top:22px;padding-top:16px"><button class="btn light sm" type="button" data-a="demo">${fa('fa-user')} ${t('lgDemo')}</button></div></div></div>`;
+}
+function finishLogin(){S.auth.cust=true;rChrome();toast(t('lgDone'));const n=S.lnext||'my-case';S.lnext='';goTo(n)}
+$('#loginv').addEventListener('click',e=>{
+ const lm=e.target.closest('[data-lm]');if(lm){S.lm=lm.dataset.lm;rL();return}
+ const b=e.target.closest('button[data-a]');if(!b)return;const a=b.dataset.a,er=$('#lerr');er.textContent='';
+ if(a==='demo'){if(!S.cons.proc){S.cons.proc=true;S.cons.at=now()}finishLogin();return}
+ if(a==='otp'&&S.lm==='signup'){if(!clean(S.nm)){er.textContent=t('eNm');return}if(!/^\S+@\S+\.\S+$/.test(S.em)){er.textContent=t('eEm');return}}
+ if(a==='otp'||a==='verify'){doLogin(a,'l',er,rL);if(a==='verify'&&S.otpOk&&S.lm==='signup'&&!loginErr())finishLogin();return}
+ if(a==='finish'){const x=loginErr();if(x){er.textContent=x;return}finishLogin()}
+});
+$('#loginv').addEventListener('input',e=>{const x=e.target;$('#lerr').textContent='';
+ if(x.dataset.cons){S.cons[x.dataset.cons]=x.checked;return}
+ if(x.dataset.lk){S[x.dataset.lk]=x.value;if(x.dataset.lk==='mob')S.otpSent=false}});
+
+/* ================= team login + partner application ================= */
+function rTL(){
+ $('#tlv').innerHTML=`<div class="auth"><div class="side"><h2 style="margin:0 0 8px">${t('tlSideH')}</h2><p>${t('tlSideP')}</p><ul>
+  <li>${tile('fa-user-lock',['#ff8a5c','#e2401f'])}${t('tlSide1')}</li><li>${tile('fa-clipboard-list',['#3bc9db','#1c7ed6'])}${t('tlSide2')}</li><li>${tile('fa-shield-halved',['#38d9a9','#0ca678'])}${t('tlSide3')}</li></ul></div>
+ <div class="main"><h2 style="margin:0 0 4px">${t('tlH')}</h2><p class="mut">${t('tlP')}</p>
+ <div class="seg" role="group">${[['ops','tlOps','fa-user-shield'],['vendor','tlVend','fa-scale-balanced']].map(x=>`<button type="button" data-tr="${x[0]}" aria-pressed="${S.tr===x[0]}">${fa(x[2])} ${t(x[1])}</button>`).join('')}</div>
+ ${`<label class="f" for="tl-e">${t('email')}</label><input type="email" id="tl-e" autocomplete="username" placeholder="name@naamsaathi.com">
+  <label class="f" for="tl-p">${t('pass')}</label><input type="password" id="tl-p" autocomplete="current-password" style="width:100%;min-height:50px;padding:10px 14px;border:1.5px solid var(--line);border-radius:14px;background:var(--bg)">
+  <p class="err" id="tlerr" role="alert"></p>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px"><button class="btn" type="button" data-t="login">${fa('fa-right-to-bracket')} ${t('tabLogin')}</button><button type="button" class="lnk" data-t="forgot">${t('forgot')}</button></div>
+  <p class="small mut" style="margin-top:16px">${fa('fa-shield-halved')} ${t('tl2fa')}</p><p class="small mut">${t('tlHint')}</p>`}
+ </div></div>`;
+}
+$('#tlv').addEventListener('click',e=>{
+ const tr=e.target.closest('[data-tr]');if(tr){S.tr=tr.dataset.tr;rTL();return}
+ const a=e.target.closest('[data-t]')?.dataset.t;if(!a)return;
+ if(a==='forgot'){toast(t('tForgot'));return}
+ if(a==='login'){if(!/^\S+@\S+\.\S+$/.test($('#tl-e').value)||!$('#tl-p').value){$('#tlerr').textContent=t('eLogin');return}S.auth.staff=S.tr;$('#tl-p').value='';goTo(S.tr==='ops'?'ops':'vendor');return}
+});
+document.addEventListener('click',e=>{const x=e.target.closest('[data-tl]');if(x){S.tr=x.dataset.tl;if(location.hash==='#team-login')setTimeout(rTL)}},true);
+
+/* ================= partner (vendor) panel ================= */
+function vts(){if(!S.vt)S.vt=[
+ {id:'T-304',o:'NS-1062',lw:'L-01',k:TK.stamp,d:['₹100 e-stamp for rental agreement · Delhi','रेंट एग्रीमेंट के लिए ₹100 ई-स्टांप · दिल्ली'],due:['Today','आज'],pay:120,s:'new'},
+ {id:'T-301',o:'NS-1024',k:['Draft name change affidavit','नाम बदलाव एफिडेविट ड्राफ्ट करें'],d:['After marriage · Delhi · customer P*** K.','शादी के बाद · दिल्ली · ग्राहक P*** K.'],due:['Today, 6 pm','आज, शाम 6'],pay:300,s:'new'},
+ {id:'T-302',o:'NS-1066',k:['Draft legal notice: unpaid salary','लीगल नोटिस ड्राफ्ट: बकाया वेतन'],d:['Amount ₹85,000 · Maharashtra','राशि ₹85,000 · महाराष्ट्र'],due:['Tomorrow','कल'],pay:800,s:'accepted'},
+ {id:'T-303',o:'NS-1068',k:['Review affidavit wording','एफिडेविट के शब्दों की समीक्षा'],d:['Name change affidavit · Kerala','नाम बदलाव एफिडेविट · केरल'],due:['26 Dec','26 दिसंबर'],pay:200,s:'submitted'},
+ {id:'T-298',o:'NS-1042',k:['Reply to Gazette objection','गजट आपत्ति का जवाब'],d:['After divorce · Haryana','तलाक़ के बाद · हरियाणा'],due:['Done 18 Dec','18 दिसंबर को पूरा'],pay:600,s:'done'},
+ {id:'T-290',o:'NS-1031',k:['Draft name change affidavit','नाम बदलाव एफिडेविट ड्राफ्ट करें'],d:['Individual · Rajasthan','व्यक्तिगत · राजस्थान'],due:['Done 12 Dec','12 दिसंबर को पूरा'],pay:300,s:'done'}];return S.vt}
+function rV(){
+ const me=vds()[0],T2=vts().filter(x=>(x.lw||'L-01')===me.id),cnt=s=>T2.filter(x=>x.s===s).length,earn=T2.filter(x=>x.s==='done').reduce((a,x)=>a+x.pay,0);
+ const act=x=>x.s==='new'?`<div class="acts"><button class="btn sm" type="button" data-vt="acc" data-tid="${x.id}">${fa('fa-check')} ${t('vAccept')}</button><button class="btn sm light" type="button" data-vt="dec" data-tid="${x.id}">${t('vDecline')}</button></div>`
+  :x.s==='accepted'?`<label class="btn sm light up">${fa('fa-cloud-arrow-up')} ${t('vUpload')}<input type="file" accept=".pdf,.doc,.docx,.jpg,.png" data-vtu="${x.id}" aria-label="${t('vUpload')}"></label>`
+  :x.s==='submitted'?`<span class="pill warn">${t('vWait')}</span>`:x.s==='done'?`<span class="pill ok">${t('vDone')}</span>`:`<span class="pill bad">${t('vDeclined')}</span>`;
+ $('#vendv').innerHTML=`<div class="vhead"><span class="av">RM</span><div style="flex:1"><h1 style="font-size:clamp(28px,4vw,40px);margin:0">${t('vpH')}</h1><span class="mut">${esc(me.n)} · ${esc(B(VT[me.ty]))} · ${esc(me.city)} (${t('sample')})</span></div><button class="btn sm light" type="button" data-vt="logout">${fa('fa-right-from-bracket')} ${t('logout')}</button></div>
+ <div class="stats">${[[cnt('new'),'vpNew','fa-bell',['#ff8a5c','#e2401f']],[cnt('accepted'),'vpProg','fa-pen-nib',['#7c6cff','#3d38a8']],[cnt('submitted'),'vpSub','fa-hourglass-half',['#fcc419','#f08c00']],[fmt(earn),'vpEarn','fa-indian-rupee-sign',['#38d9a9','#0ca678']]].map(s=>`<div>${tile(s[2],s[3])}<div><b>${s[0]}</b>${t(s[1])}</div></div>`).join('')}</div>
+ <div class="dash" style="margin-top:22px"><div class="grid"><div class="card" style="padding:8px 16px 16px"><h3 style="margin:14px 0 4px">${t('vpTasks')}</h3><p class="small mut">${fa('fa-shield-halved')} ${t('vpMin')}</p>
+ <table class="stack"><thead><tr><th>${t('thTask')}</th><th>${t('thDue')}</th><th>${t('thPay')}</th><th>${t('thAct')}</th></tr></thead><tbody>
+ ${T2.map(x=>`<tr><td><b>${esc(B(x.k))}</b><br><span class="small mut">${x.o} · ${esc(B(x.d))}</span></td><td>${esc(B(x.due))}</td><td>${fmt(x.pay)}</td><td>${act(x)}</td></tr>`).join('')}</tbody></table></div></div>
+ <div class="grid"><div class="card"><h3>${t('vProfile')}</h3><div class="sum"><dl><dt>${t('thType')}</dt><dd>${esc(B(VT[me.ty]))}</dd><dt>${t('vReg')}</dt><dd>${esc(me.reg)}</dd><dt>${t('vArea')}</dt><dd>${esc(me.city)}</dd><dt>${t('vRate')}</dt><dd>${fmt(me.rate)}</dd></dl></div><p class="small" style="margin:14px 0 6px"><b>${t('myWork')}</b></p>${skPills(me)}</div>
+ <div class="card"><h3>${t('vPayH')}</h3><p class="small mut">${t('vPayP')}</p><ul class="log">${T2.filter(x=>x.s==='done').map(x=>`<li><time>${esc(B(x.due))}</time>${x.o} · ${esc(B(x.k))} · <b>${fmt(x.pay)}</b></li>`).join('')}</ul><p class="pill" style="margin-top:12px">${fa('fa-calendar')} ${t('vNext')}</p></div></div></div>`;
+}
+$('#vendv').addEventListener('click',e=>{
+ const b=e.target.closest('button[data-vt]');if(!b)return;const a=b.dataset.vt;
+ if(a==='logout'){S.auth.staff='';rChrome();toast(t('loggedOut'));goTo('team-login');return}
+ const x=vts().find(y=>y.id===b.dataset.tid);if(!x)return;
+ if(a==='acc'){x.s='accepted';toast(t('tAccepted'))}if(a==='dec'){x.s='declined';toast(t('tDeclined'))}rV();
+});
+$('#vendv').addEventListener('change',e=>{const id=e.target.dataset.vtu;if(!id||!e.target.files[0])return;const x=vts().find(y=>y.id===id);x.s='submitted';toast(t('tUploaded'));rV()});
+
 /* ================= router ================= */
-const VIEWS=['home','apply','my-case','ops'];
+const VIEWS=['home','apply','my-case','ops','login','team-login','vendor'];
 function route(keep){
  const h=location.hash.slice(1);
  let v=VIEWS.includes(h)?h:'home';
  if(h.startsWith('svc-')&&svc(h.slice(4)))v=h==='svc-gazette'?'apply':'service';
+ if(v==='my-case'&&!S.auth.cust){S.lnext='my-case';v='login'}
+ if(v==='ops'&&S.auth.staff!=='ops'){S.tr='ops';v='team-login'}
+ if(v==='vendor'&&S.auth.staff!=='vendor'){S.tr='vendor';v='team-login'}
+ if(v==='login'&&S.auth.cust&&h==='login'){v='my-case'}
  document.querySelectorAll('[data-view]').forEach(m=>m.hidden=m.dataset.view!==v);
  if(v==='apply'){if(S.paid)S.step=7;rW()}
  if(v==='service'){if(!keep&&S.g&&S.g.step===4)S.g=null;gInit(h.slice(4));rG()}
  if(v==='my-case')rD();
  if(v==='ops')rO();
+ if(v==='login')rL();
+ if(v==='team-login')rTL();
+ if(v==='vendor')rV();
  if(keep)return;
  const el=v==='home'&&h&&h!=='home'?document.getElementById(h):null;
  if(el)el.scrollIntoView();else scrollTo(0,0);

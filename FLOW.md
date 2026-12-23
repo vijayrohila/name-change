@@ -22,11 +22,36 @@ Status: flow only. Do not write code yet.
 
 ---
 
-## 2. Roles
+## 2. Roles (only three)
 
 - **Customer**: places the order, uploads documents, approves drafts, tracks the case.
-- **Case Manager (Ops)**: verifies documents, prepares drafts, books the newspaper ad, submits to the Gazette, updates the status.
-- **Admin**: everything the Case Manager can do, plus pricing, users, refunds and reports.
+- **Admin** (the NaamSaathi team): verifies documents, books the newspaper ad, arranges the notary, submits to the Gazette, updates status, sets prices, handles refunds and reports. **Only the admin adds lawyers.**
+- **Lawyer**: does the case work the admin sends. Works in the **Lawyer panel**. Each lawyer's profile has the **work types** they handle:
+  - **Drafting and legal review**: affidavits, legal notices, Gazette objection replies (any advocate).
+  - **Notary attestation**: only lawyers who are **appointed notaries** under the Notaries Act, 1952. Their **notary registration no.** is required.
+  - **e-Stamp purchase**: buying e-stamp paper (from SHCIL centres, banks or authorised vendors) for the client.
+  - **Newspaper ad booking**: booking the name change ad with a newspaper or ad agency.
+
+Courier work is arranged by the admin outside the system (courier API in Phase 2).
+
+### 2a. Logins and panels
+
+| Panel | Who | How they log in | What they see |
+|---|---|---|---|
+| Customer dashboard (`/my-orders`) | Customers | Mobile OTP. Sign-up = name + email + DPDP consent + OTP | Only their own orders |
+| Admin panel (`/admin`) | NaamSaathi team | Work email + password + 2-step OTP | All orders, all lawyers, payments |
+| Lawyer panel (`/lawyer`) | Lawyers added by the admin | Email + password + 2-step OTP | Only cases assigned to them. Customer phone and email are hidden (DPDP data minimisation) |
+
+The header has one **Team login** page with two tabs: **Admin** and **Lawyer**. There is no public sign-up for lawyers.
+
+**How a lawyer is added and gets work:**
+1. Admin checks the lawyer's Bar Council enrolment number with the State Bar Council.
+2. Admin → **Lawyers → Add lawyer** (name, city, mobile, Bar Council no., payout per case). The lawyer gets login details by SMS and email.
+3. On an order: choose the **Work type** → the list shows only active lawyers who handle it → **Send case**. The task appears in that lawyer's panel.
+4. Lawyer: **Accept / Decline** → **Upload work** → admin reviews and approves → the payout is added (sample schedule: 1st and 15th of each month).
+5. Admin can **Deactivate** a lawyer at any time; they lose access immediately.
+
+Extra tables: `lawyers` (city, bar_council_no, notary_reg_no, work_types[], verified_by, status, payout rate), `lawyer_tasks` (order_id, lawyer_id, task type, due, payout, status, file), `lawyer_payouts`.
 
 ---
 
@@ -215,6 +240,22 @@ Data model impact: `cases` becomes `orders` with a `service_id`. Each service st
 ## 12. Website pages (marketing + SEO)
 
 Home · Packages / Pricing · How it works · Each case type (marriage, minor, correction …) · State & city pages (with real local content: office address, newspaper names, timelines) · Track my case · FAQs · Blog · About · Contact · Privacy / Terms / Refund policy.
+
+---
+
+## 12a. Privacy and consent (DPDP Act, 2023 + DPDP Rules, 2025)
+
+The DPDP Rules were notified in November 2025. The notice and consent obligations (Rule 3 and most others) apply from **13 May 2027**. We build for them from day one. Have a lawyer review the final text.
+
+- **When we ask:** on the login step, before the OTP is sent. Before that, form data stays only in the browser: no lead or abandoned-cart record is saved without consent.
+- **Checkboxes (all unticked by default, separate, not bundled with the terms):**
+  1. Required: consent to process personal data for this order, with a link to the full notice.
+  2. Optional: offers and reminders on WhatsApp/SMS/email.
+  3. Minor cases only: "I am the parent or lawful guardian" (verifiable parental consent). The guardian's ID proof is collected and checked.
+- **Privacy notice (English + Hindi):** an itemised list of the data and the purpose of each item, who it is shared with (notary, newspaper, Gazette office, courier, payment gateway, SMS/WhatsApp/email providers), retention (documents deleted 90 days after the order closes; invoices kept as tax law requires), rights (access, correction, erasure, withdraw consent, nominate a person, grievance), the grievance officer's contact, and how to complain to the Data Protection Board of India.
+- **Withdrawal:** My orders → Privacy and consent. It must be as easy as giving consent. On withdrawal, pending work pauses and data is deleted as per the notice.
+- **Store a consent record** in a `consents` table: user_id, purpose (processing / marketing / guardian), notice version, language, given_at, withdrawn_at, IP/device. This is the proof if a complaint is made.
+- **Ops panel:** handle data requests (summary, correction, erasure) and log each request and its response.
 
 ---
 
