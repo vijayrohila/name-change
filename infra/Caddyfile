@@ -1,0 +1,28 @@
+# Caddy gets and renews HTTPS certificates automatically.
+# Point these DNS A records at the Lightsail static IP first.
+
+naamsaathi.com, www.naamsaathi.com {
+	encode gzip
+	reverse_proxy web:3000
+}
+
+api.naamsaathi.com {
+	encode gzip
+	reverse_proxy api:4000
+}
+
+admin.naamsaathi.com {
+	root * /srv/admin
+	encode gzip
+	try_files {path} /index.html
+	file_server
+	header X-Robots-Tag "noindex, nofollow"
+}
+
+lawyer.naamsaathi.com {
+	root * /srv/lawyer
+	encode gzip
+	try_files {path} /index.html
+	file_server
+	header X-Robots-Tag "noindex, nofollow"
+}

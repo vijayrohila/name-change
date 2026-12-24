@@ -1,0 +1,331 @@
+/**
+ * End-to-end: catalogue, placing orders, document upload (pre-signed form → check → save),
+ * admin review, and the tracker moving by itself. Files go to MemoryStorage instead of S3.
+ */
+import type { PresignedUpload } from '../src/storage/object-storage.js';
+import { seedCatalogue } from '../src/catalogue/seed.js';
+import { AAD } from '../src/core/crypto.service.js';
+import { adminLogin, customerLogin, startHarness, type Harness } from './harness.js';
+
+let h: Harness;
+let priya = ''; // customer cookie
+let other = ''; // another customer
+let admin = { cookie: '', id: '' };
+
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(2000, 7)]);
+const PDF = Buffer.from('%PDF-1.7\n1 0 obj << >> endobj\ntrailer\n%%EOF');
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(100)]);
+
+const gazetteOrder = (over: Record<string, unknown> = {}) => ({
+  serviceId: 'gazette',
+  planCode: 'standard',
+  caseType: 'marriage',
+  stateCode: 'DL',
+  answers: { oldName: 'Priya Kumari', newName: 'Priya Sharma' },
+  ...over,
+});
+
+/** The whole browser flow for one file: ask for a form, upload to "S3", tell the API. */
+async function upload(cookie: string, orderId: string, docTypeKey: string, file: Buffer, mimeType = 'image/jpeg', fileName = 'scan.jpg') {
+  const intent = await h.call('POST', `/api/customer/orders/${orderId}/documents/upload-url`, {
+    cookie,
+    body: { docTypeKey, fileName, mimeType, sizeBytes: file.byteLength },
+  });
+  if (intent.statusCode !== 200) return intent;
+  h.storage.browserUpload(intent.json().upload as PresignedUpload, file);
+  return h.call('POST', `/api/customer/orders/${orderId}/documents`, { cookie, body: { uploadToken: intent.json().uploadToken } });
+}
+
+beforeAll(async () => {
+  h = await startHarness(54_330);
+  await seedCatalogue(h.db);
+  priya = await customerLogin(h, '9876543210');
+  other = await customerLogin(h, '9123456780');
+  admin = await adminLogin(h);
+});
+
+afterAll(async () => {
+  await h?.close();
+});
+
+describe('catalogue (public)', () => {
+  it('lists the 10 services with a cache header, without login', async () => {
+    const res = await h.call('GET', '/api/catalogue/services');
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['cache-control']).toBe('public, max-age=60');
+    const items = res.json().items;
+    expect(items).toHaveLength(10);
+    expect(items[0]).toMatchObject({ id: 'gazette', fromPricePaise: 399_900, gstBps: 1800 });
+  });
+
+  it('gives one service with its form, stages, checklist and plans', async () => {
+    const g = (await h.call('GET', '/api/catalogue/services/gazette')).json();
+    expect(g.caseTypes).toHaveLength(8);
+    expect(g.plans.map((p: { code: string }) => p.code)).toEqual(['basic', 'standard', 'premium']);
+    expect(g.plans[0].id).toBeUndefined();
+    expect((await h.call('GET', '/api/catalogue/services/nope')).statusCode).toBe(404);
+    expect((await h.call('GET', '/api/catalogue/services/..%2Fetc')).statusCode).toBe(400);
+  });
+
+  it('seeding again changes nothing', async () => {
+    await seedCatalogue(h.db);
+    expect(await h.db.service.count()).toBe(10);
+    expect(await h.db.servicePlan.count()).toBe(3);
+  });
+});
+
+describe('placing an order', () => {
+  let orderId = '';
+
+  it('needs a customer login', async () => {
+    expect((await h.call('POST', '/api/customer/orders', { body: gazetteOrder() })).statusCode).toBe(401);
+    expect((await h.call('POST', '/api/customer/orders', { cookie: admin.cookie, body: gazetteOrder() })).statusCode).toBe(403);
+  });
+
+  it('creates the order with the price worked out on the server', async () => {
+    const res = await h.call('POST', '/api/customer/orders', { cookie: priya, body: gazetteOrder() });
+    expect(res.statusCode).toBe(201);
+    const o = res.json();
+    orderId = o.id;
+    expect(o.caseNo).toBe('NS-1001');
+    expect(o.state).toBe('PAYMENT_PENDING');
+    expect(o.price).toMatchObject({ servicePaise: 699_900, gstPaise: 125_982, govtFeePaise: null, totalPaise: 825_882 });
+  });
+
+  it('stores the form encrypted', async () => {
+    const row = await h.db.order.findUniqueOrThrow({ where: { id: orderId }, select: { formDataEnc: true, totalPaise: true, stageKey: true } });
+    expect(Buffer.from(row.formDataEnc).includes(Buffer.from('Priya'))).toBe(false);
+    expect(h.crypto.decryptJson(row.formDataEnc, AAD.orderForm)).toEqual({ answers: { oldName: 'Priya Kumari', newName: 'Priya Sharma' }, units: 1 });
+    expect(row).toMatchObject({ totalPaise: 825_882, stageKey: 'PAID' });
+  });
+
+  it('refuses a price, unknown fields, bad names and missing choices', async () => {
+    const post = (body: unknown) => h.call('POST', '/api/customer/orders', { cookie: priya, body });
+    expect((await post({ ...gazetteOrder(), totalPaise: 1 })).statusCode).toBe(400);
+    expect((await post(gazetteOrder({ answers: { oldName: 'Priya Kumari', newName: 'Priya Sharma', isPaid: 'yes' } }))).json().code).toBe('INVALID_ANSWERS');
+    expect((await post(gazetteOrder({ answers: { oldName: 'Priya Kumari', newName: 'Priya 2' } }))).json().code).toBe('INVALID_ANSWERS');
+    const same = (await post(gazetteOrder({ answers: { oldName: 'Priya Kumari', newName: 'priya kumari' } }))).json();
+    expect(same.fields).toEqual([{ field: 'newName', message: 'Must be different' }]);
+    expect(JSON.stringify(same)).not.toContain('priya');
+    expect((await post(gazetteOrder({ planCode: undefined }))).json().code).toBe('PLAN_REQUIRED');
+    expect((await post(gazetteOrder({ planCode: 'gold' }))).json().code).toBe('PLAN_REQUIRED');
+    expect((await post(gazetteOrder({ caseType: 'pet' }))).json().code).toBe('CASE_TYPE_REQUIRED');
+    expect((await post(gazetteOrder({ stateCode: 'XX' }))).statusCode).toBe(400);
+  });
+
+  it("asks for the guardian's consent in a minor's case and records it with the order", async () => {
+    const post = (body: unknown) => h.call('POST', '/api/customer/orders', { cookie: priya, body });
+    expect((await post(gazetteOrder({ caseType: 'minor' }))).json().code).toBe('GUARDIAN_CONSENT_REQUIRED');
+    expect((await post(gazetteOrder({ guardianConsent: true }))).json().code).toBe('GUARDIAN_CONSENT_NOT_ALLOWED');
+    const res = await post(gazetteOrder({ caseType: 'minor', guardianConsent: true, answers: { oldName: 'Aarav Kumar', newName: 'Aarav Sharma' } }));
+    expect(res.statusCode).toBe(201);
+    const consent = await h.db.consent.findFirstOrThrow({ where: { purpose: 'GUARDIAN' }, select: { orderId: true, ipEnc: true } });
+    expect(consent.orderId).toBe(res.json().id);
+    expect(consent.ipEnc).not.toBeNull();
+  });
+
+  it('prices e-stamp by quantity plus the stamp value, and needs an address', async () => {
+    const body = { serviceId: 'estamp', stateCode: 'MH', answers: { stampValue: '100', firstParty: 'Ravi Patil', purpose: 'affidavit', quantity: '2' } };
+    expect((await h.call('POST', '/api/customer/orders', { cookie: priya, body })).json().code).toBe('DELIVERY_REQUIRED');
+    const delivery = { name: 'Ravi Patil', line1: '12 MG Road', city: 'Pune', stateCode: 'MH', pincode: '411001' };
+    const res = await h.call('POST', '/api/customer/orders', { cookie: priya, body: { ...body, delivery } });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().price).toMatchObject({ units: 2, servicePaise: 29_800, gstPaise: 5_364, govtFeePaise: 20_000, totalPaise: 55_164 });
+    const row = await h.db.order.findUniqueOrThrow({ where: { id: res.json().id }, select: { deliveryAddressEnc: true } });
+    expect(Buffer.from(row.deliveryAddressEnc!).includes(Buffer.from('MG Road'))).toBe(false);
+  });
+
+  it('shows the order to its owner only', async () => {
+    const mine = await h.call('GET', `/api/customer/orders/${orderId}`, { cookie: priya });
+    expect(mine.statusCode).toBe(200);
+    const o = mine.json();
+    expect(o.answers).toEqual({ oldName: 'Priya Kumari', newName: 'Priya Sharma' });
+    expect(o.stages.map((s: { key: string }) => s.key)).not.toContain('FILE_DISPATCHED');
+    expect(o.stages[0]).toMatchObject({ key: 'PAID', status: 'current' });
+    expect(o.documents.map((d: { key: string; status: string }) => `${d.key}:${d.status}`)).toEqual([
+      'id_proof_old_name:MISSING', 'photos:MISSING', 'address_proof:MISSING', 'marriage_certificate:MISSING', 'spouse_id:MISSING',
+    ]);
+    expect(o.timeline[0].type).toBe('ORDER_CREATED');
+
+    expect((await h.call('GET', `/api/customer/orders/${orderId}`, { cookie: other })).statusCode).toBe(404);
+    expect((await h.call('GET', '/api/customer/orders/not-a-uuid', { cookie: priya })).statusCode).toBe(400);
+  });
+});
+
+describe('document upload', () => {
+  let orderId = '';
+
+  beforeAll(async () => {
+    orderId = (await h.call('POST', '/api/customer/orders', { cookie: priya, body: gazetteOrder() })).json().id;
+  });
+
+  it('accepts a real JPEG, stores its hash and moves it out of incoming/', async () => {
+    const res = await upload(priya, orderId, 'photos', JPEG, 'image/jpeg', 'Priya passport photo.jpg');
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ docTypeKey: 'photos', revision: 1, status: 'UNDER_REVIEW', mimeType: 'image/jpeg', sizeBytes: JPEG.byteLength });
+
+    const doc = await h.db.document.findFirstOrThrow({ where: { orderId }, select: { s3Key: true, sha256: true, originalNameEnc: true } });
+    expect(doc.s3Key).toMatch(new RegExp(`^docs/${orderId}/[0-9a-f-]{36}$`));
+    expect(h.storage.objects.has(doc.s3Key)).toBe(true);
+    expect([...h.storage.objects.keys()].some((k) => k.startsWith('incoming/'))).toBe(false);
+    const { createHash } = await import('node:crypto');
+    expect(Buffer.from(doc.sha256).equals(createHash('sha256').update(JPEG).digest())).toBe(true);
+    expect(Buffer.from(doc.originalNameEnc).includes(Buffer.from('Priya'))).toBe(false);
+    expect(h.crypto.decryptString(doc.originalNameEnc, AAD.documentName)).toBe('Priya passport photo.jpg');
+  });
+
+  it('refuses a file whose bytes are not what it claims, and deletes it', async () => {
+    const exe = Buffer.from('MZ\x90\x00 this is a program');
+    const res = await upload(priya, orderId, 'address_proof', exe, 'image/png', 'bill.png');
+    expect(res.statusCode).toBe(400);
+    expect(res.json().code).toBe('FILE_TYPE_NOT_ALLOWED');
+    expect((await upload(priya, orderId, 'address_proof', PDF, 'image/jpeg')).json().code).toBe('FILE_TYPE_NOT_ALLOWED');
+    expect([...h.storage.objects.keys()].some((k) => k.startsWith('incoming/'))).toBe(false);
+  });
+
+  it('refuses other types and sizes before handing out a form', async () => {
+    const ask = (body: object) => h.call('POST', `/api/customer/orders/${orderId}/documents/upload-url`, { cookie: priya, body });
+    expect((await ask({ docTypeKey: 'photos', fileName: 'a.svg', mimeType: 'image/svg+xml', sizeBytes: 10 })).statusCode).toBe(400);
+    expect((await ask({ docTypeKey: 'photos', fileName: 'a.pdf', mimeType: 'application/pdf', sizeBytes: 5 * 1024 * 1024 + 1 })).statusCode).toBe(400);
+    expect((await ask({ docTypeKey: 'divorce_decree', fileName: 'a.pdf', mimeType: 'application/pdf', sizeBytes: 10 })).json().code).toBe('UNKNOWN_DOCUMENT_TYPE');
+  });
+
+  it("keeps uploads tied to the customer and order they were made for", async () => {
+    const intent = (await h.call('POST', `/api/customer/orders/${orderId}/documents/upload-url`, {
+      cookie: priya,
+      body: { docTypeKey: 'address_proof', fileName: 'a.pdf', mimeType: 'application/pdf', sizeBytes: PDF.byteLength },
+    })).json();
+    h.storage.browserUpload(intent.upload, PDF);
+    // another customer cannot finish it
+    expect((await h.call('POST', `/api/customer/orders/${orderId}/documents`, { cookie: other, body: { uploadToken: intent.uploadToken } })).json().code).toBe('INVALID_UPLOAD_TOKEN');
+    // a changed token is refused
+    const bad = intent.uploadToken.slice(0, -4) + (intent.uploadToken.endsWith('AAAA') ? 'BBBB' : 'AAAA');
+    expect((await h.call('POST', `/api/customer/orders/${orderId}/documents`, { cookie: priya, body: { uploadToken: bad } })).json().code).toBe('INVALID_UPLOAD_TOKEN');
+    // the owner finishes it once; sending it again finds nothing
+    expect((await h.call('POST', `/api/customer/orders/${orderId}/documents`, { cookie: priya, body: { uploadToken: intent.uploadToken } })).statusCode).toBe(201);
+    expect((await h.call('POST', `/api/customer/orders/${orderId}/documents`, { cookie: priya, body: { uploadToken: intent.uploadToken } })).json().code).toBe('UPLOAD_NOT_FOUND');
+  });
+
+  it('a new upload replaces one still waiting for review', async () => {
+    const res = await upload(priya, orderId, 'photos', PNG, 'image/png', 'better.png');
+    expect(res.json().revision).toBe(2);
+    const rows = await h.db.document.findMany({ where: { orderId, docTypeKey: 'photos' }, orderBy: { revision: 'asc' }, select: { status: true } });
+    expect(rows.map((r) => r.status)).toEqual(['SUPERSEDED', 'UNDER_REVIEW']);
+  });
+
+  it('gives the owner a short download link with a name that holds no personal data', async () => {
+    const detail = (await h.call('GET', `/api/customer/orders/${orderId}`, { cookie: priya })).json();
+    const photo = detail.documents.find((d: { key: string }) => d.key === 'photos');
+    expect(photo.status).toBe('UNDER_REVIEW');
+    const docId = photo.uploads[0].id;
+    const res = await h.call('GET', `/api/customer/orders/${orderId}/documents/${docId}/download`, { cookie: priya });
+    expect(res.statusCode).toBe(200);
+    expect(h.storage.downloads.at(-1)).toMatchObject({ fileName: expect.stringMatching(/^NS-10\d\d-photos-r2\.png$/), expiresSeconds: 300 });
+    expect((await h.call('GET', `/api/customer/orders/${orderId}/documents/${docId}/download`, { cookie: other })).statusCode).toBe(404);
+  });
+});
+
+describe('review and tracker', () => {
+  let orderId = '';
+  const docIds: Record<string, string> = {};
+
+  const latestIds = async () => {
+    const d = (await h.call('GET', `/api/customer/orders/${orderId}`, { cookie: priya })).json();
+    for (const item of d.documents) if (item.uploads[0]) docIds[item.key] = item.uploads[0].id;
+    return d;
+  };
+
+  beforeAll(async () => {
+    orderId = (await h.call('POST', '/api/customer/orders', { cookie: priya, body: gazetteOrder({ caseType: 'adult' }) })).json().id;
+    // Stand-in for the payment step (next phase): paid, now waiting for documents.
+    await h.db.order.update({ where: { id: orderId }, data: { state: 'IN_PROGRESS', stageKey: 'DOCS_UPLOADED', stageIndex: 1 } });
+  });
+
+  it('moves to "documents verified" stage by itself once every required document is in', async () => {
+    await upload(priya, orderId, 'id_proof_old_name', PDF, 'application/pdf');
+    await upload(priya, orderId, 'photos', JPEG);
+    let o = (await h.call('GET', `/api/customer/orders/${orderId}`, { cookie: priya })).json();
+    expect(o.stages.find((s: { status: string }) => s.status === 'current').key).toBe('DOCS_UPLOADED');
+    await upload(priya, orderId, 'address_proof', PNG, 'image/png');
+    o = await latestIds();
+    expect(o.stages.find((s: { status: string }) => s.status === 'current').key).toBe('DOCS_VERIFIED');
+    expect(o.timeline.at(-1)).toMatchObject({ type: 'STAGE_CHANGED', fromStage: 'DOCS_UPLOADED', toStage: 'DOCS_VERIFIED' });
+  });
+
+  it('keeps the review queue for admins, oldest first, without replaced files', async () => {
+    expect((await h.call('GET', '/api/admin/documents/review-queue', { cookie: priya })).statusCode).toBe(403);
+    const q = (await h.call('GET', '/api/admin/documents/review-queue?limit=50', { cookie: admin.cookie })).json();
+    const times = q.items.map((i: { uploadedAt: string }) => i.uploadedAt);
+    expect([...times].sort()).toEqual(times);
+    const superseded = await h.db.document.findMany({ where: { status: 'SUPERSEDED' }, select: { id: true } });
+    expect(q.items.some((i: { id: string }) => superseded.some((s) => s.id === i.id))).toBe(false);
+    expect(q.items.filter((i: { orderId: string }) => i.orderId === orderId)).toHaveLength(3);
+  });
+
+  it('a rejection sends the order back to "upload", with the reason for the customer only', async () => {
+    const res = await h.call('POST', `/api/admin/documents/${docIds['photos']}/reject`, { cookie: admin.cookie, body: { reason: 'Face is not clear' } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ status: 'REJECTED', orderStageKey: 'DOCS_UPLOADED' });
+
+    const o = (await h.call('GET', `/api/customer/orders/${orderId}`, { cookie: priya })).json();
+    const photo = o.documents.find((d: { key: string }) => d.key === 'photos');
+    expect(photo).toMatchObject({ status: 'REJECTED', uploads: [{ rejectReason: 'Face is not clear' }] });
+    expect(o.stages.find((s: { status: string }) => s.status === 'current').key).toBe('DOCS_UPLOADED');
+
+    const audit = await h.db.auditLog.findFirstOrThrow({ where: { action: 'DOCUMENT_REJECTED' }, select: { metadata: true, actorId: true } });
+    expect(audit.actorId).toBe(admin.id);
+    expect(JSON.stringify(audit.metadata)).not.toContain('Face');
+    expect((await h.call('POST', `/api/admin/documents/${docIds['photos']}/verify`, { cookie: admin.cookie })).json().code).toBe('NOT_UNDER_REVIEW');
+  });
+
+  it('re-upload, then verifying everything moves the order on to the draft', async () => {
+    await upload(priya, orderId, 'photos', JPEG);
+    await latestIds();
+    for (const key of ['id_proof_old_name', 'photos', 'address_proof']) {
+      const res = await h.call('POST', `/api/admin/documents/${docIds[key]}/verify`, { cookie: admin.cookie });
+      expect(res.statusCode).toBe(200);
+    }
+    const o = (await h.call('GET', `/api/customer/orders/${orderId}`, { cookie: priya })).json();
+    expect(o.stages.find((s: { status: string }) => s.status === 'current').key).toBe('DRAFT_APPROVED');
+    expect(o.stages.filter((s: { status: string }) => s.status === 'done').map((s: { key: string }) => s.key)).toEqual(['PAID', 'DOCS_UPLOADED', 'DOCS_VERIFIED']);
+    expect((await upload(priya, orderId, 'photos', JPEG)).json().code).toBe('DOCUMENT_ALREADY_VERIFIED');
+  });
+
+  it('admin sees the full case with contact details, and every view is audited', async () => {
+    const res = await h.call('GET', `/api/admin/orders/${orderId}`, { cookie: admin.cookie });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().customer).toMatchObject({ mobile: '+919876543210' });
+    expect(res.json().timeline.some((e: { actorRole?: string }) => e.actorRole === 'ADMIN')).toBe(true);
+    await h.call('GET', `/api/admin/orders/${orderId}/documents/${docIds['photos']}/download`, { cookie: admin.cookie });
+    expect(await h.db.auditLog.count({ where: { action: { in: ['ORDER_VIEWED', 'DOCUMENT_VIEWED'] }, actorId: admin.id } })).toBe(2);
+  });
+
+  it('admin order list: newest first, filter by state, keyset pages', async () => {
+    const all = (await h.call('GET', '/api/admin/orders?limit=3', { cookie: admin.cookie })).json();
+    expect(all.items).toHaveLength(3);
+    const next = (await h.call('GET', `/api/admin/orders?limit=50&cursor=${all.nextCursor}`, { cookie: admin.cookie })).json();
+    const total = await h.db.order.count();
+    expect(all.items.length + next.items.length).toBe(total);
+    const inProgress = (await h.call('GET', '/api/admin/orders?state=IN_PROGRESS', { cookie: admin.cookie })).json();
+    expect(inProgress.items.map((i: { id: string }) => i.id)).toEqual([orderId]);
+    expect((await h.call('GET', '/api/admin/orders?state=PAID', { cookie: admin.cookie })).statusCode).toBe(400);
+    expect((await h.call('GET', '/api/admin/orders', { cookie: priya })).statusCode).toBe(403);
+  });
+
+  it('rate limits count per customer, so people sharing one IP do not block each other', async () => {
+    const busy = await customerLogin(h, '9000011111');
+    const busyOrder = (await h.call('POST', '/api/customer/orders', { cookie: busy, body: gazetteOrder() })).json().id;
+    const ask = (cookie: string, id: string) =>
+      h.call('POST', `/api/customer/orders/${id}/documents/upload-url`, { cookie, body: { docTypeKey: 'nope', fileName: 'a.pdf', mimeType: 'application/pdf', sizeBytes: 10 } });
+    const codes: number[] = [];
+    for (let i = 0; i < 31; i++) codes.push((await ask(busy, busyOrder)).statusCode);
+    expect(codes.slice(0, 30).every((c) => c === 400)).toBe(true);
+    expect(codes[30]).toBe(429);
+    expect((await ask(priya, orderId)).statusCode).toBe(400); // same IP, different customer: not blocked
+  });
+
+  it('closed orders take no more documents', async () => {
+    await h.db.order.update({ where: { id: orderId }, data: { state: 'COMPLETED' } });
+    expect((await upload(priya, orderId, 'photos', JPEG)).json().code).toBe('ORDER_CLOSED');
+  });
+});

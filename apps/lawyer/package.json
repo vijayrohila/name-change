@@ -1,0 +1,10 @@
+{
+  "name": "@naamsaathi/lawyer",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Lawyer panel (Next.js, static export)",
+  "scripts": {
+    "dev": "echo \"not set up yet: see README.md\"",
+    "build": "echo \"not set up yet\""
+  }
+}

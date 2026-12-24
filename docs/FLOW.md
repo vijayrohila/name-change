@@ -3,7 +3,7 @@
 Brand: **NaamSaathi** ("your name-change companion"). Domains: **naamsaathi.com** + **naamsaathi.in** (both looked free on 21 Dec 2026; still to be bought; trademark check in class 45 still to be done).
 Write it as "NaamSaathi" (camel case) everywhere: logo, WhatsApp, emails, SMS sender name.
 
-Stack: **React (frontend) + Node.js (backend)**. The exact framework, database and hosting are to be decided before coding starts.
+Stack (decided 24 Dec 2026): **Next.js for all three frontends (customer site server-rendered for SEO; admin and lawyer panels as static exports) + one Node.js API (NestJS) + PostgreSQL with Prisma, hosted on AWS Lightsail (Mumbai)**. Repo layout: see [README.md](../README.md); deployment and costs: see [infra/README.md](../infra/README.md).
 Status: flow only. Do not write code yet.
 
 ---
@@ -224,6 +224,13 @@ Data model impact: `cases` becomes `orders` with a `service_id`. Each service st
 
 ## 11. Data model (outline)
 
+**Database: PostgreSQL 16+** (decided 24 Dec 2026). Why: JSONB for each service's form fields (services stay config, not code), arrays for lawyer work types, real ENUM/CHECK constraints for order and payment status, strict transactions for payments and refunds, full-text + `pg_trgm` search for the admin panel, and triggers/JSONB for the DPDP consent and audit log.
+- ORM: **Prisma** (schema in `packages/db/prisma/schema.prisma`).
+- Hosting: **AWS**. At launch Postgres runs in Docker on the same Lightsail instance, with daily backups to S3. It moves to managed RDS/Lightsail DB when traffic grows (only `DATABASE_URL` changes). Customer documents go in a private S3 bucket.
+- Local development: Postgres in Docker or the Windows installer. XAMPP's MariaDB is **not** used.
+- Encoding: UTF-8 (Hindi text). Store money as integer paise, not floats. Store times as `timestamptz`.
+
+
 - `users`: id, name, mobile, email, role (customer / ops / admin)
 - `plans`: id, name, price, gst_percent, features, allows_partial
 - `case_types`: id, name, required_documents[]
@@ -267,6 +274,6 @@ The DPDP Rules were notified in November 2025. The notice and consent obligation
 ## Open decisions
 1. Final plan prices, and whether the govt fee is included.
 2. Who does notary and newspaper work: in-house, or partners in each state?
-3. Node framework (Express / NestJS), database (MySQL / PostgreSQL / MongoDB) and hosting.
+3. ~~Stack~~ → decided: **Next.js (web, admin, lawyer) + Node.js API (NestJS) + Prisma + PostgreSQL on AWS Lightsail**.
 4. ~~Brand name and domain~~ → decided: **NaamSaathi** (naamsaathi.com + naamsaathi.in). Still to do: buy both domains and run the trademark check.
-5. Client feedback on the HTML prototype ([prototype/index.html](prototype/index.html)).
+5. Client feedback on the HTML prototype ([prototype/index.html](../prototype/index.html)).

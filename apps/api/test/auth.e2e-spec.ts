@@ -1,0 +1,224 @@
+/**
+ * End-to-end: login for customers (mobile OTP) and staff (password + email OTP), sessions,
+ * and role separation. Setup lives in ./harness.ts.
+ */
+import type { PrismaClient } from '@naamsaathi/db';
+import { PRIVACY_NOTICE_VERSION } from '@naamsaathi/shared';
+import { AAD, type CryptoService } from '../src/core/crypto.service.js';
+import { createStaffAccount, StaffAccountExistsError } from '../src/users/staff-accounts.js';
+import { cookiesOf, jar, startHarness, type Harness } from './harness.js';
+
+let h: Harness;
+let db: PrismaClient;
+let crypto: CryptoService;
+const sent = () => h.sent;
+const lastCode = () => h.sent.at(-1)!.code;
+const call: Harness['call'] = (...a) => h.call(...a);
+
+beforeAll(async () => {
+  h = await startHarness(54_329);
+  db = h.db;
+  crypto = h.crypto;
+});
+
+afterAll(async () => {
+  await h?.close();
+});
+
+describe('basics', () => {
+  it('health check works without login', async () => {
+    const res = await call('GET', '/api/health');
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ status: 'ok' });
+  });
+
+  it('sends security headers', async () => {
+    const res = await call('GET', '/api/health');
+    expect(res.headers['content-security-policy']).toContain("default-src 'none'");
+    expect(res.headers['strict-transport-security']).toContain('max-age=31536000');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+  });
+
+  it('refuses private routes without login', async () => {
+    expect((await call('GET', '/api/customer/me')).statusCode).toBe(401);
+    expect((await call('GET', '/api/admin/me')).statusCode).toBe(401);
+  });
+
+  it('rejects unknown fields and bad mobiles', async () => {
+    expect((await call('POST', '/api/auth/customer/otp', { body: { mobile: '9876543210', isAdmin: true } })).statusCode).toBe(400);
+    expect((await call('POST', '/api/auth/customer/otp', { body: { mobile: '12345' } })).statusCode).toBe(400);
+  });
+});
+
+describe('customer sign-up and login (mobile OTP)', () => {
+  let session: Record<string, { value: string; httpOnly?: boolean; sameSite?: string; path?: string }> = {};
+  let challengeId = '';
+
+  it('sends a code', async () => {
+    const res = await call('POST', '/api/auth/customer/otp', { body: { mobile: '+91 98765 43210' } });
+    expect(res.statusCode).toBe(200);
+    challengeId = res.json().challengeId;
+    expect(lastCode()).toMatch(/^\d{6}$/);
+    expect(sent().at(-1)!.to).toBe('+919876543210');
+  });
+
+  it('enforces the 30-second resend cooldown', async () => {
+    expect((await call('POST', '/api/auth/customer/otp', { body: { mobile: '9876543210' } })).statusCode).toBe(429);
+  });
+
+  it('rejects a wrong code', async () => {
+    const wrong = lastCode() === '000000' ? '111111' : '000000';
+    const res = await call('POST', '/api/auth/customer/verify', { body: { challengeId, mobile: '9876543210', code: wrong } });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('asks for consent for a new account without using up the code', async () => {
+    const res = await call('POST', '/api/auth/customer/verify', { body: { challengeId, mobile: '9876543210', code: lastCode() } });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().code).toBe('CONSENT_REQUIRED');
+  });
+
+  it('creates the account with consent and sets secure cookies', async () => {
+    const res = await call('POST', '/api/auth/customer/verify', {
+      body: { challengeId, mobile: '9876543210', code: lastCode(), consent: { processing: true, marketing: false, language: 'HI', noticeVersion: PRIVACY_NOTICE_VERSION } },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ user: { role: 'CUSTOMER' }, isNewAccount: true });
+    session = cookiesOf(res);
+    expect(session.ns_at?.httpOnly).toBe(true);
+    expect(session.ns_at?.sameSite).toBe('Strict');
+    expect(session.ns_rt?.path).toBe('/api/auth');
+  });
+
+  it('does not accept the same code twice', async () => {
+    const res = await call('POST', '/api/auth/customer/verify', { body: { challengeId, mobile: '9876543210', code: lastCode() } });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('stores the mobile encrypted, with a blind index and one consent row', async () => {
+    const user = await db.user.findFirstOrThrow({ where: { role: 'CUSTOMER' }, select: { id: true, mobileEnc: true, mobileBidx: true } });
+    expect(Buffer.from(user.mobileEnc!).includes(Buffer.from('9876543210'))).toBe(false);
+    expect(crypto.decryptString(user.mobileEnc!, AAD.userMobile)).toBe('+919876543210');
+    expect(user.mobileBidx).toHaveLength(32);
+    const consents = await db.consent.findMany({ where: { userId: user.id }, select: { purpose: true, language: true } });
+    expect(consents).toEqual([{ purpose: 'PROCESSING', language: 'HI' }]);
+    const otp = await db.otpChallenge.findFirstOrThrow({ select: { codeHash: true } });
+    expect(Buffer.from(otp.codeHash).includes(Buffer.from(lastCode()))).toBe(false);
+  });
+
+  it('returns the decrypted profile to its owner', async () => {
+    const res = await call('GET', '/api/customer/me', { cookie: jar({ ns_at: session.ns_at! }) });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ mobile: '+919876543210', language: 'HI' });
+  });
+
+  it('keeps customers out of the admin and lawyer panels', async () => {
+    expect((await call('GET', '/api/admin/me', { cookie: jar({ ns_at: session.ns_at! }) })).statusCode).toBe(403);
+    expect((await call('GET', '/api/lawyer/me', { cookie: jar({ ns_at: session.ns_at! }) })).statusCode).toBe(403);
+  });
+
+  it('lists only my orders, newest first, with keyset pages', async () => {
+    const me = await db.user.findFirstOrThrow({ where: { role: 'CUSTOMER' }, select: { id: true } });
+    const someoneElse = await db.user.create({
+      data: { role: 'CUSTOMER', mobileBidx: crypto.blindIndex('mobile', '+919000000000') },
+      select: { id: true },
+    });
+    await db.service.create({
+      data: { id: 'gazette', group: 'NAME_CHANGE', nameEn: 'Gazette name change', nameHi: 'गजट नाम बदलाव', descriptionEn: '-', descriptionHi: '-', basePricePaise: 399_900, formSchema: [], stages: [], documents: [] },
+    });
+    const order = (customerId: string, minutesAgo: number) => ({
+      customerId, serviceId: 'gazette', stageKey: 'paid', stateCode: 'DL',
+      formDataEnc: crypto.encryptJson({ old: 'A', new: 'B' }, AAD.orderForm),
+      totalPaise: 825_882, gstPaise: 125_982, createdAt: new Date(Date.now() - minutesAgo * 60_000),
+    });
+    await db.order.createMany({ data: [order(me.id, 3), order(me.id, 2), order(me.id, 1), order(someoneElse.id, 0)] });
+
+    const page1 = await call('GET', '/api/customer/orders?limit=2', { cookie: jar({ ns_at: session.ns_at! }) });
+    expect(page1.statusCode).toBe(200);
+    const p1 = page1.json();
+    expect(p1.items).toHaveLength(2);
+    expect(p1.items[0].caseNo).toBe('NS-1003');
+    expect(p1.nextCursor).toBeTruthy();
+
+    const page2 = await call('GET', `/api/customer/orders?limit=2&cursor=${p1.nextCursor}`, { cookie: jar({ ns_at: session.ns_at! }) });
+    const p2 = page2.json();
+    expect(p2.items.map((o: { caseNo: string }) => o.caseNo)).toEqual(['NS-1001']);
+    expect(p2.nextCursor).toBeNull();
+    expect((await call('GET', '/api/customer/orders?cursor=bad', { cookie: jar({ ns_at: session.ns_at! }) })).statusCode).toBe(400);
+  });
+
+  it('rotates the refresh token and ends every session when an old one is reused', async () => {
+    const first = await call('POST', '/api/auth/refresh', { cookie: jar({ ns_rt: session.ns_rt! }) });
+    expect(first.statusCode).toBe(200);
+    const rotated = cookiesOf(first);
+    expect(rotated.ns_rt!.value).not.toBe(session.ns_rt!.value);
+
+    const reuse = await call('POST', '/api/auth/refresh', { cookie: jar({ ns_rt: session.ns_rt! }) });
+    expect(reuse.statusCode).toBe(401);
+    const after = await call('POST', '/api/auth/refresh', { cookie: jar({ ns_rt: rotated.ns_rt! }) });
+    expect(after.statusCode).toBe(401);
+  });
+});
+
+describe('admin and lawyer login (password + OTP)', () => {
+  const adminEmail = 'admin@naamsaathi.com';
+  const lawyerEmail = 'rakesh@law.example';
+  const password = 'correct horse battery staple';
+
+  beforeAll(async () => {
+    const admin = await createStaffAccount(db, crypto, { role: 'ADMIN', email: adminEmail, name: 'Ananya Sharma', password }, { id: null, via: 'cli' });
+    const lawyer = await createStaffAccount(db, crypto, { role: 'LAWYER', email: lawyerEmail, name: 'Rakesh Mehta', password }, { id: admin.id, via: 'admin-panel' });
+    await db.lawyerProfile.create({
+      data: { userId: lawyer.id, city: 'Delhi', barCouncilNo: 'D/1234/2012', workTypes: ['DRAFT', 'STAMP'], payoutPerTaskPaise: 30_000, verifiedById: admin.id },
+    });
+  });
+
+  it('creates staff accounts with encrypted email and name, and refuses a duplicate email', async () => {
+    const row = await db.user.findFirstOrThrow({ where: { role: 'ADMIN' }, select: { emailEnc: true, nameEnc: true, passwordHash: true } });
+    expect(crypto.decryptString(row.emailEnc!, AAD.userEmail)).toBe(adminEmail);
+    expect(crypto.decryptString(row.nameEnc!, AAD.userName)).toBe('Ananya Sharma');
+    expect(row.passwordHash).toMatch(/^\$argon2id\$/);
+    await expect(
+      createStaffAccount(db, crypto, { role: 'ADMIN', email: 'Admin@NaamSaathi.com', name: 'Another Admin', password }, { id: null, via: 'cli' }),
+    ).rejects.toBeInstanceOf(StaffAccountExistsError);
+    expect(await db.auditLog.count({ where: { action: { in: ['ADMIN_CREATED', 'LAWYER_CREATED'] } } })).toBe(2);
+  });
+
+  it('gives the same answer for a wrong password and an unknown email', async () => {
+    const wrong = await call('POST', '/api/auth/staff/login', { body: { email: adminEmail, password: 'nope' } });
+    const unknown = await call('POST', '/api/auth/staff/login', { body: { email: 'nobody@x.com', password: 'nope' } });
+    expect(wrong.statusCode).toBe(401);
+    expect(unknown.statusCode).toBe(401);
+    expect(wrong.json().message).toBe(unknown.json().message);
+  });
+
+  it('logs an admin in with password and email OTP, and writes an audit row', async () => {
+    const login = await call('POST', '/api/auth/staff/login', { body: { email: 'ADMIN@naamsaathi.com', password } });
+    expect(login.statusCode).toBe(200);
+    expect(sent().at(-1)!.channel).toBe('EMAIL');
+    const verify = await call('POST', '/api/auth/staff/verify', { body: { challengeId: login.json().challengeId, code: lastCode() } });
+    expect(verify.statusCode).toBe(200);
+    expect(verify.json().user.role).toBe('ADMIN');
+    const at = cookiesOf(verify).ns_at!;
+    expect((await call('GET', '/api/admin/me', { cookie: jar({ ns_at: at }) })).json().role).toBe('ADMIN');
+    expect((await call('GET', '/api/customer/me', { cookie: jar({ ns_at: at }) })).statusCode).toBe(403);
+    expect(await db.auditLog.count({ where: { action: 'STAFF_LOGIN' } })).toBe(1);
+  });
+
+  it('lets a lawyer into the lawyer panel only', async () => {
+    const login = await call('POST', '/api/auth/staff/login', { body: { email: lawyerEmail, password } });
+    const verify = await call('POST', '/api/auth/staff/verify', { body: { challengeId: login.json().challengeId, code: lastCode() } });
+    const at = cookiesOf(verify).ns_at!;
+    const me = await call('GET', '/api/lawyer/me', { cookie: jar({ ns_at: at }) });
+    expect(me.json()).toMatchObject({ role: 'LAWYER', profile: { city: 'Delhi', workTypes: ['DRAFT', 'STAMP'] } });
+    expect((await call('GET', '/api/admin/me', { cookie: jar({ ns_at: at }) })).statusCode).toBe(403);
+  });
+
+  it('locks the account after 5 wrong passwords', async () => {
+    for (let i = 0; i < 5; i++) await call('POST', '/api/auth/staff/login', { body: { email: lawyerEmail, password: 'wrong' } });
+    const res = await call('POST', '/api/auth/staff/login', { body: { email: lawyerEmail, password } });
+    expect(res.statusCode).toBe(401);
+    const row = await db.user.findFirstOrThrow({ where: { role: 'LAWYER' }, select: { lockedUntil: true } });
+    expect(row.lockedUntil!.getTime()).toBeGreaterThan(Date.now());
+  });
+});

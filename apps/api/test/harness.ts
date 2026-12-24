@@ -1,0 +1,136 @@
+/**
+ * Shared end-to-end setup: the real Nest + Fastify app against a real PostgreSQL engine (PGlite
+ * over the Postgres wire protocol) with every migration applied. Messages are captured and
+ * files go to memory instead of SMS/email/S3.
+ */
+import 'reflect-metadata';
+import { PGlite } from '@electric-sql/pglite';
+import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
+import type { PrismaClient } from '@naamsaathi/db';
+import { PRIVACY_NOTICE_VERSION } from '@naamsaathi/shared';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import type { LightMyRequestResponse } from 'fastify';
+import { randomBytes } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { createApp } from '../src/app.js';
+import { loadEnv } from '../src/config/env.js';
+import { CryptoService } from '../src/core/crypto.service.js';
+import { PrismaService } from '../src/core/prisma.service.js';
+import { createStaffAccount } from '../src/users/staff-accounts.js';
+import { MemoryStorage } from './memory-storage.js';
+
+export type Res = LightMyRequestResponse;
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+type CallOpts = { body?: unknown; cookie?: string; headers?: Record<string, string>; raw?: string };
+
+const migrationsDir = new URL('../../../packages/db/prisma/migrations/', import.meta.url);
+const migrations = readdirSync(migrationsDir, { withFileTypes: true })
+  .filter((d) => d.isDirectory())
+  .map((d) => d.name)
+  .sort()
+  .map((name) => readFileSync(new URL(`${name}/migration.sql`, migrationsDir), 'utf8'));
+
+export interface Harness {
+  app: NestFastifyApplication;
+  db: PrismaClient;
+  crypto: CryptoService;
+  storage: MemoryStorage;
+  sent: { channel: string; to: string; code: string }[];
+  /** updates that would be sent: [orderId, update] for customers, [lawyerId, update] for lawyers */
+  updates: [string, string][];
+  call(method: Method, url: string, opts?: CallOpts): Promise<Res>;
+  close(): Promise<void>;
+}
+
+export const cookiesOf = (res: Res) => Object.fromEntries(res.cookies.map((c) => [c.name, c]));
+export const jar = (c: Record<string, { value: string }>) =>
+  Object.entries(c)
+    .map(([k, v]) => `${k}=${v.value}`)
+    .join('; ');
+
+export async function startHarness(port: number, extraEnv: Record<string, string> = {}): Promise<Harness> {
+  const pg = await PGlite.create();
+  for (const sql of migrations) await pg.exec(sql.replace('CREATE EXTENSION IF NOT EXISTS pg_stat_statements;', ''));
+  const server = new PGLiteSocketServer({ db: pg, port, host: '127.0.0.1' });
+  await server.start();
+
+  process.env.DB_POOL_MAX = '1';
+  const env = loadEnv({
+    NODE_ENV: 'test',
+    WEB_URL: 'http://localhost:3000',
+    ADMIN_URL: 'http://localhost:3001',
+    LAWYER_URL: 'http://localhost:3002',
+    DATABASE_URL: `postgresql://postgres:postgres@127.0.0.1:${port}/postgres?sslmode=disable`,
+    DATA_KEY_B64: randomBytes(32).toString('base64'),
+    BLIND_INDEX_KEY_B64: randomBytes(32).toString('base64'),
+    JWT_ACCESS_SECRET: randomBytes(48).toString('base64'),
+    QUEUE_ENABLED: 'false',
+    ...extraEnv,
+  });
+  const sent: Harness['sent'] = [];
+  const updates: Harness['updates'] = [];
+  const storage = new MemoryStorage();
+  const app = await createApp(env, { notifications: { sendOtp: async (m) => void sent.push(m), orderUpdate: async (id, u) => void updates.push([id, u]), lawyerUpdate: async (id, u) => void updates.push([id, u]) }, storage });
+  await app.init();
+  await app.getHttpAdapter().getInstance().ready();
+
+  return {
+    app,
+    // PGlite serves one connection, so tests use the app's own client.
+    db: app.get(PrismaService).db,
+    crypto: new CryptoService(env),
+    storage,
+    sent,
+    updates,
+    call: (method, url, opts = {}) =>
+      app.getHttpAdapter().getInstance().inject({
+        method,
+        url,
+        payload: opts.raw ?? (opts.body as object | undefined),
+        headers: {
+          ...(opts.body || opts.raw ? { 'content-type': 'application/json' } : {}),
+          ...(opts.cookie ? { cookie: opts.cookie } : {}),
+          ...opts.headers,
+        },
+      }),
+    close: async () => {
+      await app.close();
+      await server.stop();
+      await pg.close();
+    },
+  };
+}
+
+/** Signs a customer up (or in) by mobile OTP and returns the access-cookie header. */
+export async function customerLogin(h: Harness, mobile: string): Promise<string> {
+  const otp = await h.call('POST', '/api/auth/customer/otp', { body: { mobile } });
+  if (otp.statusCode !== 200) throw new Error(`otp ${otp.statusCode}`);
+  const code = h.sent.at(-1)!.code;
+  const res = await h.call('POST', '/api/auth/customer/verify', {
+    body: { challengeId: otp.json().challengeId, mobile, code, consent: { processing: true, noticeVersion: PRIVACY_NOTICE_VERSION } },
+  });
+  if (res.statusCode !== 200) throw new Error(`verify ${res.statusCode}`);
+  return jar({ ns_at: cookiesOf(res).ns_at! });
+}
+
+/** Creates an admin and logs in (password + email OTP); returns the access-cookie header. */
+export async function adminLogin(h: Harness, email = 'ops@naamsaathi.com'): Promise<{ cookie: string; id: string }> {
+  const password = 'correct horse battery staple';
+  const { id } = await createStaffAccount(h.db, h.crypto, { role: 'ADMIN', email, name: 'Ops Admin', password }, { id: null, via: 'cli' });
+  const login = await h.call('POST', '/api/auth/staff/login', { body: { email, password } });
+  const verify = await h.call('POST', '/api/auth/staff/verify', { body: { challengeId: login.json().challengeId, code: h.sent.at(-1)!.code } });
+  if (verify.statusCode !== 200) throw new Error(`staff verify ${verify.statusCode}`);
+  return { cookie: jar({ ns_at: cookiesOf(verify).ns_at! }), id };
+}
+
+/** Logs a staff member in (password + email OTP); returns both cookies. */
+export async function staffLogin(h: Harness, email: string, password: string): Promise<{ cookie: string; refresh: string; status: number }> {
+  // Tests log the same person in several times within seconds: skip the 30-second resend
+  // cooldown (and the 3-per-10-minutes cap) by forgetting earlier codes, as if time had passed.
+  await h.db.otpChallenge.deleteMany({});
+  const login = await h.call('POST', '/api/auth/staff/login', { body: { email, password } });
+  if (login.statusCode !== 200) return { cookie: '', refresh: '', status: login.statusCode };
+  const verify = await h.call('POST', '/api/auth/staff/verify', { body: { challengeId: login.json().challengeId, code: h.sent.at(-1)!.code } });
+  const c = cookiesOf(verify);
+  return { cookie: jar({ ns_at: c.ns_at! }), refresh: jar({ ns_rt: c.ns_rt! }), status: verify.statusCode };
+}

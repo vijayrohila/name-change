@@ -1,0 +1,58 @@
+import { z } from 'zod';
+import { uuidSchema } from './fields.js';
+import type { OrderStateName } from './orders.js';
+
+export const PAYMENT_KINDS = ['FULL', 'ADVANCE', 'BALANCE'] as const;
+export type PaymentKindName = (typeof PAYMENT_KINDS)[number];
+
+export interface PaymentOptions {
+  /** pay everything now (unpaid order) */
+  fullPaise: number | null;
+  /** 50% now, rest later (plans that allow it) */
+  advancePaise: number | null;
+  /** what is left after an advance */
+  balancePaise: number | null;
+}
+
+/**
+ * What the customer can pay right now. Used by the API (the only place amounts are decided) and
+ * by the website to show the same buttons. Integer paise; the advance rounds up.
+ */
+export function paymentOptions(o: { state: OrderStateName; totalPaise: number; paidPaise: number; allowsPartialPayment: boolean }): PaymentOptions {
+  const none: PaymentOptions = { fullPaise: null, advancePaise: null, balancePaise: null };
+  if (o.state === 'PAYMENT_PENDING' && o.paidPaise === 0 && o.totalPaise > 0) {
+    const advance = Math.ceil(o.totalPaise / 2);
+    return { ...none, fullPaise: o.totalPaise, advancePaise: o.allowsPartialPayment && advance < o.totalPaise ? advance : null };
+  }
+  if ((o.state === 'IN_PROGRESS' || o.state === 'ON_HOLD') && o.paidPaise < o.totalPaise) {
+    return { ...none, balancePaise: o.totalPaise - o.paidPaise };
+  }
+  return none;
+}
+
+export function amountFor(kind: PaymentKindName, options: PaymentOptions): number | null {
+  return kind === 'FULL' ? options.fullPaise : kind === 'ADVANCE' ? options.advancePaise : options.balancePaise;
+}
+
+// ───────────── request bodies ─────────────
+
+export const createPaymentSchema = z.strictObject({
+  kind: z.enum(PAYMENT_KINDS),
+  /** one per checkout attempt (the browser makes it); a repeated request returns the same checkout */
+  idempotencyKey: uuidSchema,
+});
+export type CreatePayment = z.infer<typeof createPaymentSchema>;
+
+/** What Razorpay Checkout hands the browser after a successful payment. */
+export const verifyPaymentSchema = z.strictObject({
+  razorpayOrderId: z.string().regex(/^order_[A-Za-z0-9]{6,40}$/),
+  razorpayPaymentId: z.string().regex(/^pay_[A-Za-z0-9]{6,40}$/),
+  razorpaySignature: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export type VerifyPayment = z.infer<typeof verifyPaymentSchema>;
+
+export const refundSchema = z.strictObject({
+  amountPaise: z.number().int().min(100, 'At least ₹1'),
+  reason: z.string().trim().min(3).max(300),
+});
+export type RefundRequest = z.infer<typeof refundSchema>;

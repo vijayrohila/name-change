@@ -1,0 +1,197 @@
+import { BadRequestException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import { Prisma, type Role as DbRole } from '@naamsaathi/db';
+import {
+  PRIVACY_NOTICE_VERSION,
+  type CustomerOtpRequest,
+  type CustomerOtpVerify,
+  type Role,
+  type StaffLogin,
+  type StaffVerify,
+} from '@naamsaathi/shared';
+import { ENV, type Env } from '../config/env.js';
+import { AAD, CryptoService, toBytes } from '../core/crypto.service.js';
+import { NotificationService } from '../messaging/notification.service.js';
+import { PrismaService } from '../core/prisma.service.js';
+import type { IssuedTokens } from './cookies.js';
+import { OTP_RESEND_SECONDS, OtpService } from './otp.service.js';
+import { verifyPassword } from './password.js';
+import { SessionService, type RequestMeta } from './session.service.js';
+
+const MAX_FAILED_LOGINS = 5;
+const LOCK_MS = 15 * 60_000;
+const STAFF_ROLES: DbRole[] = ['ADMIN', 'LAWYER'];
+const loginFailed = () => new UnauthorizedException('Invalid email or password');
+
+export interface LoginResult {
+  user: { id: string; role: Role };
+  isNewAccount: boolean;
+  tokens: IssuedTokens;
+}
+
+@Injectable()
+export class AuthService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly crypto: CryptoService,
+    private readonly otp: OtpService,
+    private readonly sessions: SessionService,
+    private readonly notifications: NotificationService,
+    @Inject(ENV) private readonly env: Env,
+  ) {}
+
+  // ───────────── Customers: mobile OTP ─────────────
+
+  async requestCustomerOtp(body: CustomerOtpRequest, meta: RequestMeta) {
+    const { challengeId, code, expiresAt } = await this.otp.issue({
+      targetBidx: this.crypto.blindIndex('mobile', body.mobile),
+      purpose: 'CUSTOMER_LOGIN',
+      channel: body.channel,
+      ipBidx: this.crypto.blindIndex('ip', meta.ip),
+    });
+    await this.notifications.sendOtp({ channel: body.channel, to: body.mobile, code });
+    // Same answer whether or not the number already has an account.
+    return { challengeId, expiresAt, resendAfterSeconds: OTP_RESEND_SECONDS };
+  }
+
+  async verifyCustomer(body: CustomerOtpVerify, meta: RequestMeta): Promise<LoginResult> {
+    const mobileBidx = this.crypto.blindIndex('mobile', body.mobile);
+    const otp = await this.otp.check({
+      challengeId: body.challengeId,
+      purpose: 'CUSTOMER_LOGIN',
+      code: body.code,
+      expectedTargetBidx: mobileBidx,
+    });
+
+    let user = await this.prisma.db.user.findUnique({ where: { mobileBidx }, select: { id: true, role: true, status: true } });
+    if (user && (user.role !== 'CUSTOMER' || user.status !== 'ACTIVE')) throw new UnauthorizedException('Invalid or expired code');
+
+    let isNewAccount = false;
+    if (!user) {
+      // A correct code was entered, so asking for consent here does not reveal anything to a guesser.
+      // The code is not used up yet, so the customer can tick the box and send it again.
+      if (!body.consent) {
+        throw new BadRequestException({ code: 'CONSENT_REQUIRED', message: 'Please accept the privacy notice to create your account.' });
+      }
+      if (body.consent.noticeVersion !== PRIVACY_NOTICE_VERSION) {
+        throw new BadRequestException({ code: 'NOTICE_OUTDATED', message: 'The privacy notice has changed. Please read it again.' });
+      }
+      user = await this.createCustomer(body.mobile, mobileBidx, body.consent, meta);
+      isNewAccount = true;
+    }
+
+    await this.otp.consume(otp.id);
+    await this.prisma.db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() }, select: { id: true } });
+    const tokens = await this.sessions.issue({ id: user.id, role: 'CUSTOMER' }, meta);
+    return { user: { id: user.id, role: 'CUSTOMER' }, isNewAccount, tokens };
+  }
+
+  private async createCustomer(
+    mobile: string,
+    mobileBidx: Uint8Array<ArrayBuffer>,
+    consent: NonNullable<CustomerOtpVerify['consent']>,
+    meta: RequestMeta,
+  ) {
+    const consentRow = (purpose: 'PROCESSING' | 'MARKETING') => ({
+      purpose,
+      noticeVersion: consent.noticeVersion,
+      language: consent.language,
+      ipEnc: this.crypto.encryptString(meta.ip, AAD.consentIp),
+      userAgentEnc: this.crypto.encryptString(meta.userAgent, AAD.consentUserAgent),
+    });
+    try {
+      return await this.prisma.db.user.create({
+        data: {
+          role: 'CUSTOMER',
+          mobileEnc: this.crypto.encryptString(mobile, AAD.userMobile),
+          mobileBidx,
+          language: consent.language,
+          consents: {
+            create: consent.marketing ? [consentRow('PROCESSING'), consentRow('MARKETING')] : [consentRow('PROCESSING')],
+          },
+        },
+        select: { id: true, role: true, status: true },
+      });
+    } catch (e) {
+      // Two first logins at the same moment: the second one finds the account the first created.
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        const existing = await this.prisma.db.user.findUnique({ where: { mobileBidx }, select: { id: true, role: true, status: true } });
+        if (existing?.role === 'CUSTOMER' && existing.status === 'ACTIVE') return existing;
+      }
+      throw e;
+    }
+  }
+
+  // ───────────── Admin and lawyers: email + password, then OTP ─────────────
+
+  async staffLogin(body: StaffLogin, meta: RequestMeta) {
+    const emailBidx = this.crypto.blindIndex('email', body.email);
+    const user = await this.prisma.db.user.findUnique({
+      where: { emailBidx },
+      select: { id: true, role: true, status: true, passwordHash: true, failedLogins: true, lockedUntil: true },
+    });
+    const isStaff = !!user && STAFF_ROLES.includes(user.role);
+    const passwordOk = await verifyPassword(isStaff ? user!.passwordHash : null, body.password);
+    const locked = !!user?.lockedUntil && user.lockedUntil.getTime() > Date.now();
+
+    if (!isStaff || !passwordOk || locked || user!.status !== 'ACTIVE') {
+      if (isStaff && !passwordOk) {
+        const failed = user!.failedLogins + 1;
+        await this.prisma.db.user.update({
+          where: { id: user!.id },
+          data: { failedLogins: failed, lockedUntil: failed >= MAX_FAILED_LOGINS ? new Date(Date.now() + LOCK_MS) : undefined },
+          select: { id: true },
+        });
+      }
+      throw loginFailed();
+    }
+
+    const { challengeId, code, expiresAt } = await this.otp.issue({
+      targetBidx: emailBidx,
+      purpose: 'STAFF_2FA',
+      channel: 'EMAIL',
+      ipBidx: this.crypto.blindIndex('ip', meta.ip),
+    });
+    await this.notifications.sendOtp({ channel: 'EMAIL', to: body.email, code });
+    return { challengeId, expiresAt, resendAfterSeconds: OTP_RESEND_SECONDS };
+  }
+
+  async staffVerify(body: StaffVerify, meta: RequestMeta): Promise<LoginResult> {
+    const otp = await this.otp.check({ challengeId: body.challengeId, purpose: 'STAFF_2FA', code: body.code });
+    const user = await this.prisma.db.user.findUnique({
+      // the code was sent to this email (its blind index is stored on the challenge)
+      where: { emailBidx: toBytes(otp.targetBidx) },
+      select: { id: true, role: true, status: true },
+    });
+    if (!user || !STAFF_ROLES.includes(user.role) || user.status !== 'ACTIVE') throw new UnauthorizedException('Invalid or expired code');
+
+    await this.otp.consume(otp.id);
+    await this.prisma.db.$transaction([
+      this.prisma.db.user.update({
+        where: { id: user.id },
+        data: { failedLogins: 0, lockedUntil: null, lastLoginAt: new Date() },
+        select: { id: true },
+      }),
+      this.prisma.db.auditLog.create({
+        data: { actorId: user.id, actorRole: user.role, action: 'STAFF_LOGIN', entity: 'user', entityId: user.id, ipBidx: this.crypto.blindIndex('ip', meta.ip) },
+        select: { id: true },
+      }),
+    ]);
+    const role = user.role as Role;
+    const tokens = await this.sessions.issue({ id: user.id, role }, meta);
+    return { user: { id: user.id, role }, isNewAccount: false, tokens };
+  }
+
+  // ───────────── Sessions ─────────────
+
+  refresh(refreshToken: string | undefined, meta: RequestMeta): Promise<IssuedTokens> {
+    return this.sessions.rotate(refreshToken, meta);
+  }
+
+  logout(refreshToken: string | undefined): Promise<void> {
+    return this.sessions.revoke(refreshToken);
+  }
+
+  get secureCookies(): boolean {
+    return this.env.NODE_ENV === 'production';
+  }
+}

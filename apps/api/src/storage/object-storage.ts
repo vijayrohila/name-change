@@ -1,0 +1,39 @@
+/**
+ * Where customer files live. The only real implementation is private S3 (s3.storage.ts);
+ * tests use an in-memory one. Files never touch the API server's disk (docs/STANDARDS.md 1.1).
+ */
+export interface PresignedUpload {
+  /** the browser POSTs a multipart form to this URL ... */
+  url: string;
+  /** ... with these fields first, then the file as the last field, named "file" */
+  fields: Record<string, string>;
+}
+
+export class ObjectTooLargeError extends Error {
+  constructor() {
+    super('Object is larger than allowed');
+  }
+}
+
+export class StorageNotConfiguredError extends Error {
+  constructor() {
+    super('File storage is not configured (S3_DOCUMENTS_BUCKET)');
+  }
+}
+
+/** Abstract class (not an interface) so Nest can use it as the injection token. */
+export abstract class ObjectStorage {
+  /** A form upload that S3 itself limits to one key, one content type and 1..maxBytes bytes. */
+  abstract presignUpload(args: { key: string; contentType: string; maxBytes: number; expiresSeconds: number }): Promise<PresignedUpload>;
+
+  /** The whole object, or null when it does not exist. Throws ObjectTooLargeError above maxBytes. */
+  abstract read(key: string, maxBytes: number): Promise<Buffer | null>;
+
+  /** Copy to a new key, then delete the old one. */
+  abstract move(from: string, to: string): Promise<void>;
+
+  abstract delete(key: string): Promise<void>;
+
+  /** A short-lived download link that always downloads (never renders inline in our origin). */
+  abstract presignDownload(args: { key: string; fileName: string; contentType: string; expiresSeconds: number }): Promise<string>;
+}

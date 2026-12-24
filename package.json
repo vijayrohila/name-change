@@ -1,0 +1,31 @@
+{
+  "name": "naamsaathi",
+  "private": true,
+  "description": "NaamSaathi: legal name change and legal documents platform (customer site, admin panel, lawyer panel, one API)",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev:web": "npm run dev -w @naamsaathi/web",
+    "dev:admin": "npm run dev -w @naamsaathi/admin",
+    "dev:lawyer": "npm run dev -w @naamsaathi/lawyer",
+    "dev:api": "npm run dev -w @naamsaathi/api",
+    "build": "npm run build --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "db:migrate": "npm run migrate -w @naamsaathi/db",
+    "db:studio": "npm run studio -w @naamsaathi/db"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  },
+  "overrides": {
+    "effect": "^3.22.6",
+    "mysql2": "^3.27.0"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "@naamsaathi/web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Customer website + customer dashboard (Next.js)",
+  "scripts": {
+    "dev": "echo \"not set up yet: see README.md\"",
+    "build": "echo \"not set up yet\""
+  }
+}

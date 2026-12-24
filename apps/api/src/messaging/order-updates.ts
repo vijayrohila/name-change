@@ -1,0 +1,134 @@
+import type { EmailSender } from './ses.email.js';
+import type { SmsSender } from './msg91.sms.js';
+
+/**
+ * Customer-facing order updates. Messages are fixed templates (no free text, no personal data
+ * besides the case number); the details stay behind login in "My orders".
+ * `sms` fills the ##update## variable of the one DLT template, so keep it short (≤ 30 characters).
+ */
+export const ORDER_UPDATES = {
+  PAYMENT_RECEIVED: {
+    sms: 'payment received',
+    en: 'We have received your payment. Thank you!',
+    hi: 'हमें आपका भुगतान मिल गया है। धन्यवाद!',
+  },
+  DOCUMENT_REJECTED: {
+    sms: 'document to upload again',
+    en: 'One of your documents needs to be uploaded again. The reason is shown in My orders.',
+    hi: 'आपका एक दस्तावेज़ दोबारा अपलोड करना है। कारण "मेरे ऑर्डर" में दिखाया गया है।',
+  },
+  DRAFT_READY: {
+    sms: 'draft ready to approve',
+    en: 'Your draft is ready. Please read it carefully and approve it, or ask for changes.',
+    hi: 'आपका ड्राफ्ट तैयार है। ध्यान से पढ़ें और मंज़ूर करें, या बदलाव मांगें।',
+  },
+  STAGE_CHANGED: {
+    sms: 'moved to the next step',
+    en: 'Your case has moved to the next step.',
+    hi: 'आपका केस अगले चरण में पहुंच गया है।',
+  },
+  ON_HOLD: {
+    sms: 'on hold',
+    en: 'Your case is on hold for now. Please check My orders to see if anything is needed from you.',
+    hi: 'आपका केस अभी रुका हुआ है। "मेरे ऑर्डर" में देखें कि क्या आपसे कुछ चाहिए।',
+  },
+  RESUMED: {
+    sms: 'work restarted',
+    en: 'Work on your case has restarted.',
+    hi: 'आपके केस पर काम फिर से शुरू हो गया है।',
+  },
+  CANCELLED: {
+    sms: 'cancelled',
+    en: 'Your order has been cancelled. If you paid, the refund details are in My orders.',
+    hi: 'आपका ऑर्डर रद्द कर दिया गया है। भुगतान किया था तो रिफ़ंड की जानकारी "मेरे ऑर्डर" में है।',
+  },
+  COMPLETED: {
+    sms: 'completed',
+    en: 'Your case is complete. Your final documents are in My orders.',
+    hi: 'आपका केस पूरा हो गया है। आपके अंतिम दस्तावेज़ "मेरे ऑर्डर" में हैं।',
+  },
+} as const;
+
+/** Emails to lawyers (lawyer panel). */
+export const LAWYER_UPDATES = {
+  TASK_ASSIGNED: {
+    en: 'A new task has been sent to you. Please accept or decline it in your panel.',
+    hi: 'आपको एक नया काम भेजा गया है। कृपया पैनल में स्वीकार या अस्वीकार करें।',
+  },
+  TASK_RETURNED: {
+    en: 'Your submitted work was returned. The reason is in your panel; please upload it again.',
+    hi: 'आपका जमा किया गया काम लौटाया गया है। कारण पैनल में है; कृपया फिर से अपलोड करें।',
+  },
+  TASK_CANCELLED: {
+    en: 'A task sent to you has been cancelled. No further work is needed on it.',
+    hi: 'आपको भेजा गया एक काम रद्द कर दिया गया है। उस पर आगे काम की ज़रूरत नहीं है।',
+  },
+  PAYOUT_PAID: {
+    en: 'Your payout has been transferred. The bank reference is in your panel.',
+    hi: 'आपका भुगतान भेज दिया गया है। बैंक रेफ़रेंस पैनल में है।',
+  },
+} as const;
+export type LawyerUpdate = keyof typeof LAWYER_UPDATES;
+export const LAWYER_PANEL_LINK = 'https://lawyer.naamsaathi.com';
+export type OrderUpdate = keyof typeof ORDER_UPDATES;
+
+export const ORDERS_LINK = 'https://naamsaathi.com/my-orders';
+
+/** What sits in the queue: IDs and an encrypted payload only. */
+export interface OrderUpdateJob {
+  logId: string;
+  payloadEnc: string;
+}
+
+export interface OrderUpdatePayload {
+  channel: 'SMS' | 'EMAIL';
+  to: string;
+  caseNo: string;
+  update: OrderUpdate | LawyerUpdate;
+  language: 'EN' | 'HI';
+}
+
+const isLawyerUpdate = (u: OrderUpdate | LawyerUpdate): u is LawyerUpdate => u in LAWYER_UPDATES;
+
+export interface OrderUpdateDeps {
+  decrypt: (payloadEnc: string) => OrderUpdatePayload;
+  sms: SmsSender | null;
+  smsTemplateId: string | null;
+  email: EmailSender | null;
+  markSent: (logId: string, providerMsgId: string | null) => Promise<void>;
+  markFailed: (logId: string, reason: string) => Promise<void>;
+}
+
+export function emailFor(p: Pick<OrderUpdatePayload, 'caseNo' | 'update' | 'language'>): { subject: string; text: string } {
+  const lawyer = isLawyerUpdate(p.update);
+  const m = lawyer ? LAWYER_UPDATES[p.update as LawyerUpdate] : ORDER_UPDATES[p.update as OrderUpdate];
+  const link = lawyer ? LAWYER_PANEL_LINK : ORDERS_LINK;
+  const en = `${m.en}\n\n${p.caseNo ? `Case: ${p.caseNo}\n` : ''}See details: ${link}`;
+  const hi = `${m.hi}\n\n${p.caseNo ? `केस: ${p.caseNo}\n` : ''}पूरी जानकारी: ${link}`;
+  const footer = '\n\n— NaamSaathi. Please do not reply to this email.';
+  return {
+    subject: `NaamSaathi${p.caseNo ? ` ${p.caseNo}` : ''}: ${m.en.split('.')[0]}`,
+    text: (p.language === 'HI' ? `${hi}\n\n---\n\n${en}` : `${en}\n\n---\n\n${hi}`) + footer,
+  };
+}
+
+/** Sends one queued update. Throwing makes pg-boss retry with back-off. */
+export async function deliverOrderUpdate(job: OrderUpdateJob, deps: OrderUpdateDeps): Promise<void> {
+  const p = deps.decrypt(job.payloadEnc);
+  try {
+    let ref: string | null;
+    if (p.channel === 'SMS') {
+      if (!deps.sms || !deps.smsTemplateId || isLawyerUpdate(p.update)) throw new Error('SMS updates are not configured');
+      ref = await deps.sms.sendTemplate(p.to, deps.smsTemplateId, { case: p.caseNo, update: ORDER_UPDATES[p.update].sms });
+    } else {
+      if (!deps.email) throw new Error('email sender is not configured');
+      const { subject, text } = emailFor(p);
+      ref = await deps.email.sendText(p.to, subject, text);
+    }
+    await deps.markSent(job.logId, ref);
+  } catch (e) {
+    const reason = e instanceof Error ? `${e.name}: ${e.message}` : 'unknown error';
+    await deps.markFailed(job.logId, reason.slice(0, 200));
+    throw e;
+  }
+}

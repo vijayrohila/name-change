@@ -1,0 +1,214 @@
+# @naamsaathi/api: one backend for all panels
+
+**Node.js 24 · NestJS 12 (ESM) · Fastify 5 · Prisma 7 + PostgreSQL** · Domain: `api.naamsaathi.com`
+
+All rules come from [`docs/STANDARDS.md`](../../docs/STANDARDS.md).
+
+## Run
+
+```bash
+# once: copy .env.example to .env at the repo root and fill it (keys: see the comment there)
+npm run dev -w @naamsaathi/api        # builds shared + db, then watches; http://localhost:4000/api
+npm run test -w @naamsaathi/api       # unit tests (Vitest)
+npm run test:e2e -w @naamsaathi/api   # full app on a real PostgreSQL engine (PGlite), no setup needed
+npm run build -w @naamsaathi/api && npm run start -w @naamsaathi/api
+```
+
+### First admin account
+
+Run once on the server after the migrations (`npm run deploy -w @naamsaathi/db`) and a build:
+
+```bash
+npm run admin:create -w @naamsaathi/api -- --email owner@example.com --name "Owner Name"
+# asks for the password twice (hidden, min 12 chars); or set ADMIN_PASSWORD for automation
+```
+
+Email and name are stored encrypted, the password as Argon2id, and an `ADMIN_CREATED` audit row is written. Lawyers are added later by an admin from the admin panel (same `createStaffAccount` code).
+
+### Service catalogue
+
+The 10 services (form fields, tracker stages, document checklist per case type, plans and prices) are
+configuration in `src/catalogue/catalogue.data.ts`, checked by `serviceConfigSchema` from
+`@naamsaathi/shared`. Load or update them (safe to repeat):
+
+```bash
+npm run catalogue:seed -w @naamsaathi/api
+```
+
+Prices there are the **sample prices** from `docs/FLOW.md`; the final prices are still an open decision.
+The web wizard uses the same `computePrice()` from `@naamsaathi/shared`, so the price shown before
+payment is exactly what the API charges.
+
+## Orders and documents
+
+- **Placing an order:** answers are checked against the service's own form (strict: unknown fields
+  refused; names in Gazette format; new name ≠ old name). Price = plan or base price × quantity +
+  18% GST on our fee + government fee (e.g. stamp value) without GST, all in integer paise. The
+  answers and delivery address are stored encrypted. The customer needs an active privacy consent;
+  a minor's case needs a separate parent/guardian consent, stored with the order. At most 10 unpaid
+  orders per customer.
+- **Upload (3 steps, the file never passes through the API server):**
+  1. `upload-url` → the API checks the order, the checklist item and the type/size the browser
+     claims, then returns a pre-signed S3 POST form (5 min, `incoming/<random>`, S3 itself enforces
+     1 byte to 5 MB and the content type) and an encrypted upload token (15 min).
+  2. The browser posts the file to S3.
+  3. `documents` with the token → the API reads the file back, checks its **real type from its first
+     bytes** (JPG / PNG / PDF only), stores its SHA-256, moves it to `docs/<order>/<random>` and saves
+     the row. A wrong file is deleted at once.
+- **Review:** a new upload replaces one still waiting for review (`SUPERSEDED`). Verify/reject are
+  audited; the rejection reason is stored encrypted and shown to the customer.
+- **Tracker moves by itself:** when every required document is uploaded the order leaves the
+  "documents" stage; when all are verified it leaves "verification"; a rejection sends it back.
+  Each move is a `STAGE_CHANGED` event on the timeline.
+- **Rate limits** count per logged-in user (per IP only before login), because many mobile users
+  share one IP.
+
+## Drafts, the team's steps, and customer updates
+
+- **Drafts:** each approval stage in the catalogue lists its drafts (Gazette: affidavit + newspaper ad;
+  rent: agreement; notice: legal notice ...). The team adds a text draft (stored encrypted); a new
+  version replaces one still waiting. The customer approves or asks for changes (message stored
+  encrypted). When every draft of the stage is approved, the case moves on by itself. An approved
+  draft is **locked** (docs/FLOW.md 7).
+- **Manual steps** (notarised, ad published, originals collected, submitted ...): the admin sends
+  `fromStageKey`, the step the screen shows, so a stale screen or a double click cannot skip a step.
+  Steps that wait for payment, documents, verification or approval cannot be skipped by hand.
+  The last step completes the case, **only when fully paid** (`BALANCE_DUE` otherwise).
+- **Hold / resume / cancel** use reason **codes** (no free text on the timeline). Cancel answers
+  `refundablePaise`; the refund itself is a separate, deliberate admin action. Completing or
+  cancelling starts the 90-day clock (`documents.delete_after`).
+- **Customer updates** (payment received, document to re-upload, draft ready, next step, on hold,
+  restarted, cancelled, completed): queued after the change is saved, sent by SMS (DLT template
+  `MSG91_UPDATE_TEMPLATE_ID`) and email (English + Hindi, customer's language first). Messages hold
+  the case number only; details stay behind login. A messaging problem never undoes the change.
+
+## Lawyers, tasks and payouts
+
+- **Only the admin adds lawyers.** Account (email + Argon2id password the lawyer changes after the
+  first login), profile (city, Bar Council no., notary no. required for NOTARY work, work types,
+  per-task rate) and bank details (encrypted; viewing them is audited) are written in **one
+  transaction**. Switching a lawyer off ends their sessions.
+- **Sending work:** the brief is encrypted and is **refused if it contains a mobile number or an
+  email** (`containsContactDetails`, shared with the admin panel). One open task per order and work
+  type (unique partial index), so the same work is never sent, or paid, twice. The task is not on
+  the customer's timeline.
+- **What a lawyer sees:** only their own tasks (ownership filter in every query): case number,
+  service, state, case type, the brief, and the customer-approved draft texts their work needs
+  (notary/stamp: affidavit or agreement; newspaper: ad text). Never the customer's mobile, email,
+  address or uploaded documents.
+- **Work flow:** NEW → accept / decline (reason code) → upload the file (same S3 flow and
+  magic-byte check as customer documents, stored under `tasks/<task>/`) → admin approves, or
+  returns it (reason code) and the lawyer uploads again (the old file is deleted). Every lawyer
+  and admin step is audited; lawyers get an email for new, returned and cancelled tasks.
+- **Payouts:** a payout takes the lawyer's APPROVED tasks of a period (Indian dates) not yet in a
+  payout; each task joins exactly one payout (checked on real PostgreSQL with two overlapping
+  payouts at once). Marking it paid records the UTR and emails the lawyer.
+
+## Payments (Razorpay)
+
+- **Amounts come from the order, never from the browser.** `paymentOptions()` (shared with the
+  website) decides what can be paid: the full amount, a 50% advance (rounded up) on plans that
+  allow it, or the balance after an advance. Order detail returns it as `payNow`.
+- **Checkout:** `POST .../payments` with `{ kind, idempotencyKey }` creates a Razorpay order (auto-capture,
+  receipt `NS-1001-xxxxxxxx`, notes hold IDs only) and returns what Razorpay Checkout needs. The same
+  `idempotencyKey` (one per attempt, made by the browser) always returns the same checkout.
+- **Verify:** Checkout's handler posts `razorpay_order_id`, `razorpay_payment_id`, `razorpay_signature`.
+  The API checks the HMAC with the key secret, then **asks Razorpay** that this payment belongs to that
+  order, has that amount and is captured (it captures an "authorized" one).
+- **Webhooks** (`payment.captured`, `order.paid`, `payment.failed`, `refund.processed`, `refund.failed`):
+  HMAC of the **raw** body with the separate webhook secret; each event stored once in
+  `webhook_events` (by `x-razorpay-event-id`); an error answers 500 so Razorpay retries.
+- **Counted exactly once:** checkout verify and webhooks can arrive in any order and at the same time;
+  the order row is locked, so the money is added once. The first payment moves the order to
+  `IN_PROGRESS` and the tracker past "Payment received" (and past documents uploaded earlier).
+- **Paid twice** (two tabs): the second payment is kept out of the order (`applied_to_order = false`),
+  flagged `PAYMENT_NEEDS_REFUND` on the admin timeline and audited; an admin refunds it.
+- **Refunds:** the amount is reserved in the database first, then Razorpay is asked; a refusal puts it
+  back at once, no answer leaves it `PENDING` for the webhook. Reason stored encrypted; audited.
+- Checked on real PostgreSQL 16: 5 parallel requests with one key → one checkout; one payment
+  reported 3 times at once → counted once; two payments at once → one applied, one flagged.
+
+## OTP sending (SMS + email)
+
+`POST /auth/customer/otp` and `/auth/staff/login` do not wait for the provider. The flow:
+
+1. A `notification_logs` row is written (`QUEUED`, destination masked to the last 2 characters: `***10`).
+2. A pg-boss job goes on the `otp-send` queue in the same PostgreSQL (schema `pgboss`). The job holds **only an encrypted payload** (AES-256-GCM, AAD `queue.payload`); no plain mobile/email/code is stored in the queue table.
+3. A worker sends it: SMS via **MSG91 Flow API**, email via **AWS SES v2** (English + Hindi). WhatsApp falls back to SMS for now.
+4. The log row becomes `SENT` (with the provider message id) or `FAILED`. Failures retry 3 times with backoff; a code that has already expired is not retried. Jobs are deleted 60 s after completion.
+
+Before going live, check in the MSG91 dashboard that the Flow template is DLT-approved and that its variable name matches `MSG91_OTP_VAR`. Verify the SES sender domain and move SES out of the sandbox.
+
+## Endpoints so far
+
+| Method | Path | Who | What |
+|---|---|---|---|
+| GET | `/api/health` | public | App + database check |
+| POST | `/api/auth/customer/otp` | public | Send a login code to a mobile (5 per 10 min per IP) |
+| POST | `/api/auth/customer/verify` | public | Check the code; creates the account with DPDP consent the first time |
+| POST | `/api/auth/staff/login` | public | Admin/lawyer email + password → sends an email code |
+| POST | `/api/auth/staff/verify` | public | Check the email code → logged in |
+| POST | `/api/auth/refresh` | refresh cookie | New tokens (rotation; reuse of an old token ends all sessions) |
+| POST | `/api/auth/logout` | refresh cookie | Ends the session |
+| GET | `/api/catalogue/services` | public | Active services with "from" price (cached 60 s) |
+| GET | `/api/catalogue/services/:id` | public | One service: case types, form fields, stages, checklist, plans |
+| GET | `/api/customer/me` | CUSTOMER | Own profile (decrypted) |
+| GET | `/api/customer/orders` | CUSTOMER | Own orders, newest first, `?limit=&cursor=` (keyset) |
+| POST | `/api/customer/orders` | CUSTOMER | Place an order; the price is computed on the server (30/hour) |
+| GET | `/api/customer/orders/:id` | CUSTOMER | Own order: tracker, checklist with status, timeline |
+| POST | `/api/customer/orders/:id/documents/upload-url` | CUSTOMER | Pre-signed S3 form for one checklist item |
+| POST | `/api/customer/orders/:id/documents` | CUSTOMER | "Upload finished": file checked, then saved |
+| GET | `/api/customer/orders/:id/documents/:docId/download` | CUSTOMER | 5-minute download link (own orders only) |
+| POST | `/api/customer/orders/:id/cancel` | CUSTOMER | Cancel an order nothing has been paid for |
+| POST | `/api/customer/orders/:id/drafts/:draftId/approve` | CUSTOMER | Approve a draft (the case moves on when all are approved) |
+| POST | `/api/customer/orders/:id/drafts/:draftId/request-changes` | CUSTOMER | Ask for changes, with a message |
+| POST | `/api/admin/orders/:id/drafts` | ADMIN | New draft version `{ kind, body }` (audited) |
+| POST | `/api/admin/orders/:id/advance` | ADMIN | Finish the current manual step `{ fromStageKey }`; last step completes the case |
+| POST | `/api/admin/orders/:id/hold` · `/resume` | ADMIN | Put on hold with a reason code / continue |
+| POST | `/api/admin/orders/:id/cancel` | ADMIN | Cancel with a reason code; answers how much to refund |
+| POST | `/api/admin/lawyers` · GET `/api/admin/lawyers?workType=&city=` | ADMIN | Add a lawyer (account + profile + bank, one transaction); list for "send case" |
+| GET | `/api/admin/lawyers/:id` | ADMIN | Profile with bank details (audited) |
+| POST | `/api/admin/lawyers/:id/deactivate` · `/activate` | ADMIN | Switch off (ends sessions) / on |
+| POST | `/api/admin/orders/:id/tasks` · GET same | ADMIN | Send work `{ lawyerId, workType, dueAt, brief }` / list an order's tasks |
+| POST | `/api/admin/tasks/:taskId/approve` · `/return` · `/cancel` | ADMIN | Review the lawyer's work (return with a reason code) |
+| GET | `/api/admin/tasks/:taskId/result/download` | ADMIN | 5-minute link to the lawyer's file (audited) |
+| POST | `/api/admin/payouts` · GET `/api/admin/payouts` | ADMIN | Payout of a lawyer's approved, unpaid work in a period / list |
+| POST | `/api/admin/payouts/:id/paid` | ADMIN | Mark transferred, with the bank reference (UTR) |
+| GET | `/api/lawyer/tasks?scope=open\|closed` · `/api/lawyer/tasks/:id` | LAWYER | Own tasks; detail = brief + the approved drafts the work needs |
+| POST | `/api/lawyer/tasks/:id/accept` · `/decline` | LAWYER | Take the work, or decline with a reason code |
+| POST | `/api/lawyer/tasks/:id/result/upload-url` · `/result` | LAWYER | Upload the finished work (same checked S3 flow as documents) |
+| GET | `/api/lawyer/payouts` · `/api/lawyer/earnings` | LAWYER | Own payouts and totals |
+| POST | `/api/staff/password` | ADMIN, LAWYER | Change own password; other sessions end |
+| POST | `/api/customer/orders/:id/payments` | CUSTOMER | Start Razorpay Checkout: `FULL`, `ADVANCE` (50%) or `BALANCE` |
+| POST | `/api/customer/orders/:id/payments/verify` | CUSTOMER | Checkout's success handler: signature + Razorpay check |
+| POST | `/api/webhooks/razorpay` | webhook signature | Razorpay events (captured, failed, order paid, refunds) |
+| POST | `/api/admin/payments/:paymentId/refund` | ADMIN | Full or part refund with a reason (audited) |
+| GET | `/api/admin/me` | ADMIN | Who am I |
+| GET | `/api/admin/orders` | ADMIN | All orders, newest first, `?state=&limit=&cursor=` |
+| GET | `/api/admin/orders/:id` | ADMIN | Full case incl. customer contact (audited) |
+| GET | `/api/admin/orders/:id/documents/:docId/download` | ADMIN | 5-minute download link (audited) |
+| GET | `/api/admin/documents/review-queue` | ADMIN | Documents waiting for review, oldest first |
+| POST | `/api/admin/documents/:docId/verify` | ADMIN | Verify (audited); the order moves on by itself |
+| POST | `/api/admin/documents/:docId/reject` | ADMIN | Reject with a reason for the customer (audited) |
+| GET | `/api/lawyer/me` | LAWYER | Who am I + profile |
+
+## Security in place
+
+- **Encryption:** `CryptoService` = AES-256-GCM with a key-version byte (rotation) and per-column AAD. Blind indexes (HMAC-SHA256 with HKDF sub-keys) for mobile, email and IP. OTPs and refresh tokens are stored only as hashes.
+- **Login:** customers use mobile OTP (6 digits, 5 min, 5 tries, 30 s resend, 3 per 10 min). Staff use Argon2id passwords + email OTP, a 5-strike lock for 15 minutes, and timing-safe answers that don't reveal which emails exist.
+- **Sessions:** 15-minute JWT access cookie + rotating refresh cookie, both `httpOnly`, `Secure` in production, `SameSite=Strict`; the refresh cookie is scoped to `/api/auth`.
+- **Access control:** a global guard, **deny by default**: every route needs `@Public()` or `@Roles(...)`. Ownership filters live inside the queries.
+- **Input:** Zod schemas from `@naamsaathi/shared` (strict: unknown fields → 400), 1 MB body limit.
+- **HTTP:** Helmet (strict CSP `default-src 'none'`, HSTS preload, frame-ancestors none), a CORS allow-list of our three domains only, and rate limits (120/min default, stricter on auth).
+- **Errors and logs:** unexpected errors return a generic 500 + request ID; logs carry no cookies, tokens or personal data; the request ID is generated by the server.
+
+## Not done yet (next steps)
+
+- AWS KMS unwrapping of the data key (today the key comes from `.env`); needs the AWS account.
+- A WhatsApp OTP provider (today WhatsApp falls back to SMS).
+- GST invoice (number series + PDF) for each captured payment; payment receipts by SMS/email.
+- A daily check that matches our payments with Razorpay's settlement report.
+- Draft as PDF (generated from the approved text, ready to print); the retention job that deletes documents when `delete_after` passes.
+- Image metadata (EXIF) stripping and virus scan of uploads.
+- Consent withdrawal and data-request (DPDP rights) endpoints, admin editing of the catalogue, admin users list.
+- A forced password change on a lawyer's first login (today it is asked for, not enforced).

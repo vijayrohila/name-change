@@ -1,0 +1,412 @@
+import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import type { OrderState, Prisma } from '@naamsaathi/db';
+import {
+  buildFormValidator,
+  computePrice,
+  documentsForCase,
+  draftKindsForPlan,
+  formatCaseNo,
+  paymentOptions,
+  PRIVACY_NOTICE_VERSION,
+  type OrderStateName,
+  PriceError,
+  stagesForPlan,
+  type AdminOrderListQuery,
+  type CreateOrder,
+  type DeliveryAddress,
+  type FormAnswers,
+} from '@naamsaathi/shared';
+import type { RequestMeta } from '../auth/session.service.js';
+import { CatalogueService, type ServiceView } from '../catalogue/catalogue.service.js';
+import { AAD, CryptoService } from '../core/crypto.service.js';
+import { PrismaService } from '../core/prisma.service.js';
+import { afterCursor, decodeCursor, encodeCursor } from '../portals/cursor.js';
+
+/** Unpaid orders one customer may keep open (stops abuse of the order and upload endpoints). */
+const MAX_UNPAID_ORDERS = 10;
+
+const bad = (code: string, message: string, extra: Record<string, unknown> = {}) => new BadRequestException({ code, message, ...extra });
+
+/** Columns needed to show one order. Documents and events come in two extra indexed queries, not N+1. */
+const DETAIL_SELECT = {
+  id: true,
+  caseNumber: true,
+  customerId: true,
+  serviceId: true,
+  state: true,
+  stageKey: true,
+  caseType: true,
+  stateCode: true,
+  formDataEnc: true,
+  deliveryMode: true,
+  deliveryAddressEnc: true,
+  totalPaise: true,
+  gstPaise: true,
+  govtFeePaise: true,
+  paidPaise: true,
+  createdAt: true,
+  lastActivityAt: true,
+  plan: { select: { code: true, nameEn: true, nameHi: true, allowsPartialPayment: true } },
+  service: { select: { allowsPartialPayment: true } },
+  payments: {
+    orderBy: { createdAt: 'asc' },
+    where: { status: { not: 'CREATED' } },
+    select: { id: true, kind: true, status: true, amountPaise: true, refundedPaise: true, method: true, appliedToOrder: true, createdAt: true },
+  },
+  drafts: {
+    orderBy: [{ kind: 'asc' }, { version: 'desc' }],
+    select: { id: true, kind: true, version: true, status: true, bodyEnc: true, changeRequestEnc: true, createdAt: true, approvedAt: true },
+  },
+  documents: {
+    orderBy: [{ docTypeKey: 'asc' }, { revision: 'desc' }],
+    select: { id: true, docTypeKey: true, revision: true, status: true, mimeType: true, sizeBytes: true, originalNameEnc: true, rejectReasonEnc: true, createdAt: true, verifiedAt: true },
+  },
+} satisfies Prisma.OrderSelect;
+
+type DetailRow = Prisma.OrderGetPayload<{ select: typeof DETAIL_SELECT }>;
+
+interface StoredForm {
+  answers: FormAnswers;
+  units: number;
+}
+
+@Injectable()
+export class OrdersService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly crypto: CryptoService,
+    private readonly catalogue: CatalogueService,
+  ) {}
+
+  // ───────────── customer: place an order ─────────────
+
+  async create(customerId: string, body: CreateOrder, meta: RequestMeta) {
+    const service = await this.catalogue.get(body.serviceId);
+    if (!service) throw new NotFoundException({ code: 'SERVICE_NOT_FOUND', message: 'This service is not available.' });
+    const { formSchema, pricingRules } = service.config;
+
+    // Plan: required exactly when the service has plans.
+    const plan = body.planCode ? service.plans.find((p) => p.code === body.planCode) : undefined;
+    if (service.plans.length && !plan) throw bad('PLAN_REQUIRED', 'Choose one of the plans.');
+    if (!service.plans.length && body.planCode) throw bad('PLAN_NOT_ALLOWED', 'This service has no plans.');
+
+    // Case type: required exactly when the service has case types.
+    const caseType = body.caseType ? formSchema.caseTypes?.find((c) => c.key === body.caseType) : undefined;
+    if (formSchema.caseTypes && !caseType) throw bad('CASE_TYPE_REQUIRED', 'Choose the reason for the name change.');
+    if (!formSchema.caseTypes && body.caseType) throw bad('CASE_TYPE_NOT_ALLOWED', 'This service has no case types.');
+
+    // Minor's case: separate, explicit parent or guardian consent (DPDP Act s.9).
+    const needsGuardian = caseType?.guardianConsent ?? false;
+    if (needsGuardian && !body.guardianConsent) throw bad('GUARDIAN_CONSENT_REQUIRED', 'Please confirm that you are the parent or lawful guardian.');
+    if (!needsGuardian && body.guardianConsent) throw bad('GUARDIAN_CONSENT_NOT_ALLOWED', 'Guardian consent is only for a minor.');
+
+    // Answers: checked against this service's own form. Field names only in errors, never values.
+    const parsed = buildFormValidator(formSchema.fields).safeParse(body.answers);
+    if (!parsed.success) {
+      throw bad('INVALID_ANSWERS', 'Please check the highlighted fields.', {
+        fields: parsed.error.issues.map((i) => ({ field: i.path.join('.') || null, message: i.message })),
+      });
+    }
+    const answers = parsed.data;
+
+    if (service.needsDelivery && !body.delivery) throw bad('DELIVERY_REQUIRED', 'Enter the delivery address.');
+    if (!service.needsDelivery && body.delivery) throw bad('DELIVERY_NOT_ALLOWED', 'This service has no delivery.');
+
+    // Price: always computed here, never taken from the client.
+    let price;
+    try {
+      price = computePrice({ unitPricePaise: plan?.pricePaise ?? service.basePricePaise, gstBps: service.gstBps, rules: pricingRules, answers });
+    } catch (e) {
+      if (e instanceof PriceError) throw bad('INVALID_QUANTITY', e.message);
+      throw e;
+    }
+
+    const db = this.prisma.db;
+    const [customer, unpaid] = await Promise.all([
+      db.user.findUniqueOrThrow({
+        where: { id: customerId },
+        select: {
+          language: true,
+          // index consents_active_idx (user_id, purpose) WHERE withdrawn_at IS NULL
+          consents: { where: { purpose: 'PROCESSING', withdrawnAt: null }, select: { id: true }, take: 1 },
+        },
+      }),
+      // index orders(customer_id, created_at DESC); a customer has few rows
+      db.order.count({ where: { customerId, state: 'PAYMENT_PENDING' } }),
+    ]);
+    if (!customer.consents.length) {
+      throw new ForbiddenException({ code: 'CONSENT_REQUIRED', message: 'Please accept the privacy notice to place an order.' });
+    }
+    if (unpaid >= MAX_UNPAID_ORDERS) {
+      throw new HttpException({ code: 'TOO_MANY_UNPAID_ORDERS', message: 'Please pay for or cancel an earlier order first.' }, HttpStatus.TOO_MANY_REQUESTS);
+    }
+
+    const stages = stagesForPlan(service.config.stages, plan?.code ?? null);
+    const stored: StoredForm = { answers, units: price.units };
+
+    const order = await db.$transaction(async (tx) => {
+      const o = await tx.order.create({
+        data: {
+          customerId,
+          serviceId: service.id,
+          planId: plan?.id ?? null,
+          caseType: caseType?.key ?? null,
+          stateCode: body.stateCode,
+          stageKey: stages[0]!.key,
+          stageIndex: 0,
+          formDataEnc: this.crypto.encryptJson(stored, AAD.orderForm),
+          deliveryMode: service.needsDelivery ? 'COURIER' : null,
+          deliveryAddressEnc: body.delivery ? this.crypto.encryptJson(body.delivery, AAD.orderAddress) : null,
+          totalPaise: price.totalPaise,
+          gstPaise: price.gstPaise,
+          govtFeePaise: price.govtFeePaise,
+        },
+        select: { id: true, caseNumber: true, state: true, stageKey: true, createdAt: true },
+      });
+      await tx.orderEvent.create({
+        data: { orderId: o.id, type: 'ORDER_CREATED', actorId: customerId, actorRole: 'CUSTOMER', params: { serviceId: service.id, planCode: plan?.code ?? null } },
+        select: { id: true },
+      });
+      if (needsGuardian) {
+        await tx.consent.create({
+          data: {
+            userId: customerId,
+            purpose: 'GUARDIAN',
+            noticeVersion: PRIVACY_NOTICE_VERSION,
+            language: customer.language,
+            orderId: o.id,
+            ipEnc: this.crypto.encryptString(meta.ip, AAD.consentIp),
+            userAgentEnc: this.crypto.encryptString(meta.userAgent, AAD.consentUserAgent),
+          },
+          select: { id: true },
+        });
+      }
+      return o;
+    });
+
+    return {
+      id: order.id,
+      caseNo: formatCaseNo(order.caseNumber),
+      state: order.state,
+      stageKey: order.stageKey,
+      price,
+      createdAt: order.createdAt,
+    };
+  }
+
+  // ───────────── customer: one order ─────────────
+
+  async detailForCustomer(customerId: string, orderId: string) {
+    // The ownership filter is part of the query: someone else's order looks exactly like a missing one.
+    const row = await this.prisma.db.order.findFirst({
+      where: { id: orderId, customerId },
+      select: { ...DETAIL_SELECT, events: this.eventsSelect(true) },
+    });
+    if (!row) throw new NotFoundException({ code: 'ORDER_NOT_FOUND', message: 'Order not found.' });
+    return this.present(row, row.events, 'customer');
+  }
+
+  // ───────────── admin ─────────────
+
+  /** Newest first, all or one state. Keyset on (created_at, id): indexes orders_created_at_id_idx / orders_state_created_at_id_idx. */
+  async listForAdmin(q: AdminOrderListQuery) {
+    const after = q.cursor ? decodeCursor(q.cursor) : null;
+    const rows = await this.prisma.db.order.findMany({
+      where: {
+        ...(q.state && { state: q.state as OrderState }),
+        ...(after && afterCursor(after, 'desc')),
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: q.limit + 1,
+      select: {
+        id: true,
+        caseNumber: true,
+        serviceId: true,
+        state: true,
+        stageKey: true,
+        stateCode: true,
+        totalPaise: true,
+        paidPaise: true,
+        lastActivityAt: true,
+        createdAt: true,
+        plan: { select: { code: true } },
+      },
+    });
+    const page = rows.slice(0, q.limit);
+    const last = page.at(-1);
+    return {
+      items: page.map((o) => ({
+        id: o.id,
+        caseNo: formatCaseNo(o.caseNumber),
+        serviceId: o.serviceId,
+        planCode: o.plan?.code ?? null,
+        state: o.state,
+        stageKey: o.stageKey,
+        stateCode: o.stateCode,
+        totalPaise: o.totalPaise,
+        paidPaise: o.paidPaise,
+        lastActivityAt: o.lastActivityAt,
+        createdAt: o.createdAt,
+      })),
+      nextCursor: rows.length > q.limit && last ? encodeCursor(last.createdAt, last.id) : null,
+    };
+  }
+
+  /** Full case for the team, with the customer's contact details. Every view is audited. */
+  async detailForAdmin(admin: { id: string }, orderId: string) {
+    const db = this.prisma.db;
+    const row = await db.order.findUnique({
+      where: { id: orderId },
+      select: {
+        ...DETAIL_SELECT,
+        events: this.eventsSelect(false),
+        customer: { select: { nameEnc: true, mobileEnc: true, emailEnc: true, language: true } },
+      },
+    });
+    if (!row) throw new NotFoundException({ code: 'ORDER_NOT_FOUND', message: 'Order not found.' });
+    await db.auditLog.create({
+      data: { actorId: admin.id, actorRole: 'ADMIN', action: 'ORDER_VIEWED', entity: 'order', entityId: orderId },
+      select: { id: true },
+    });
+    const c = row.customer;
+    return {
+      ...(await this.present(row, row.events, 'admin')),
+      customer: {
+        id: row.customerId,
+        name: this.crypto.decryptOptional(c.nameEnc, AAD.userName),
+        mobile: this.crypto.decryptOptional(c.mobileEnc, AAD.userMobile),
+        email: this.crypto.decryptOptional(c.emailEnc, AAD.userEmail),
+        language: c.language,
+      },
+    };
+  }
+
+  // ───────────── shared presentation ─────────────
+
+  private eventsSelect(publicOnly: boolean) {
+    return {
+      ...(publicOnly && { where: { isPublic: true } }),
+      orderBy: { createdAt: 'asc' as const },
+      take: 200,
+      select: { type: true, fromStage: true, toStage: true, actorRole: true, params: true, createdAt: true },
+    };
+  }
+
+  private async present(
+    row: DetailRow,
+    events: { type: string; fromStage: string | null; toStage: string | null; actorRole: string | null; params: unknown; createdAt: Date }[],
+    audience: 'customer' | 'admin',
+  ) {
+    const service: ServiceView | undefined = await this.catalogue.get(row.serviceId, { includeInactive: true });
+    const stages = service ? stagesForPlan(service.config.stages, row.plan?.code ?? null) : [];
+    const current = stages.findIndex((s) => s.key === row.stageKey);
+    const paid = row.state !== 'PAYMENT_PENDING';
+    const checklist = service ? documentsForCase(service.config.documents, row.caseType) : [];
+    const form = this.crypto.decryptJson<StoredForm>(row.formDataEnc, AAD.orderForm);
+
+    return {
+      id: row.id,
+      caseNo: formatCaseNo(row.caseNumber),
+      service: service ? { id: service.id, name: service.name } : { id: row.serviceId, name: null },
+      plan: row.plan ? { code: row.plan.code, name: { en: row.plan.nameEn, hi: row.plan.nameHi } } : null,
+      state: row.state,
+      caseType: row.caseType,
+      stateCode: row.stateCode,
+      answers: form.answers,
+      delivery: row.deliveryAddressEnc
+        ? { mode: row.deliveryMode, address: this.crypto.decryptJson<DeliveryAddress>(row.deliveryAddressEnc, AAD.orderAddress) }
+        : null,
+      price: {
+        units: form.units,
+        servicePaise: row.totalPaise - row.gstPaise - (row.govtFeePaise ?? 0),
+        gstPaise: row.gstPaise,
+        govtFeePaise: row.govtFeePaise,
+        govtFeeNote: service?.config.pricingRules?.govtFeeNote ?? null,
+        totalPaise: row.totalPaise,
+        paidPaise: row.paidPaise,
+      },
+      // What can be paid now (same rule the payment endpoint uses).
+      payNow: paymentOptions({
+        state: row.state as OrderStateName,
+        totalPaise: row.totalPaise,
+        paidPaise: row.paidPaise,
+        allowsPartialPayment: row.plan?.allowsPartialPayment ?? row.service.allowsPartialPayment,
+      }),
+      payments: row.payments.map((p) => ({
+        id: p.id,
+        kind: p.kind,
+        status: p.status,
+        amountPaise: p.amountPaise,
+        refundedPaise: p.refundedPaise,
+        method: p.method,
+        ...(audience === 'admin' && { appliedToOrder: p.appliedToOrder }),
+        at: p.createdAt,
+      })),
+      // Tracker: a stage is done when the order has moved past it (the first stage when paid).
+      stages: stages.map((s, i) => ({
+        key: s.key,
+        label: s.label,
+        status:
+          row.state === 'COMPLETED' || i < current || (i === current && i === 0 && paid) ? 'done' : i === current ? 'current' : 'upcoming',
+      })),
+      documents: checklist.map((item) => {
+        const uploads = row.documents.filter((d) => d.docTypeKey === item.key);
+        return {
+          key: item.key,
+          label: item.label,
+          hint: item.hint ?? null,
+          optional: item.optional,
+          status: uploads[0]?.status ?? 'MISSING',
+          uploads: uploads.map((d) => ({
+            id: d.id,
+            revision: d.revision,
+            status: d.status,
+            mimeType: d.mimeType,
+            sizeBytes: d.sizeBytes,
+            fileName: this.crypto.decryptString(d.originalNameEnc, AAD.documentName),
+            rejectReason: this.crypto.decryptOptional(d.rejectReasonEnc, AAD.documentRejectReason),
+            uploadedAt: d.createdAt,
+            reviewedAt: d.verifiedAt,
+          })),
+        };
+      }),
+      // Each draft kind: the newest version with its text; older versions as history only.
+      drafts: (service ? draftKindsForPlan(service.config.stages, row.plan?.code ?? null) : []).map((k) => {
+        const versions = row.drafts.filter((d) => d.kind === k.key);
+        const latest = versions[0];
+        return {
+          kind: k.key,
+          label: k.label,
+          status: latest?.status ?? 'NOT_READY',
+          latest: latest
+            ? {
+                id: latest.id,
+                version: latest.version,
+                status: latest.status,
+                body: latest.bodyEnc ? this.crypto.decryptString(latest.bodyEnc, AAD.draftBody) : null,
+                changeRequest: this.crypto.decryptOptional(latest.changeRequestEnc, AAD.draftChangeRequest),
+                createdAt: latest.createdAt,
+                approvedAt: latest.approvedAt,
+              }
+            : null,
+          history: versions.slice(1).map((d) => ({
+            version: d.version,
+            status: d.status,
+            changeRequest: this.crypto.decryptOptional(d.changeRequestEnc, AAD.draftChangeRequest),
+            createdAt: d.createdAt,
+          })),
+        };
+      }),
+      timeline: events.map((e) => ({
+        type: e.type,
+        fromStage: e.fromStage,
+        toStage: e.toStage,
+        params: e.params,
+        ...(audience === 'admin' && { actorRole: e.actorRole }),
+        at: e.createdAt,
+      })),
+      createdAt: row.createdAt,
+      lastActivityAt: row.lastActivityAt,
+    };
+  }
+}

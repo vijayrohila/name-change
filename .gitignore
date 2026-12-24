@@ -1,0 +1,33 @@
+# dependencies
+node_modules/
+
+# builds
+dist/
+build/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+
+# environment (never commit secrets)
+.env
+.env.*
+!.env.example
+
+# generated Prisma client (rebuilt by `npm run generate -w @naamsaathi/db`)
+packages/db/src/generated/
+
+# local uploads / customer documents (they live in S3, never in git)
+uploads/
+tmp/
+
+# logs and OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# editors
+.vscode/*
+!.vscode/extensions.json
+.idea/

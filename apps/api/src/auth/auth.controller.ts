@@ -1,0 +1,98 @@
+import { Body, Controller, HttpCode, Post, Req, Res } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import {
+  customerOtpRequestSchema,
+  customerOtpVerifySchema,
+  staffLoginSchema,
+  staffVerifySchema,
+  type CustomerOtpRequest,
+  type CustomerOtpVerify,
+  type StaffLogin,
+  type StaffVerify,
+} from '@naamsaathi/shared';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { AuthService } from './auth.service.js';
+import { clearAuthCookies, REFRESH_COOKIE, setAuthCookies } from './cookies.js';
+import { Public } from './decorators.js';
+import type { RequestMeta } from './session.service.js';
+
+const TEN_MINUTES = 10 * 60_000;
+
+const metaOf = (req: FastifyRequest): RequestMeta => ({
+  ip: req.ip, // real client IP: Fastify trusts the X-Forwarded-For set by Caddy
+  userAgent: String(req.headers['user-agent'] ?? '').slice(0, 300),
+});
+
+@Public()
+@Controller('auth')
+export class AuthController {
+  constructor(private readonly auth: AuthService) {}
+
+  // ───────────── customers ─────────────
+
+  @Throttle({ default: { limit: 5, ttl: TEN_MINUTES } })
+  @Post('customer/otp')
+  @HttpCode(200)
+  requestCustomerOtp(@Body({ schema: customerOtpRequestSchema }) body: CustomerOtpRequest, @Req() req: FastifyRequest) {
+    return this.auth.requestCustomerOtp(body, metaOf(req));
+  }
+
+  @Throttle({ default: { limit: 10, ttl: TEN_MINUTES } })
+  @Post('customer/verify')
+  @HttpCode(200)
+  async verifyCustomer(
+    @Body({ schema: customerOtpVerifySchema }) body: CustomerOtpVerify,
+    @Req() req: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const result = await this.auth.verifyCustomer(body, metaOf(req));
+    setAuthCookies(reply, result.tokens, this.auth.secureCookies);
+    return { user: result.user, isNewAccount: result.isNewAccount };
+  }
+
+  // ───────────── admin and lawyers ─────────────
+
+  @Throttle({ default: { limit: 10, ttl: TEN_MINUTES } })
+  @Post('staff/login')
+  @HttpCode(200)
+  staffLogin(@Body({ schema: staffLoginSchema }) body: StaffLogin, @Req() req: FastifyRequest) {
+    return this.auth.staffLogin(body, metaOf(req));
+  }
+
+  @Throttle({ default: { limit: 10, ttl: TEN_MINUTES } })
+  @Post('staff/verify')
+  @HttpCode(200)
+  async staffVerify(
+    @Body({ schema: staffVerifySchema }) body: StaffVerify,
+    @Req() req: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const result = await this.auth.staffVerify(body, metaOf(req));
+    setAuthCookies(reply, result.tokens, this.auth.secureCookies);
+    return { user: result.user };
+  }
+
+  // ───────────── sessions ─────────────
+
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Post('refresh')
+  @HttpCode(200)
+  async refresh(@Req() req: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply) {
+    try {
+      const tokens = await this.auth.refresh(req.cookies?.[REFRESH_COOKIE], metaOf(req));
+      setAuthCookies(reply, tokens, this.auth.secureCookies);
+      return { ok: true };
+    } catch (e) {
+      clearAuthCookies(reply, this.auth.secureCookies);
+      throw e;
+    }
+  }
+
+  @Post('logout')
+  @HttpCode(200)
+  async logout(@Req() req: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply) {
+    await this.auth.logout(req.cookies?.[REFRESH_COOKIE]);
+    clearAuthCookies(reply, this.auth.secureCookies);
+    return { ok: true };
+  }
+}

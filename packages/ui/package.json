@@ -1,0 +1,10 @@
+{
+  "name": "@naamsaathi/ui",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Shared UI: theme, components, EN/HI translations",
+  "scripts": {
+    "dev": "echo \"not set up yet: see README.md\"",
+    "build": "echo \"not set up yet\""
+  }
+}

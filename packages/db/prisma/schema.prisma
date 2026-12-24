@@ -1,0 +1,702 @@
+// NaamSaathi database schema (PostgreSQL 16+, Prisma 7)
+//
+// Rules from docs/STANDARDS.md:
+// - Personal data is encrypted by the API (AES-256-GCM, KMS-managed keys) BEFORE it is stored.
+//   Such columns end in `_enc` (bytea). The plaintext never reaches the database.
+// - Fields we look up by (mobile, email) also store a blind index `_bidx` = HMAC-SHA256(normalised value).
+//   Exact-match lookups only; no LIKE on personal data.
+// - Money: integer paise. Time: timestamptz. IDs: UUID v7 (time-ordered, index-friendly).
+// - Every foreign key and every WHERE / ORDER BY column has an index.
+// - Actor columns (created_by_id, verified_by_id, ...) are plain UUIDs without FK so the audit trail
+//   survives if a staff account is removed.
+// - Partial indexes and CHECK constraints that Prisma cannot express are added in migration SQL
+//   (see packages/db/README.md).
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────────── Enums ─────────────────────────────
+
+enum Role {
+  CUSTOMER
+  ADMIN
+  LAWYER
+
+  @@map("role")
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  LOCKED
+
+  @@map("user_status")
+}
+
+enum Language {
+  EN
+  HI
+
+  @@map("language")
+}
+
+enum OtpPurpose {
+  CUSTOMER_LOGIN
+  STAFF_2FA
+
+  @@map("otp_purpose")
+}
+
+enum OtpChannel {
+  SMS
+  WHATSAPP
+  EMAIL
+
+  @@map("otp_channel")
+}
+
+enum ServiceGroup {
+  NAME_CHANGE
+  LEGAL_DOCUMENTS
+
+  @@map("service_group")
+}
+
+/// Overall life of an order. The detailed step comes from the service's stage list (stage_key).
+enum OrderState {
+  PAYMENT_PENDING
+  IN_PROGRESS
+  ON_HOLD
+  COMPLETED
+  CANCELLED
+  REFUNDED
+
+  @@map("order_state")
+}
+
+enum DeliveryMode {
+  COURIER
+  EMAIL_ONLY
+
+  @@map("delivery_mode")
+}
+
+enum DocumentStatus {
+  UNDER_REVIEW
+  VERIFIED
+  REJECTED
+  /// replaced by a newer upload before it was reviewed (leaves the admin queue)
+  SUPERSEDED
+
+  @@map("document_status")
+}
+
+enum DraftStatus {
+  AWAITING_APPROVAL
+  APPROVED
+  CHANGES_REQUESTED
+  SUPERSEDED
+
+  @@map("draft_status")
+}
+
+enum PaymentKind {
+  FULL
+  ADVANCE
+  BALANCE
+
+  @@map("payment_kind")
+}
+
+enum PaymentStatus {
+  CREATED
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  PARTIALLY_REFUNDED
+  REFUNDED
+
+  @@map("payment_status")
+}
+
+enum RefundStatus {
+  PENDING
+  PROCESSED
+  FAILED
+
+  @@map("refund_status")
+}
+
+enum LawyerWorkType {
+  DRAFT
+  NOTARY
+  STAMP
+  NEWS
+
+  @@map("lawyer_work_type")
+}
+
+enum TaskStatus {
+  NEW
+  ACCEPTED
+  DECLINED
+  SUBMITTED
+  APPROVED
+  REJECTED
+  CANCELLED
+
+  @@map("task_status")
+}
+
+enum PayoutStatus {
+  PENDING
+  PAID
+
+  @@map("payout_status")
+}
+
+enum ConsentPurpose {
+  PROCESSING
+  MARKETING
+  GUARDIAN
+
+  @@map("consent_purpose")
+}
+
+enum DataRequestType {
+  ACCESS
+  CORRECTION
+  ERASURE
+  NOMINATION
+  GRIEVANCE
+
+  @@map("data_request_type")
+}
+
+enum DataRequestStatus {
+  OPEN
+  IN_PROGRESS
+  CLOSED
+
+  @@map("data_request_status")
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  FAILED
+
+  @@map("notification_status")
+}
+
+// ───────────────────────── Users and login ─────────────────────────
+
+/// One table for all three roles. Customers log in by mobile OTP; admins and lawyers by email + password + OTP.
+model User {
+  id           String     @id @default(uuid(7)) @db.Uuid
+  role         Role
+  status       UserStatus @default(ACTIVE)
+  nameEnc      Bytes?     @map("name_enc")
+  mobileEnc    Bytes?     @map("mobile_enc")
+  /// HMAC of the normalised +91 mobile, for login lookup
+  mobileBidx   Bytes?     @unique @map("mobile_bidx")
+  emailEnc     Bytes?     @map("email_enc")
+  emailBidx    Bytes?     @unique @map("email_bidx")
+  /// Argon2id hash; admins and lawyers only
+  passwordHash String?    @map("password_hash")
+  failedLogins Int        @default(0) @map("failed_logins")
+  lockedUntil  DateTime?  @map("locked_until") @db.Timestamptz(6)
+  language     Language   @default(EN)
+  lastLoginAt  DateTime?  @map("last_login_at") @db.Timestamptz(6)
+  /// Set when personal data is erased under DPDP; the *_enc fields are nulled at the same time
+  erasedAt     DateTime?  @map("erased_at") @db.Timestamptz(6)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  sessions      Session[]
+  orders        Order[]        @relation("CustomerOrders")
+  managedOrders Order[]        @relation("ManagerOrders")
+  lawyerProfile LawyerProfile?
+  consents      Consent[]
+  dataRequests  DataRequest[]
+
+  @@index([role, status])
+  @@map("users")
+}
+
+/// Refresh-token sessions (httpOnly cookie). Only the hash of the token is stored.
+model Session {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  tokenHash    Bytes     @unique @map("token_hash")
+  userAgentEnc Bytes?    @map("user_agent_enc")
+  ipEnc        Bytes?    @map("ip_enc")
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("sessions")
+}
+
+/// One-time codes. The code itself is stored hashed; rows are purged by a job after expiry.
+model OtpChallenge {
+  id         String     @id @default(uuid(7)) @db.Uuid
+  /// blind index of the mobile or email the code was sent to
+  targetBidx Bytes      @map("target_bidx")
+  purpose    OtpPurpose
+  channel    OtpChannel
+  codeHash   Bytes      @map("code_hash")
+  attempts   Int        @default(0)
+  expiresAt  DateTime   @map("expires_at") @db.Timestamptz(6)
+  consumedAt DateTime?  @map("consumed_at") @db.Timestamptz(6)
+  /// blind index of the requesting IP, for rate limiting
+  ipBidx     Bytes?     @map("ip_bidx")
+  createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([targetBidx, purpose, createdAt(sort: Desc)])
+  @@index([ipBidx, createdAt])
+  @@index([expiresAt])
+  @@map("otp_challenges")
+}
+
+// ─────────────────────── Service catalogue (config) ───────────────────────
+
+/// Each service is configuration, so a new service needs no code change.
+/// form_schema, stages and documents are JSON validated by packages/shared.
+model Service {
+  /// slug, e.g. "gazette", "rent", "estamp"
+  id                   String       @id
+  group                ServiceGroup
+  nameEn               String       @map("name_en")
+  nameHi               String       @map("name_hi")
+  descriptionEn        String       @map("description_en")
+  descriptionHi        String       @map("description_hi")
+  basePricePaise       Int          @map("base_price_paise")
+  /// GST in basis points: 1800 = 18%
+  gstBps               Int          @default(1800) @map("gst_bps")
+  /// pricing rules, e.g. per newspaper, per document, stamp value
+  pricingRules         Json?        @map("pricing_rules")
+  /// order form: { caseTypes?: [{ key, label }], fields: [{ key, label: {en,hi}, type, options, optional }] }
+  /// (checked by serviceConfigSchema in packages/shared)
+  formSchema           Json         @map("form_schema")
+  /// ordered stages: [{ key, label: {en,hi}, needs?: "payment" | "documents" | "verification" | "approval", plans? }]
+  stages               Json
+  /// document checklist: [{ key, label, hint?, optional, caseTypes? }]
+  documents            Json
+  needsDelivery        Boolean      @default(false) @map("needs_delivery")
+  allowsPartialPayment Boolean      @default(false) @map("allows_partial_payment")
+  isActive             Boolean      @default(true) @map("is_active")
+  sortOrder            Int          @default(0) @map("sort_order")
+  createdAt            DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  plans  ServicePlan[]
+  orders Order[]
+
+  @@index([isActive, group, sortOrder])
+  @@map("services")
+}
+
+/// Plans for a service (Gazette: Basic / Standard / Premium).
+model ServicePlan {
+  id                   String  @id @default(uuid(7)) @db.Uuid
+  serviceId            String  @map("service_id")
+  code                 String
+  nameEn               String  @map("name_en")
+  nameHi               String  @map("name_hi")
+  pricePaise           Int     @map("price_paise")
+  allowsPartialPayment Boolean @default(false) @map("allows_partial_payment")
+  /// feature list with {en,hi} labels and included flags
+  features             Json
+  /// expected timeline text {en,hi}
+  timeline             Json
+  isActive             Boolean @default(true) @map("is_active")
+  sortOrder            Int     @default(0) @map("sort_order")
+
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  orders  Order[]
+
+  @@unique([serviceId, code])
+  @@map("service_plans")
+}
+
+// ──────────────────────────── Orders ────────────────────────────
+
+model Order {
+  id                 String        @id @default(uuid(7)) @db.Uuid
+  /// shown to people as NS-<case_number>
+  caseNumber         Int           @unique @default(autoincrement()) @map("case_number")
+  customerId         String        @map("customer_id") @db.Uuid
+  serviceId          String        @map("service_id")
+  planId             String?       @map("plan_id") @db.Uuid
+  /// case manager (admin) handling the order
+  managerId          String?       @map("manager_id") @db.Uuid
+  state              OrderState    @default(PAYMENT_PENDING)
+  /// current step key from the service's stage list
+  stageKey           String        @map("stage_key")
+  stageIndex         Int           @default(0) @map("stage_index")
+  /// e.g. "marriage", "minor" (gazette); null for other services
+  caseType           String?       @map("case_type")
+  /// state / UT code, e.g. "DL", "MH" (not personal data)
+  stateCode          String        @map("state_code") @db.VarChar(4)
+  /// encrypted JSON of the form answers (names, parties, amounts, addresses ...)
+  formDataEnc        Bytes         @map("form_data_enc")
+  deliveryMode       DeliveryMode? @map("delivery_mode")
+  deliveryAddressEnc Bytes?        @map("delivery_address_enc")
+  totalPaise         Int           @map("total_paise")
+  gstPaise           Int           @map("gst_paise")
+  govtFeePaise       Int?          @map("govt_fee_paise")
+  paidPaise          Int           @default(0) @map("paid_paise")
+  /// updated on every customer-visible change; drives "no update for 5+ days"
+  lastActivityAt     DateTime      @default(now()) @map("last_activity_at") @db.Timestamptz(6)
+  completedAt        DateTime?     @map("completed_at") @db.Timestamptz(6)
+  cancelledAt        DateTime?     @map("cancelled_at") @db.Timestamptz(6)
+  /// optimistic locking for concurrent updates
+  version            Int           @default(0)
+  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  customer    User         @relation("CustomerOrders", fields: [customerId], references: [id], onDelete: Restrict)
+  manager     User?        @relation("ManagerOrders", fields: [managerId], references: [id], onDelete: SetNull)
+  service     Service      @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  plan        ServicePlan? @relation(fields: [planId], references: [id], onDelete: Restrict)
+  events      OrderEvent[]
+  documents   Document[]
+  drafts      Draft[]
+  payments    Payment[]
+  lawyerTasks LawyerTask[]
+  consents    Consent[]
+
+  // customer's "My orders" (newest first)
+  @@index([customerId, createdAt(sort: Desc)])
+  // admin order list, newest first, all or by state (keyset on created_at, id)
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
+  @@index([state, createdAt(sort: Desc), id(sort: Desc)])
+  // admin lists and "delayed" filter (partial index for open orders added in migration SQL)
+  @@index([state, lastActivityAt])
+  @@index([serviceId, state, createdAt(sort: Desc)])
+  @@index([managerId, state])
+  @@index([planId])
+  @@map("orders")
+}
+
+/// Timeline of an order (status changes, uploads, approvals). Messages are template keys, not free text.
+model OrderEvent {
+  id        BigInt   @id @default(autoincrement())
+  orderId   String   @map("order_id") @db.Uuid
+  /// e.g. STAGE_CHANGED, DOCUMENT_UPLOADED, DRAFT_APPROVED, PAYMENT_CAPTURED
+  type      String
+  fromStage String?  @map("from_stage")
+  toStage   String?  @map("to_stage")
+  actorId   String?  @map("actor_id") @db.Uuid
+  actorRole Role?    @map("actor_role")
+  /// template parameters; never personal data
+  params    Json?
+  /// shown in the customer's timeline
+  isPublic  Boolean  @default(true) @map("is_public")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+  @@map("order_events")
+}
+
+// ──────────────────────── Documents and drafts ────────────────────────
+
+/// Customer uploads. Files live in private S3; only the random object key is stored here.
+model Document {
+  id              String         @id @default(uuid(7)) @db.Uuid
+  orderId         String         @map("order_id") @db.Uuid
+  /// key from the service's document checklist, e.g. "id_proof_old_name"
+  docTypeKey      String         @map("doc_type_key")
+  /// re-upload count for the same checklist item
+  revision        Int            @default(1)
+  status          DocumentStatus @default(UNDER_REVIEW)
+  /// random S3 object key; contains no personal data
+  s3Key           String         @unique @map("s3_key")
+  mimeType        String         @map("mime_type")
+  sizeBytes       Int            @map("size_bytes")
+  sha256          Bytes
+  originalNameEnc Bytes          @map("original_name_enc")
+  rejectReasonEnc Bytes?         @map("reject_reason_enc")
+  uploadedById    String         @map("uploaded_by_id") @db.Uuid
+  verifiedById    String?        @map("verified_by_id") @db.Uuid
+  verifiedAt      DateTime?      @map("verified_at") @db.Timestamptz(6)
+  /// retention: set to order close + 90 days; a job deletes the S3 object and this row's personal data
+  deleteAfter     DateTime?      @map("delete_after") @db.Timestamptz(6)
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, docTypeKey, revision])
+  @@index([status, createdAt])
+  @@index([deleteAfter])
+  @@map("documents")
+}
+
+/// Drafts the customer reads and approves (affidavit, newspaper ad, legal notice ...).
+model Draft {
+  id               String      @id @default(uuid(7)) @db.Uuid
+  orderId          String      @map("order_id") @db.Uuid
+  /// e.g. "affidavit", "newspaper_ad", "legal_notice"
+  kind             String
+  version          Int         @default(1)
+  status           DraftStatus @default(AWAITING_APPROVAL)
+  bodyEnc          Bytes?      @map("body_enc")
+  s3Key            String?     @unique @map("s3_key")
+  changeRequestEnc Bytes?      @map("change_request_enc")
+  createdById      String      @map("created_by_id") @db.Uuid
+  approvedAt       DateTime?   @map("approved_at") @db.Timestamptz(6)
+  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, kind, version])
+  @@index([orderId, status])
+  @@map("drafts")
+}
+
+// ───────────────────────────── Payments ─────────────────────────────
+
+model Payment {
+  id                  String        @id @default(uuid(7)) @db.Uuid
+  orderId             String        @map("order_id") @db.Uuid
+  kind                PaymentKind
+  status              PaymentStatus @default(CREATED)
+  /// computed on the server, never taken from the client
+  amountPaise         Int           @map("amount_paise")
+  currency            String        @default("INR") @db.Char(3)
+  razorpayOrderId     String        @unique @map("razorpay_order_id")
+  razorpayPaymentId   String?       @unique @map("razorpay_payment_id")
+  method              String?
+  /// one payment per checkout attempt, even if the request is retried
+  idempotencyKey      String        @unique @map("idempotency_key")
+  signatureVerifiedAt DateTime?     @map("signature_verified_at") @db.Timestamptz(6)
+  refundedPaise       Int           @default(0) @map("refunded_paise")
+  /// true once the amount is counted in orders.paid_paise; a payment that arrives after the order
+  /// is fully paid or closed stays false and is flagged for refund instead
+  appliedToOrder      Boolean       @default(false) @map("applied_to_order")
+  invoiceNo           String?       @unique @map("invoice_no")
+  failureCode         String?       @map("failure_code")
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  order   Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  refunds Refund[]
+
+  @@index([orderId, createdAt])
+  @@index([status, createdAt])
+  @@map("payments")
+}
+
+model Refund {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  paymentId        String       @map("payment_id") @db.Uuid
+  amountPaise      Int          @map("amount_paise")
+  status           RefundStatus @default(PENDING)
+  razorpayRefundId String?      @unique @map("razorpay_refund_id")
+  reasonEnc        Bytes?       @map("reason_enc")
+  createdById      String       @map("created_by_id") @db.Uuid
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@index([paymentId])
+  @@map("refunds")
+}
+
+/// Razorpay / SMS webhooks: stored once so a re-sent webhook is never processed twice.
+model WebhookEvent {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  provider    String
+  eventId     String    @map("event_id")
+  eventType   String    @map("event_type")
+  payloadHash Bytes     @map("payload_hash")
+  receivedAt  DateTime  @default(now()) @map("received_at") @db.Timestamptz(6)
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(6)
+  error       String?
+
+  @@unique([provider, eventId])
+  @@index([processedAt])
+  @@map("webhook_events")
+}
+
+// ───────────────────────────── Lawyers ─────────────────────────────
+
+/// Extra details for users with role LAWYER. Added only by the admin.
+model LawyerProfile {
+  userId             String           @id @map("user_id") @db.Uuid
+  city               String
+  barCouncilNo       String           @unique @map("bar_council_no")
+  /// required when work_types contains NOTARY (CHECK constraint in migration SQL)
+  notaryRegNo        String?          @unique @map("notary_reg_no")
+  workTypes          LawyerWorkType[] @map("work_types")
+  payoutPerTaskPaise Int              @map("payout_per_task_paise")
+  bankDetailsEnc     Bytes?           @map("bank_details_enc")
+  verifiedById       String           @map("verified_by_id") @db.Uuid
+  verifiedAt         DateTime         @default(now()) @map("verified_at") @db.Timestamptz(6)
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tasks   LawyerTask[]
+  payouts LawyerPayout[]
+
+  // "which active lawyers handle NOTARY work in this city?"
+  @@index([workTypes], type: Gin)
+  @@index([city])
+  @@map("lawyer_profiles")
+}
+
+/// A piece of work sent to a lawyer. The brief never contains customer contact details.
+model LawyerTask {
+  id              String         @id @default(uuid(7)) @db.Uuid
+  orderId         String         @map("order_id") @db.Uuid
+  lawyerId        String         @map("lawyer_id") @db.Uuid
+  workType        LawyerWorkType @map("work_type")
+  status          TaskStatus     @default(NEW)
+  /// minimal case details for the lawyer (no mobile / email / address)
+  briefEnc        Bytes          @map("brief_enc")
+  dueAt           DateTime       @map("due_at") @db.Timestamptz(6)
+  payoutPaise     Int            @map("payout_paise")
+  resultS3Key     String?        @unique @map("result_s3_key")
+  /// checked from the file's first bytes, like customer documents
+  resultMimeType  String?        @map("result_mime_type")
+  resultSha256    Bytes?         @map("result_sha256")
+  resultSizeBytes Int?           @map("result_size_bytes")
+  /// reason codes (shared TASK_DECLINE_REASONS / TASK_RETURN_REASONS), never free text
+  declineReason   String?        @map("decline_reason")
+  returnReason    String?        @map("return_reason")
+  assignedById    String         @map("assigned_by_id") @db.Uuid
+  acceptedAt      DateTime?      @map("accepted_at") @db.Timestamptz(6)
+  submittedAt     DateTime?      @map("submitted_at") @db.Timestamptz(6)
+  approvedAt      DateTime?      @map("approved_at") @db.Timestamptz(6)
+  payoutId        String?        @map("payout_id") @db.Uuid
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  order  Order         @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  lawyer LawyerProfile @relation(fields: [lawyerId], references: [userId], onDelete: Restrict)
+  payout LawyerPayout? @relation(fields: [payoutId], references: [id], onDelete: SetNull)
+
+  // lawyer panel: "my cases" by status and due date
+  @@index([lawyerId, status, dueAt])
+  @@index([orderId])
+  @@index([payoutId])
+  @@map("lawyer_tasks")
+}
+
+model LawyerPayout {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  lawyerId    String       @map("lawyer_id") @db.Uuid
+  periodStart DateTime     @map("period_start") @db.Date
+  periodEnd   DateTime     @map("period_end") @db.Date
+  amountPaise Int          @map("amount_paise")
+  status      PayoutStatus @default(PENDING)
+  referenceNo String?      @map("reference_no")
+  paidAt      DateTime?    @map("paid_at") @db.Timestamptz(6)
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  lawyer LawyerProfile @relation(fields: [lawyerId], references: [userId], onDelete: Restrict)
+  tasks  LawyerTask[]
+
+  @@unique([lawyerId, periodStart])
+  @@index([status, periodEnd])
+  @@map("lawyer_payouts")
+}
+
+// ─────────────────────── DPDP: consent and requests ───────────────────────
+
+/// One row per consent given. Withdrawing sets withdrawn_at; rows are never edited otherwise.
+model Consent {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  userId        String         @map("user_id") @db.Uuid
+  purpose       ConsentPurpose
+  /// version of the privacy notice the user saw, e.g. "2026-12-v1"
+  noticeVersion String         @map("notice_version")
+  language      Language
+  /// for GUARDIAN consent: the minor's order
+  orderId       String?        @map("order_id") @db.Uuid
+  ipEnc         Bytes?         @map("ip_enc")
+  userAgentEnc  Bytes?         @map("user_agent_enc")
+  givenAt       DateTime       @default(now()) @map("given_at") @db.Timestamptz(6)
+  withdrawnAt   DateTime?      @map("withdrawn_at") @db.Timestamptz(6)
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order Order? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([userId, purpose, givenAt(sort: Desc)])
+  @@index([orderId])
+  @@map("consents")
+}
+
+/// DPDP rights requests: access, correction, erasure, nomination, grievance.
+model DataRequest {
+  id          String            @id @default(uuid(7)) @db.Uuid
+  userId      String            @map("user_id") @db.Uuid
+  type        DataRequestType
+  status      DataRequestStatus @default(OPEN)
+  detailsEnc  Bytes?            @map("details_enc")
+  responseEnc Bytes?            @map("response_enc")
+  handledById String?           @map("handled_by_id") @db.Uuid
+  dueAt       DateTime          @map("due_at") @db.Timestamptz(6)
+  closedAt    DateTime?         @map("closed_at") @db.Timestamptz(6)
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, dueAt])
+  @@index([userId])
+  @@map("data_requests")
+}
+
+// ─────────────────────── Audit and notifications ───────────────────────
+
+/// Every admin and lawyer action. metadata holds IDs and field names only, never personal values.
+model AuditLog {
+  id        BigInt   @id @default(autoincrement())
+  actorId   String?  @map("actor_id") @db.Uuid
+  actorRole Role?    @map("actor_role")
+  action    String
+  entity    String
+  entityId  String   @map("entity_id")
+  metadata  Json?
+  ipBidx    Bytes?   @map("ip_bidx")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([entity, entityId, createdAt])
+  @@index([actorId, createdAt])
+  @@map("audit_logs")
+}
+
+/// Delivery log for SMS / WhatsApp / email (sending itself runs in the pg-boss queue).
+model NotificationLog {
+  id            String             @id @default(uuid(7)) @db.Uuid
+  userId        String?            @map("user_id") @db.Uuid
+  orderId       String?            @map("order_id") @db.Uuid
+  channel       OtpChannel
+  /// template key, e.g. "ORDER_STAGE_CHANGED"
+  template      String
+  status        NotificationStatus @default(QUEUED)
+  providerMsgId String?            @map("provider_msg_id")
+  error         String?
+  sentAt        DateTime?          @map("sent_at") @db.Timestamptz(6)
+  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([orderId, createdAt])
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@map("notification_logs")
+}

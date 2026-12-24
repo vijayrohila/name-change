@@ -1,0 +1,293 @@
+/**
+ * End-to-end: Razorpay checkout, verification, webhooks, partial payments, double payment and
+ * refunds, against a fake Razorpay server that checks Basic auth like the real one.
+ */
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { seedCatalogue } from '../src/catalogue/seed.js';
+import { AAD } from '../src/core/crypto.service.js';
+import type { PresignedUpload } from '../src/storage/object-storage.js';
+import { FakeRazorpay } from './fake-razorpay.js';
+import { adminLogin, customerLogin, startHarness, type Harness } from './harness.js';
+
+const KEY_ID = 'rzp_test_naamsaathi1';
+const KEY_SECRET = 'key-secret-' + randomBytes(8).toString('hex');
+const WEBHOOK_SECRET = 'webhook-secret-' + randomBytes(8).toString('hex');
+
+// ───────────── fake Razorpay ─────────────
+const rzp = new FakeRazorpay(KEY_ID, KEY_SECRET);
+const customerPays = (razorpayOrderId: string, status = 'captured', amount?: number) => rzp.customerPays(razorpayOrderId, status, amount);
+
+// ───────────── app ─────────────
+let h: Harness;
+let priya = '';
+let other = '';
+let admin = { cookie: '', id: '' };
+
+const order = async (planCode: string, caseType = 'adult') =>
+  (await h.call('POST', '/api/customer/orders', {
+    cookie: priya,
+    body: { serviceId: 'gazette', planCode, caseType, stateCode: 'DL', answers: { oldName: 'Priya Kumari', newName: 'Priya Sharma' } },
+  })).json() as { id: string; price: { totalPaise: number } };
+
+const checkout = (orderId: string, kind: string, idempotencyKey: string = randomUUID(), cookie = priya) =>
+  h.call('POST', `/api/customer/orders/${orderId}/payments`, { cookie, body: { kind, idempotencyKey } });
+
+const verify = (orderId: string, body: object, cookie = priya) => h.call('POST', `/api/customer/orders/${orderId}/payments/verify`, { cookie, body });
+
+const detail = async (orderId: string) => (await h.call('GET', `/api/customer/orders/${orderId}`, { cookie: priya })).json();
+
+let eventNo = 0;
+function webhook(event: string, payload: object, opts: { secret?: string; eventId?: string; spaced?: boolean } = {}) {
+  const raw = JSON.stringify({ entity: 'event', event, payload, created_at: 1 }, null, opts.spaced ? 1 : undefined);
+  const sig = createHmac('sha256', opts.secret ?? WEBHOOK_SECRET).update(raw).digest('hex');
+  return h.call('POST', '/api/webhooks/razorpay', {
+    raw,
+    headers: { 'x-razorpay-signature': sig, 'x-razorpay-event-id': opts.eventId ?? `evt_${++eventNo}_${randomBytes(3).toString('hex')}` },
+  });
+}
+const paymentEntity = (p: { razorpayOrderId: string; razorpayPaymentId: string }) => ({ payment: { entity: rzp.payments.get(p.razorpayPaymentId) } });
+
+beforeAll(async () => {
+  const base = await rzp.start();
+  h = await startHarness(54_332, { RAZORPAY_KEY_ID: KEY_ID, RAZORPAY_KEY_SECRET: KEY_SECRET, RAZORPAY_WEBHOOK_SECRET: WEBHOOK_SECRET, RAZORPAY_BASE_URL: base });
+  await seedCatalogue(h.db);
+  priya = await customerLogin(h, '9876543210');
+  other = await customerLogin(h, '9123456780');
+  admin = await adminLogin(h);
+});
+
+afterAll(async () => {
+  await h?.close();
+  rzp.close();
+});
+
+describe('checkout', () => {
+  it('starts a full payment with the amount from the order, and no personal data at Razorpay', async () => {
+    const o = await order('premium');
+    const res = await checkout(o.id, 'FULL');
+    expect(res.statusCode).toBe(200);
+    const c = res.json();
+    expect(c).toMatchObject({ keyId: KEY_ID, amountPaise: o.price.totalPaise, currency: 'INR', name: 'NaamSaathi' });
+    const sent = rzp.orders.get(c.razorpayOrderId)!;
+    expect(sent).toMatchObject({ amount: o.price.totalPaise, currency: 'INR', payment_capture: true, notes: { orderId: o.id, kind: 'FULL' } });
+    expect(sent.receipt).toMatch(/^NS-\d+-[0-9a-f]{8}$/);
+    expect(JSON.stringify(sent)).not.toMatch(/Priya|98765/);
+  });
+
+  it('the same attempt sent twice gives the same checkout and one Razorpay order', async () => {
+    const o = await order('premium');
+    const key = randomUUID();
+    // (Sent one after the other: PGlite has a single connection. The truly parallel case is
+    // checked on real PostgreSQL by the integration script.)
+    const before = rzp.orders.size;
+    const a = await checkout(o.id, 'FULL', key);
+    const b = await checkout(o.id, 'FULL', key);
+    expect(a.json().razorpayOrderId).toBe(b.json().razorpayOrderId);
+    expect(await h.db.payment.count({ where: { idempotencyKey: key } })).toBe(1);
+    expect(rzp.orders.size - before).toBe(1);
+    const elsewhere = await order('premium');
+    expect((await checkout(elsewhere.id, 'FULL', key)).json().code).toBe('IDEMPOTENCY_KEY_REUSED');
+  });
+
+  it('allows a 50% advance only on plans that offer it, and no balance before any payment', async () => {
+    const basic = await order('basic');
+    expect((await checkout(basic.id, 'ADVANCE')).json().code).toBe('PAYMENT_NOT_AVAILABLE');
+    expect((await checkout(basic.id, 'BALANCE')).json().code).toBe('PAYMENT_NOT_AVAILABLE');
+    const std = await order('standard');
+    expect((await checkout(std.id, 'ADVANCE')).json().amountPaise).toBe(Math.ceil(std.price.totalPaise / 2));
+  });
+
+  it("only for the customer's own orders", async () => {
+    const o = await order('basic');
+    expect((await checkout(o.id, 'FULL', randomUUID(), other)).statusCode).toBe(404);
+    expect((await checkout(o.id, 'FULL', randomUUID(), admin.cookie)).statusCode).toBe(403);
+    expect((await h.call('POST', `/api/customer/orders/${o.id}/payments`, { cookie: priya, body: { kind: 'FULL', idempotencyKey: randomUUID(), amountPaise: 1 } })).statusCode).toBe(400);
+  });
+});
+
+describe('verification after Checkout', () => {
+  it('refuses a forged signature and a payment for another amount', async () => {
+    const o = await order('basic');
+    const c = (await checkout(o.id, 'FULL')).json();
+    const paid = customerPays(c.razorpayOrderId);
+    const forged = { ...paid, razorpaySignature: createHmac('sha256', 'guess').update('x').digest('hex') };
+    expect((await verify(o.id, forged)).json().code).toBe('INVALID_SIGNATURE');
+
+    const c2 = (await checkout(o.id, 'FULL')).json();
+    const cheap = customerPays(c2.razorpayOrderId, 'captured', 100);
+    expect((await verify(o.id, cheap)).json().code).toBe('PAYMENT_MISMATCH');
+    expect((await h.db.order.findUniqueOrThrow({ where: { id: o.id }, select: { paidPaise: true } })).paidPaise).toBe(0);
+  });
+
+  it('records the payment, starts the order and moves the tracker past documents already uploaded', async () => {
+    const o = await order('standard');
+    // Documents uploaded before paying
+    const files: [string, Buffer, string][] = [
+      ['id_proof_old_name', Buffer.from('%PDF-1.7 x'), 'application/pdf'],
+      ['photos', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1]), 'image/jpeg'],
+      ['address_proof', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]), 'image/png'],
+    ];
+    for (const [key, bytes, mimeType] of files) {
+      const intent = (await h.call('POST', `/api/customer/orders/${o.id}/documents/upload-url`, { cookie: priya, body: { docTypeKey: key, fileName: 'f', mimeType, sizeBytes: bytes.length } })).json();
+      h.storage.browserUpload(intent.upload as PresignedUpload, bytes);
+      await h.call('POST', `/api/customer/orders/${o.id}/documents`, { cookie: priya, body: { uploadToken: intent.uploadToken } });
+    }
+    expect((await detail(o.id)).payNow.fullPaise).toBe(o.price.totalPaise);
+
+    const c = (await checkout(o.id, 'FULL')).json();
+    const res = await verify(o.id, customerPays(c.razorpayOrderId));
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ result: 'captured', order: { state: 'IN_PROGRESS', stageKey: 'DOCS_VERIFIED', paidPaise: o.price.totalPaise } });
+
+    const d = await detail(o.id);
+    expect(d.payNow).toEqual({ fullPaise: null, advancePaise: null, balancePaise: null });
+    expect(d.payments).toMatchObject([{ kind: 'FULL', status: 'CAPTURED', amountPaise: o.price.totalPaise, method: 'upi' }]);
+    expect(d.stages.slice(0, 2).map((s: { status: string }) => s.status)).toEqual(['done', 'done']);
+    expect(d.timeline.map((e: { type: string }) => e.type)).toContain('PAYMENT_CAPTURED');
+
+    // the same success reported again (browser retry, then the webhook) changes nothing
+    const again = customerPays(c.razorpayOrderId);
+    expect((await verify(o.id, { ...again, razorpayPaymentId: [...rzp.payments.keys()].at(-2)!, razorpaySignature: createHmac('sha256', KEY_SECRET).update(`${c.razorpayOrderId}|${[...rzp.payments.keys()].at(-2)!}`).digest('hex') })).json().result).toBe('already');
+    expect((await webhook('payment.captured', { payment: { entity: rzp.payments.get([...rzp.payments.keys()].at(-2)!) } })).json().status).toBe('ok');
+    expect((await h.db.order.findUniqueOrThrow({ where: { id: o.id }, select: { paidPaise: true } })).paidPaise).toBe(o.price.totalPaise);
+  });
+
+  it('captures a payment that stopped at "authorized"', async () => {
+    const o = await order('basic');
+    const c = (await checkout(o.id, 'FULL')).json();
+    const p = customerPays(c.razorpayOrderId, 'authorized');
+    expect((await verify(o.id, p)).json().result).toBe('captured');
+    expect(rzp.payments.get(p.razorpayPaymentId)!.status).toBe('captured');
+  });
+});
+
+describe('webhooks', () => {
+  it('refuses a wrong secret and re-serialised bytes', async () => {
+    expect((await webhook('payment.captured', {}, { secret: 'not-the-secret' })).json().code).toBe('INVALID_SIGNATURE');
+    const raw = JSON.stringify({ event: 'payment.captured', payload: {} });
+    const sig = createHmac('sha256', WEBHOOK_SECRET).update(raw).digest('hex');
+    const res = await h.call('POST', '/api/webhooks/razorpay', { raw: raw.replace(':', ': '), headers: { 'x-razorpay-signature': sig } });
+    expect(res.statusCode).toBe(400);
+    expect((await h.call('POST', '/api/webhooks/razorpay', { raw })).statusCode).toBe(400);
+  });
+
+  it('advance by webhook only (browser closed), then the balance', async () => {
+    const o = await order('standard');
+    const c = (await checkout(o.id, 'ADVANCE')).json();
+    const p = customerPays(c.razorpayOrderId);
+    const eventId = 'evt_advance_1';
+    expect((await webhook('payment.captured', paymentEntity(p), { eventId, spaced: true })).json().status).toBe('ok');
+    expect((await webhook('payment.captured', paymentEntity(p), { eventId, spaced: true })).json().status).toBe('duplicate');
+
+    let d = await detail(o.id);
+    const advance = Math.ceil(o.price.totalPaise / 2);
+    expect(d.state).toBe('IN_PROGRESS');
+    expect(d.price.paidPaise).toBe(advance);
+    expect(d.payNow.balancePaise).toBe(o.price.totalPaise - advance);
+    const pay = await h.db.payment.findFirstOrThrow({ where: { razorpayOrderId: c.razorpayOrderId }, select: { signatureVerifiedAt: true } });
+    expect(pay.signatureVerifiedAt).toBeNull(); // proven by the webhook signature, not by Checkout
+
+    const b = (await checkout(o.id, 'BALANCE')).json();
+    expect(b.amountPaise).toBe(o.price.totalPaise - advance);
+    await verify(o.id, customerPays(b.razorpayOrderId));
+    d = await detail(o.id);
+    expect(d.price.paidPaise).toBe(o.price.totalPaise);
+    expect(d.payments.map((x: { kind: string }) => x.kind)).toEqual(['ADVANCE', 'BALANCE']);
+  });
+
+  it('a failed try, then success on the same Razorpay order', async () => {
+    const o = await order('basic');
+    const c = (await checkout(o.id, 'FULL')).json();
+    const failed = customerPays(c.razorpayOrderId, 'failed');
+    await webhook('payment.failed', { payment: { entity: { ...rzp.payments.get(failed.razorpayPaymentId), error_code: 'BAD_REQUEST_ERROR' } } });
+    expect(await h.db.payment.findFirstOrThrow({ where: { razorpayOrderId: c.razorpayOrderId }, select: { status: true, failureCode: true } })).toEqual({ status: 'FAILED', failureCode: 'BAD_REQUEST_ERROR' });
+    // the customer can reopen the same checkout and pay
+    expect((await checkout(o.id, 'FULL')).statusCode).toBe(200);
+    await webhook('payment.captured', paymentEntity(customerPays(c.razorpayOrderId)));
+    expect((await detail(o.id)).state).toBe('IN_PROGRESS');
+  });
+
+  it('paying twice never counts twice: the extra payment is flagged for refund, hidden from the customer', async () => {
+    const o = await order('basic');
+    const first = (await checkout(o.id, 'FULL')).json();
+    const second = (await checkout(o.id, 'FULL')).json(); // a second tab, opened before paying
+    await verify(o.id, customerPays(first.razorpayOrderId));
+    await webhook('payment.captured', paymentEntity(customerPays(second.razorpayOrderId)));
+
+    const row = await h.db.order.findUniqueOrThrow({ where: { id: o.id }, select: { paidPaise: true, totalPaise: true } });
+    expect(row.paidPaise).toBe(row.totalPaise);
+    const extra = await h.db.payment.findFirstOrThrow({ where: { razorpayOrderId: second.razorpayOrderId }, select: { status: true, appliedToOrder: true } });
+    expect(extra).toEqual({ status: 'CAPTURED', appliedToOrder: false });
+    expect((await detail(o.id)).timeline.map((e: { type: string }) => e.type)).not.toContain('PAYMENT_NEEDS_REFUND');
+    const forAdmin = (await h.call('GET', `/api/admin/orders/${o.id}`, { cookie: admin.cookie })).json();
+    expect(forAdmin.timeline.map((e: { type: string }) => e.type)).toContain('PAYMENT_NEEDS_REFUND');
+    expect(await h.db.auditLog.count({ where: { action: 'PAYMENT_EXCESS' } })).toBe(1);
+  });
+});
+
+describe('refunds (admin)', () => {
+  let paymentId = '';
+  let orderId = '';
+  let total = 0;
+
+  beforeAll(async () => {
+    const o = await order('basic');
+    orderId = o.id;
+    total = o.price.totalPaise;
+    const c = (await checkout(o.id, 'FULL')).json();
+    await verify(o.id, customerPays(c.razorpayOrderId));
+    paymentId = (await h.db.payment.findFirstOrThrow({ where: { razorpayOrderId: c.razorpayOrderId }, select: { id: true } })).id;
+  });
+
+  const refund = (amountPaise: number, cookie = admin.cookie) =>
+    h.call('POST', `/api/admin/payments/${paymentId}/refund`, { cookie, body: { amountPaise, reason: 'Customer cancelled within 24 hours' } });
+  const state = async () => ({
+    order: (await h.db.order.findUniqueOrThrow({ where: { id: orderId }, select: { paidPaise: true } })).paidPaise,
+    payment: await h.db.payment.findUniqueOrThrow({ where: { id: paymentId }, select: { status: true, refundedPaise: true } }),
+  });
+
+  it('only admins refund', async () => {
+    expect((await refund(100, priya)).statusCode).toBe(403);
+  });
+
+  it('a part refund lowers what the order has been paid, with the reason encrypted and audited', async () => {
+    const res = await refund(50_000);
+    expect(res.json()).toMatchObject({ status: 'PROCESSED' });
+    expect(await state()).toEqual({ order: total - 50_000, payment: { status: 'PARTIALLY_REFUNDED', refundedPaise: 50_000 } });
+    expect(rzp.refunds.at(-1)).toMatchObject({ amount: 50_000, notes: { refundId: res.json().refundId } });
+    const r = await h.db.refund.findUniqueOrThrow({ where: { id: res.json().refundId }, select: { reasonEnc: true } });
+    expect(Buffer.from(r.reasonEnc!).includes(Buffer.from('cancelled'))).toBe(false);
+    expect(h.crypto.decryptString(r.reasonEnc!, AAD.refundReason)).toBe('Customer cancelled within 24 hours');
+    expect(await h.db.auditLog.count({ where: { action: 'REFUND_CREATED', actorId: admin.id } })).toBe(1);
+  });
+
+  it('never more than what is left', async () => {
+    expect((await refund(total)).json().code).toBe('REFUND_TOO_LARGE');
+  });
+
+  it('when Razorpay refuses, everything is put back', async () => {
+    rzp.refundMode = 'refuse';
+    expect((await refund(10_000)).json().code).toBe('REFUND_REFUSED');
+    rzp.refundMode = 'processed';
+    expect(await state()).toEqual({ order: total - 50_000, payment: { status: 'PARTIALLY_REFUNDED', refundedPaise: 50_000 } });
+  });
+
+  it('a pending refund is settled by the webhooks: processed, or failed and put back', async () => {
+    rzp.refundMode = 'pending';
+    const ok = (await refund(10_000)).json();
+    const bad = (await refund(20_000)).json();
+    rzp.refundMode = 'processed';
+    expect([ok.status, bad.status]).toEqual(['PENDING', 'PENDING']);
+    const [rOk, rBad] = rzp.refunds.slice(-2);
+    await webhook('refund.processed', { refund: { entity: { ...rOk, status: 'processed' } } });
+    await webhook('refund.failed', { refund: { entity: { ...rBad, status: 'failed' } } });
+    await webhook('refund.failed', { refund: { entity: { ...rBad, status: 'failed' } } }); // re-sent: undone once only
+    expect(await h.db.refund.findUniqueOrThrow({ where: { id: ok.refundId }, select: { status: true } })).toEqual({ status: 'PROCESSED' });
+    expect(await h.db.refund.findUniqueOrThrow({ where: { id: bad.refundId }, select: { status: true } })).toEqual({ status: 'FAILED' });
+    expect(await state()).toEqual({ order: total - 60_000, payment: { status: 'PARTIALLY_REFUNDED', refundedPaise: 60_000 } });
+  });
+
+  it('the Razorpay key never failed auth', () => {
+    expect(rzp.badAuth).toBe(0);
+  });
+});

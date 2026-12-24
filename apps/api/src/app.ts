@@ -1,0 +1,85 @@
+import fastifyCookie from '@fastify/cookie';
+import fastifyHelmet from '@fastify/helmet';
+import { DynamicModule, Module, StandardSchemaValidationPipe } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { randomUUID } from 'node:crypto';
+import { AuthModule } from './auth/auth.module.js';
+import type { Env } from './config/env.js';
+import { CoreModule, type CoreOverrides } from './core/core.module.js';
+import { AllExceptionsFilter } from './core/exception.filter.js';
+import { LawyersModule } from './lawyers/lawyers.module.js';
+import { OrdersModule } from './orders/orders.module.js';
+import { PaymentsModule } from './payments/payments.module.js';
+import { CustomerController } from './portals/customer.controller.js';
+import { AdminController, HealthController, LawyerController } from './portals/staff.controllers.js';
+
+@Module({})
+export class AppModule {
+  static register(env: Env, overrides: CoreOverrides = {}): DynamicModule {
+    return {
+      module: AppModule,
+      imports: [
+        CoreModule.forRoot(env, overrides),
+        // Default: 120 requests a minute per IP; sensitive routes set stricter limits.
+        ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 120 }]),
+        AuthModule,
+        OrdersModule,
+        PaymentsModule,
+        LawyersModule,
+      ],
+      // The throttler guard is registered in AuthModule, right after the auth guard.
+      controllers: [HealthController, CustomerController, AdminController, LawyerController],
+    };
+  }
+}
+
+/** Builds the app (used by main.ts and by the end-to-end tests). */
+export async function createApp(env: Env, overrides: CoreOverrides = {}): Promise<NestFastifyApplication> {
+  const adapter = new FastifyAdapter({
+    trustProxy: true, // behind Caddy: req.ip is the real client
+    bodyLimit: 1_048_576, // 1 MB JSON; file uploads go straight to S3 with pre-signed URLs
+    requestIdHeader: false, // never trust a client-chosen request ID
+    genReqId: () => randomUUID(),
+    logger:
+      env.NODE_ENV === 'production'
+        ? {
+            level: 'info',
+            redact: {
+              paths: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'],
+              censor: '[redacted]',
+            },
+          }
+        : false,
+  });
+
+  const app = await NestFactory.create<NestFastifyApplication>(AppModule.register(env, overrides), adapter, {
+    logger: env.NODE_ENV === 'test' ? ['error', 'warn'] : undefined,
+    // keeps the exact request bytes for webhook signature checks (req.rawBody)
+    rawBody: true,
+  });
+
+  await app.register(fastifyCookie);
+  await app.register(fastifyHelmet, {
+    // JSON API: nothing may be framed or load sub-resources
+    contentSecurityPolicy: {
+      useDefaults: false,
+      directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"], baseUri: ["'none'"], formAction: ["'none'"] },
+    },
+    hsts: { maxAge: 31_536_000, includeSubDomains: true, preload: true },
+    crossOriginResourcePolicy: { policy: 'same-site' },
+  });
+  app.enableCors({
+    origin: [env.WEB_URL, env.ADMIN_URL, env.LAWYER_URL],
+    credentials: true,
+    methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+    allowedHeaders: ['Content-Type'],
+    maxAge: 600,
+  });
+  app.setGlobalPrefix('api');
+  app.useGlobalPipes(new StandardSchemaValidationPipe());
+  app.useGlobalFilters(new AllExceptionsFilter());
+  app.enableShutdownHooks();
+  return app;
+}

@@ -1,0 +1,28 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DocumentsAndLawyerWork",
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject",
+        "s3:GetObject",
+        "s3:DeleteObject"
+      ],
+      "Resource": [
+        "arn:aws:s3:::naamsaathi-documents/incoming/*",
+        "arn:aws:s3:::naamsaathi-documents/docs/*",
+        "arn:aws:s3:::naamsaathi-documents/tasks/*"
+      ]
+    },
+    {
+      "Sid": "DocumentsKey",
+      "Effect": "Allow",
+      "Action": [
+        "kms:GenerateDataKey",
+        "kms:Decrypt"
+      ],
+      "Resource": "arn:aws:kms:ap-south-1:ACCOUNT_ID:key/DOCUMENTS_KEY_ID"
+    }
+  ]
+}
