@@ -4,6 +4,7 @@ import { ENV, type Env } from '../config/env.js';
 
 export const OTP_QUEUE = 'otp-send';
 export const ORDER_UPDATE_QUEUE = 'order-update';
+export const RETENTION_QUEUE = 'retention';
 
 /**
  * pg-boss runs the background queue on our own PostgreSQL (schema "pgboss"): no Redis, no extra
@@ -56,6 +57,15 @@ export class QueueService implements OnModuleInit, OnApplicationShutdown {
       expireInSeconds: 60,
       retentionSeconds: 86_400,
       deleteAfterSeconds: 3_600,
+    });
+    // nightly clean-up (scheduled by RetentionService); one run at a time, may take a while
+    await this.boss.createQueue(RETENTION_QUEUE, {
+      policy: 'singleton',
+      retryLimit: 2,
+      retryDelay: 600,
+      expireInSeconds: 1_800,
+      retentionSeconds: 7 * 86_400,
+      deleteAfterSeconds: 7 * 86_400,
     });
   }
 

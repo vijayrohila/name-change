@@ -88,7 +88,7 @@ export class TasksService {
       }
       throw e;
     }
-    await this.notifications.lawyerUpdate(body.lawyerId, 'TASK_ASSIGNED', order.caseNumber);
+    await this.notifications.accountUpdate(body.lawyerId, 'TASK_ASSIGNED', order.caseNumber);
     return task;
   }
 
@@ -318,7 +318,7 @@ export class TasksService {
       await tx.orderEvent.create({ data: { orderId: t.orderId, type: action, isPublic: false, actorId: admin.id, actorRole: 'ADMIN', params: { taskId, ...meta } }, select: { id: true } });
       await this.audit(tx, admin.id, 'ADMIN', action, taskId, { orderId: t.orderId, ...meta });
     });
-    if (tellLawyer) await this.notifications.lawyerUpdate(t.lawyerId, tellLawyer, t.order.caseNumber);
+    if (tellLawyer) await this.notifications.accountUpdate(t.lawyerId, tellLawyer, t.order.caseNumber);
     return { id: taskId, status: data.status as TaskStatus };
   }
 

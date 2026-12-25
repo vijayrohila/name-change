@@ -12,6 +12,7 @@ import { AllExceptionsFilter } from './core/exception.filter.js';
 import { LawyersModule } from './lawyers/lawyers.module.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
+import { PrivacyModule } from './privacy/privacy.module.js';
 import { CustomerController } from './portals/customer.controller.js';
 import { AdminController, HealthController, LawyerController } from './portals/staff.controllers.js';
 
@@ -28,6 +29,7 @@ export class AppModule {
         OrdersModule,
         PaymentsModule,
         LawyersModule,
+        PrivacyModule,
       ],
       // The throttler guard is registered in AuthModule, right after the auth guard.
       controllers: [HealthController, CustomerController, AdminController, LawyerController],
@@ -69,6 +71,12 @@ export async function createApp(env: Env, overrides: CoreOverrides = {}): Promis
     },
     hsts: { maxAge: 31_536_000, includeSubDomains: true, preload: true },
     crossOriginResourcePolicy: { policy: 'same-site' },
+  });
+  // Responses carry personal data: never cache them (routes that may be cached, like the public
+  // catalogue, set their own Cache-Control).
+  app.getHttpAdapter().getInstance().addHook('onSend', async (_req, reply, payload) => {
+    if (!reply.hasHeader('cache-control')) void reply.header('cache-control', 'no-store');
+    return payload;
   });
   app.enableCors({
     origin: [env.WEB_URL, env.ADMIN_URL, env.LAWYER_URL],

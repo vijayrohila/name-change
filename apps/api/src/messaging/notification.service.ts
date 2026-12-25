@@ -5,7 +5,7 @@ import { PrismaService } from '../core/prisma.service.js';
 import { formatCaseNo } from '@naamsaathi/shared';
 import { Msg91Sms, type SmsSender } from './msg91.sms.js';
 import { deliverOtp, type OtpJob, type OtpPayload } from './otp-delivery.js';
-import { deliverOrderUpdate, type LawyerUpdate, type OrderUpdate, type OrderUpdateJob, type OrderUpdatePayload } from './order-updates.js';
+import { deliverOrderUpdate, type AccountUpdate, type OrderUpdate, type OrderUpdateJob, type OrderUpdatePayload } from './order-updates.js';
 import { ORDER_UPDATE_QUEUE, OTP_QUEUE, QueueService } from './queue.service.js';
 import { SesEmail, type EmailSender } from './ses.email.js';
 
@@ -78,13 +78,13 @@ export class NotificationService implements OnApplicationBootstrap {
    * email if they gave one). Called after the change is committed; it never fails the change
    * itself: a problem here is logged and the update is simply not sent.
    */
-  /** Email to a lawyer about their tasks or payouts (lawyers have no SMS template). Never throws. */
-  async lawyerUpdate(lawyerId: string, update: LawyerUpdate, caseNumber?: number): Promise<void> {
+  /** Email about an account: a lawyer's tasks or payouts, a customer's privacy request. Never throws. */
+  async accountUpdate(userId: string, update: AccountUpdate, caseNumber?: number): Promise<void> {
     try {
       if (!this.queue.enabled || !this.email) return;
-      const u = await this.prisma.db.user.findUnique({ where: { id: lawyerId }, select: { emailEnc: true, language: true, status: true } });
-      if (!u?.emailEnc || u.status !== 'ACTIVE') return;
-      const logRow = await this.prisma.db.notificationLog.create({ data: { userId: lawyerId, channel: 'EMAIL', template: `LAWYER_${update}`, status: 'QUEUED' }, select: { id: true } });
+      const u = await this.prisma.db.user.findUnique({ where: { id: userId }, select: { emailEnc: true, language: true, status: true, erasedAt: true } });
+      if (!u?.emailEnc || u.status !== 'ACTIVE' || u.erasedAt) return;
+      const logRow = await this.prisma.db.notificationLog.create({ data: { userId, channel: 'EMAIL', template: `ACCOUNT_${update}`, status: 'QUEUED' }, select: { id: true } });
       const payload: OrderUpdatePayload = {
         channel: 'EMAIL',
         to: this.crypto.decryptString(u.emailEnc, AAD.userEmail),
@@ -97,7 +97,7 @@ export class NotificationService implements OnApplicationBootstrap {
         payloadEnc: Buffer.from(this.crypto.encryptJson(payload, AAD.queuePayload)).toString('base64'),
       } satisfies OrderUpdateJob);
     } catch (e) {
-      this.log.error(`Lawyer update ${update} not queued: ${e instanceof Error ? e.name : 'error'}`);
+      this.log.error(`Account update ${update} not queued: ${e instanceof Error ? e.name : 'error'}`);
     }
   }
 

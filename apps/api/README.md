@@ -53,8 +53,17 @@ payment is exactly what the API charges.
      1 byte to 5 MB and the content type) and an encrypted upload token (15 min).
   2. The browser posts the file to S3.
   3. `documents` with the token → the API reads the file back, checks its **real type from its first
-     bytes** (JPG / PNG / PDF only), stores its SHA-256, moves it to `docs/<order>/<random>` and saves
-     the row. A wrong file is deleted at once.
+     bytes** (JPG / PNG / PDF only), scans it with ClamAV (when `CLAMAV_HOST` is set), removes
+     personal metadata from photos, stores the SHA-256 of what it keeps, moves it to
+     `docs/<order>/<random>` and saves the row. A wrong or infected file is deleted at once.
+- **Photo metadata:** without re-encoding (quality untouched, no native library): in a JPEG the GPS
+  block inside EXIF is zeroed (Orientation stays, so photos stay upright) and XMP, IPTC and comment
+  segments are dropped; in a PNG the text, EXIF and time chunks are dropped. A file that does not
+  parse cleanly is kept as it is. PDFs are not changed.
+- **Virus scan (optional):** clamd `INSTREAM` over TCP, the file never touches the disk. Off when
+  `CLAMAV_HOST` is empty (clamd needs about 1 GB RAM: a 4 GB server or a separate box). When it is
+  on it **fails closed**: if clamd cannot be reached the upload is refused with 503
+  `SCAN_UNAVAILABLE`; a match gives 400 `FILE_INFECTED`. The same applies to lawyers' result files.
 - **Review:** a new upload replaces one still waiting for review (`SUPERSEDED`). Verify/reject are
   audited; the rejection reason is stored encrypted and shown to the customer.
 - **Tracker moves by itself:** when every required document is uploaded the order leaves the
@@ -103,6 +112,55 @@ payment is exactly what the API charges.
 - **Payouts:** a payout takes the lawyer's APPROVED tasks of a period (Indian dates) not yet in a
   payout; each task joins exactly one payout (checked on real PostgreSQL with two overlapping
   payouts at once). Marking it paid records the UTR and emails the lawyer.
+
+## Privacy (DPDP Act 2023 + Rules 2025) and retention
+
+- **Consent** is as easy to withdraw as to give: one call each. Marketing is off unless given.
+  Withdrawing **processing** consent stops the work at once: unpaid orders are cancelled (their
+  documents queued for deletion), paid orders go on hold (`CONSENT_WITHDRAWN`), new orders are
+  refused, and an erasure request is opened for the team.
+- **Requests** (access, correction, erasure, nomination, grievance): details and answers stored
+  encrypted, due in 30 days (the Rules allow up to 90 for grievances), at most 5 open per customer.
+  The admin list is soonest-due first with an `overdue` flag; reading one is audited; answering
+  emails the customer.
+- **Access:** `GET /customer/privacy/export` gives the customer everything we hold, decrypted, as a
+  JSON file (audited).
+- **Erasure (admin):** refused while a paid order is open (finish or cancel/refund first). Removes
+  name, mobile, email, blind indexes, form answers, addresses, draft texts, lawyer briefs, consent IP
+  and device, request details, sessions; queues every file for deletion. **Payments stay** (tax
+  law; they hold no personal data). The mobile number can sign up again as a new account.
+- **Every response is `Cache-Control: no-store`** (except the public catalogue).
+- **Retention job** (pg-boss, every night 02:30 India time; or `npm run retention:run`): deletes
+  documents past `delete_after` (S3 object first, then the row; a failed S3 delete keeps the row for
+  the next night), lawyers' files of orders closed 90+ days or of erased customers, spent login
+  codes, old sessions, webhook records after 90 days and notification logs after 180 days.
+
+## GST invoices
+
+- **One tax invoice per captured payment** (an advance and its balance get one each), issued in
+  the same database transaction that records the payment. The number comes from a row-locked
+  counter per financial year (`invoice_counters`), so numbers are consecutive with no gaps
+  (CGST Rule 46): `NS/26-27/000001` (15 characters; the limit is 16). Extra payments that are
+  refunded get no invoice.
+- **Tax:** place of supply = the customer's state (an NRI is billed at our state); same state as
+  `SELLER_STATE_CODE` → CGST + SGST (half each), otherwise IGST. A part payment takes the order's
+  parts in proportion; rounding goes to the taxable value so the parts always equal what was paid.
+  Government fees (e.g. stamp value) are shown as a pure-agent reimbursement outside the taxable
+  value. CHECK constraints keep the parts adding up.
+- **What it said stays as it was:** seller and buyer details are stored with the invoice as an
+  encrypted snapshot; invoices are kept even after erasure (tax law).
+- **PDF on demand** (pdfkit, A4): seller with GSTIN, number and date, buyer and place of supply,
+  SAC, taxable value, tax, total, amount in words, reverse charge "No", payment reference.
+- **Credit notes** (CGST s.34, Rule 53) for refunds of invoiced payments, issued when the refund is
+  processed (the direct Razorpay answer or the `refund.processed` webhook, under the order lock, so
+  exactly one per refund). Own consecutive series `CN/26-27/000001` (`invoice_counters.series`),
+  "against invoice … dated …", the refund reason, and the invoice's tax kind. Part refunds are in
+  proportion; the refund that completes the invoice takes exactly what is left, so all credit notes
+  add up to the invoice to the paisa. A refused refund gets none; an extra (never invoiced) payment
+  gets none.
+- **Settings:** `SELLER_LEGAL_NAME`, `SELLER_GSTIN` (checked against `SELLER_STATE_CODE`),
+  `SELLER_ADDRESS`, `SELLER_STATE_CODE`, `INVOICE_SAC` (default 9982: confirm with the CA).
+  Required in production; without them (development) no invoice is issued.
 
 ## Payments (Razorpay)
 
@@ -179,6 +237,18 @@ Before going live, check in the MSG91 dashboard that the Flow template is DLT-ap
 | POST | `/api/lawyer/tasks/:id/result/upload-url` · `/result` | LAWYER | Upload the finished work (same checked S3 flow as documents) |
 | GET | `/api/lawyer/payouts` · `/api/lawyer/earnings` | LAWYER | Own payouts and totals |
 | POST | `/api/staff/password` | ADMIN, LAWYER | Change own password; other sessions end |
+| GET | `/api/customer/privacy` | CUSTOMER | Consents (active / history) and own data requests with answers |
+| POST | `/api/customer/privacy/consents/marketing` | CUSTOMER | Give or withdraw marketing consent `{ give }` |
+| POST | `/api/customer/privacy/consents/processing` · `/withdraw` | CUSTOMER | Give again / withdraw processing consent (work stops) |
+| POST | `/api/customer/privacy/requests` | CUSTOMER | Access, correction, erasure, nomination or grievance request |
+| GET | `/api/customer/privacy/export` | CUSTOMER | Download all my data as JSON (audited) |
+| GET | `/api/admin/data-requests?status=` · `/:id` | ADMIN | Requests, soonest due first / one with details (audited) |
+| POST | `/api/admin/data-requests/:id/respond` | ADMIN | Answer `{ response, close }`; the customer gets an email |
+| POST | `/api/admin/customers/:id/erase` | ADMIN | Erase a customer's personal data (audited) |
+| GET | `/api/customer/orders/:id/invoices` · `/api/customer/invoices/:id/pdf` | CUSTOMER | Own GST invoices; the PDF |
+| GET | `/api/admin/orders/:id/invoices` · `/api/admin/invoices/:id/pdf` | ADMIN | Invoices of an order; the PDF (audited) |
+| GET | `/api/customer/orders/:id/credit-notes` · `/api/customer/credit-notes/:id/pdf` | CUSTOMER | Own credit notes; the PDF |
+| GET | `/api/admin/orders/:id/credit-notes` · `/api/admin/credit-notes/:id/pdf` | ADMIN | Credit notes of an order; the PDF (audited) |
 | POST | `/api/customer/orders/:id/payments` | CUSTOMER | Start Razorpay Checkout: `FULL`, `ADVANCE` (50%) or `BALANCE` |
 | POST | `/api/customer/orders/:id/payments/verify` | CUSTOMER | Checkout's success handler: signature + Razorpay check |
 | POST | `/api/webhooks/razorpay` | webhook signature | Razorpay events (captured, failed, order paid, refunds) |
@@ -206,9 +276,8 @@ Before going live, check in the MSG91 dashboard that the Flow template is DLT-ap
 
 - AWS KMS unwrapping of the data key (today the key comes from `.env`); needs the AWS account.
 - A WhatsApp OTP provider (today WhatsApp falls back to SMS).
-- GST invoice (number series + PDF) for each captured payment; payment receipts by SMS/email.
+- Emailing the invoice / credit note PDF with the payment message; a digital signature (DSC) on the PDFs; a GST report export (GSTR-1) for the CA.
 - A daily check that matches our payments with Razorpay's settlement report.
-- Draft as PDF (generated from the approved text, ready to print); the retention job that deletes documents when `delete_after` passes.
-- Image metadata (EXIF) stripping and virus scan of uploads.
-- Consent withdrawal and data-request (DPDP rights) endpoints, admin editing of the catalogue, admin users list.
+- Draft as PDF (generated from the approved text, ready to print).
+- Nomination handling beyond the request itself (who may act for the customer), admin editing of the catalogue, admin users list.
 - A forced password change on a lawyer's first login (today it is asked for, not enforced).

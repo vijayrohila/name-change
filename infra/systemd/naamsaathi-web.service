@@ -1,0 +1,35 @@
+# /etc/systemd/system/naamsaathi-web.service
+# The customer website (Next.js standalone server).
+[Unit]
+Description=NaamSaathi website
+After=network-online.target naamsaathi-api.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=naamsaathi
+Group=naamsaathi
+WorkingDirectory=/srv/naamsaathi/apps/web/.next/standalone/apps/web
+EnvironmentFile=/srv/naamsaathi/.env
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=HOSTNAME=127.0.0.1
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryMax=600M
+# the only place the website writes: Next.js data cache
+ReadWritePaths=/srv/naamsaathi/apps/web/.next/standalone/apps/web/.next/cache
+
+[Install]
+WantedBy=multi-user.target

@@ -54,7 +54,6 @@ beforeAll(async () => {
   await h.db.order.update({ where: { id: orderId }, data: { state: 'IN_PROGRESS', stageKey: 'DRAFT_APPROVED', stageIndex: 3 } });
   const draft = (await adminCall('POST', `orders/${orderId}/drafts`, { kind: 'affidavit', body: 'I, PRIYA KUMARI, have changed my name to PRIYA SHARMA. Sworn at Lucknow.' })).json();
   await h.call('POST', `/api/customer/orders/${orderId}/drafts/${draft.id}/approve`, { cookie: priya });
-  await h.call('PATCH', '/api/customer/me', { cookie: priya }); // no-op; keeps the customer session warm
   await h.db.user.updateMany({ where: { role: 'CUSTOMER' }, data: { emailEnc: h.crypto.encryptString('priya@example.com', AAD.userEmail) } });
 });
 

@@ -495,10 +495,83 @@ model Payment {
 
   order   Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
   refunds Refund[]
+  invoice Invoice?
 
   @@index([orderId, createdAt])
   @@index([status, createdAt])
   @@map("payments")
+}
+
+/// GST tax invoice, one per captured payment (CGST Rule 46). Issued in the same transaction that
+/// records the payment, so numbers have no gaps. Kept for 8 years (tax law), even after erasure.
+model Invoice {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  paymentId          String   @unique @map("payment_id") @db.Uuid
+  orderId            String   @map("order_id") @db.Uuid
+  /// e.g. NS/26-27/000001: consecutive within a financial year, at most 16 characters
+  invoiceNo          String   @unique @map("invoice_no") @db.VarChar(16)
+  /// financial year it belongs to, e.g. "2026-27"
+  financialYear      String   @map("financial_year") @db.VarChar(7)
+  seq                Int
+  issuedAt           DateTime @default(now()) @map("issued_at") @db.Timestamptz(6)
+  /// two-digit GST state code of the place of supply, e.g. "07" (Delhi)
+  placeOfSupply      String   @map("place_of_supply") @db.Char(2)
+  taxablePaise       Int      @map("taxable_paise")
+  cgstPaise          Int      @default(0) @map("cgst_paise")
+  sgstPaise          Int      @default(0) @map("sgst_paise")
+  igstPaise          Int      @default(0) @map("igst_paise")
+  /// government fees collected as a pure agent (e.g. stamp value): not part of the taxable value
+  reimbursementPaise Int      @default(0) @map("reimbursement_paise")
+  totalPaise         Int      @map("total_paise")
+  /// encrypted JSON: seller and buyer details, line text, SAC, payment reference (as at issue)
+  snapshotEnc        Bytes    @map("snapshot_enc")
+
+  payment     Payment      @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  creditNotes CreditNote[]
+
+  @@unique([financialYear, seq])
+  @@index([orderId])
+  @@index([issuedAt])
+  @@map("invoices")
+}
+
+/// Last number used per series ("INV" invoices, "CN" credit notes) and financial year (row-locked while issuing).
+model InvoiceCounter {
+  series        String @default("INV") @db.VarChar(3)
+  financialYear String @map("financial_year") @db.VarChar(7)
+  lastSeq       Int    @default(0) @map("last_seq")
+
+  @@id([series, financialYear])
+  @@map("invoice_counters")
+}
+
+/// GST credit note for a processed refund of an invoiced payment (CGST Act s.34, Rule 53).
+/// Refers to the original invoice; numbered in its own consecutive series per financial year.
+model CreditNote {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  refundId           String   @unique @map("refund_id") @db.Uuid
+  invoiceId          String   @map("invoice_id") @db.Uuid
+  orderId            String   @map("order_id") @db.Uuid
+  /// e.g. CN/26-27/000001
+  creditNoteNo       String   @unique @map("credit_note_no") @db.VarChar(16)
+  financialYear      String   @map("financial_year") @db.VarChar(7)
+  seq                Int
+  issuedAt           DateTime @default(now()) @map("issued_at") @db.Timestamptz(6)
+  taxablePaise       Int      @map("taxable_paise")
+  cgstPaise          Int      @default(0) @map("cgst_paise")
+  sgstPaise          Int      @default(0) @map("sgst_paise")
+  igstPaise          Int      @default(0) @map("igst_paise")
+  reimbursementPaise Int      @default(0) @map("reimbursement_paise")
+  totalPaise         Int      @map("total_paise")
+  /// encrypted JSON: the invoice snapshot plus original number, date and the refund reason
+  snapshotEnc        Bytes    @map("snapshot_enc")
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@unique([financialYear, seq])
+  @@index([orderId])
+  @@index([invoiceId])
+  @@map("credit_notes")
 }
 
 model Refund {

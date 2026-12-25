@@ -329,3 +329,70 @@ describe('review and tracker', () => {
     expect((await upload(priya, orderId, 'photos', JPEG)).json().code).toBe('ORDER_CLOSED');
   });
 });
+
+describe('upload safety: photo location removed, virus scan', () => {
+  /** A JPEG whose EXIF holds Orientation=6 and a GPS latitude (offsets inside the TIFF block). */
+  function gpsJpeg(): Buffer {
+    const t = Buffer.alloc(120);
+    t.write('II', 0, 'latin1');
+    t.writeUInt16LE(42, 2); t.writeUInt32LE(8, 4); t.writeUInt16LE(2, 8);
+    t.writeUInt16LE(0x0112, 10); t.writeUInt16LE(3, 12); t.writeUInt32LE(1, 14); t.writeUInt16LE(6, 18);
+    t.writeUInt16LE(0x8825, 22); t.writeUInt16LE(4, 24); t.writeUInt32LE(1, 26); t.writeUInt32LE(38, 30);
+    t.writeUInt16LE(1, 38);
+    t.writeUInt16LE(0x0002, 40); t.writeUInt16LE(5, 42); t.writeUInt32LE(3, 44); t.writeUInt32LE(56, 48);
+    for (let k = 0; k < 6; k++) t.writeUInt32LE(28 + k, 56 + k * 4);
+    const exif = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), t]);
+    const head = Buffer.from([0xff, 0xe1, 0, 0]);
+    head.writeUInt16BE(exif.length + 2, 2);
+    const com = Buffer.concat([Buffer.from([0xff, 0xfe, 0, 15]), Buffer.from('home address!', 'latin1')]);
+    return Buffer.concat([Buffer.from([0xff, 0xd8]), head, exif, com, Buffer.from([0xff, 0xda, 0, 4, 1, 2, 9, 9, 0xff, 0xd9])]);
+  }
+
+  it('stores the photo without its location or comment, hashed as stored', async () => {
+    const customer = await customerLogin(h, '9555500077');
+    const id = (await h.call('POST', '/api/customer/orders', { cookie: customer, body: gazetteOrder() })).json().id;
+    const src = gpsJpeg();
+    const res = await upload(customer, id, 'photos', src, 'image/jpeg', 'selfie.jpg');
+    expect(res.statusCode).toBe(201);
+    const doc = await h.db.document.findFirstOrThrow({ where: { orderId: id }, select: { s3Key: true, sha256: true, sizeBytes: true } });
+    const stored = h.storage.objects.get(doc.s3Key)!;
+    expect(stored.includes(Buffer.from('home address!'))).toBe(false);
+    const tiff = stored.subarray(stored.indexOf('Exif\0\0', 0, 'latin1') + 6);
+    expect(tiff.readUInt16LE(18)).toBe(6); // still upright
+    expect(tiff.subarray(38, 80).every((b) => b === 0)).toBe(true); // no GPS
+    expect(doc.sizeBytes).toBe(stored.length);
+    const { createHash } = await import('node:crypto');
+    expect(Buffer.from(doc.sha256).equals(createHash('sha256').update(stored).digest())).toBe(true);
+    expect([...h.storage.objects.keys()].some((k) => k.startsWith('incoming/'))).toBe(false);
+  });
+
+  it('with clamd set: infected files are refused, and nothing is kept while the scanner is down', async () => {
+    const { createServer } = await import('node:net');
+    const { UploadFlow } = await import('../src/storage/upload-flow.js');
+    const clamd = createServer((sock) => {
+      let buf = Buffer.alloc(0);
+      sock.on('data', (d) => {
+        buf = Buffer.concat([buf, d as Buffer]);
+        if (buf.subarray(-4).readUInt32BE(0) === 0 && buf.length > 14) sock.end(buf.includes('EICAR') ? 'stream: Eicar-Test-Signature FOUND\0' : 'stream: OK\0');
+      });
+    });
+    await new Promise<void>((r) => clamd.listen(0, '127.0.0.1', () => r()));
+    const port = (clamd.address() as { port: number }).port;
+    const O1 = '00000000-0000-4000-8000-0000000000a1';
+    const U1 = '00000000-0000-4000-8000-0000000000b1';
+    const flow = new UploadFlow(h.crypto, h.storage, { CLAMAV_HOST: '127.0.0.1', CLAMAV_PORT: port } as never);
+    const send = async (bytes: Buffer, mimeType: 'application/pdf') => {
+      const b = await flow.begin({ scope: 'doc', refId: O1, userId: U1, key: 'k', mimeType, fileName: 'f.pdf' });
+      h.storage.browserUpload(b.upload, bytes);
+      return flow.receive(flow.open(b.uploadToken, { scope: 'doc', refId: O1, userId: U1 }));
+    };
+    try {
+      await expect(send(Buffer.from('%PDF-1.4 X5O EICAR-STANDARD-ANTIVIRUS-TEST'), 'application/pdf')).rejects.toMatchObject({ response: { code: 'FILE_INFECTED' } });
+      expect((await send(PDF, 'application/pdf')).key).toMatch(new RegExp(`^docs/${O1}/`));
+    } finally {
+      await new Promise<void>((r) => clamd.close(() => r()));
+    }
+    await expect(send(PDF, 'application/pdf')).rejects.toMatchObject({ response: { code: 'SCAN_UNAVAILABLE' } });
+    expect([...h.storage.objects.keys()].some((k) => k.startsWith('incoming/'))).toBe(false);
+  });
+});

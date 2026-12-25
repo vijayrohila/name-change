@@ -37,6 +37,10 @@ export const AAD = {
   draftChangeRequest: 'drafts.change_request',
   taskBrief: 'lawyer_tasks.brief',
   lawyerBank: 'lawyer_profiles.bank_details',
+  invoiceSnapshot: 'invoices.snapshot',
+  creditNoteSnapshot: 'credit_notes.snapshot',
+  dataRequestDetails: 'data_requests.details',
+  dataRequestResponse: 'data_requests.response',
   /** short-lived token that ties an S3 upload to one order and checklist item */
   uploadToken: 'upload.token',
 } as const;

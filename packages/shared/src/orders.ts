@@ -76,8 +76,8 @@ export type RequestDraftChanges = z.infer<typeof requestDraftChangesSchema>;
 
 // ───────────── Admin order actions (reasons are codes, so timelines hold no free text) ─────────────
 
-export const HOLD_REASONS = ['WAITING_FOR_CUSTOMER', 'WAITING_FOR_GOVERNMENT', 'DOCUMENT_PROBLEM', 'PAYMENT_PROBLEM', 'OTHER'] as const;
-export const CANCEL_REASONS = ['CUSTOMER_REQUEST', 'NOT_ELIGIBLE', 'DUPLICATE_ORDER', 'NO_RESPONSE', 'OTHER'] as const;
+export const HOLD_REASONS = ['WAITING_FOR_CUSTOMER', 'WAITING_FOR_GOVERNMENT', 'DOCUMENT_PROBLEM', 'PAYMENT_PROBLEM', 'CONSENT_WITHDRAWN', 'OTHER'] as const;
+export const CANCEL_REASONS = ['CUSTOMER_REQUEST', 'NOT_ELIGIBLE', 'DUPLICATE_ORDER', 'NO_RESPONSE', 'CONSENT_WITHDRAWN', 'OTHER'] as const;
 
 export const advanceStageSchema = z.strictObject({
   /** the stage the admin sees now; a stale screen (or a double click) cannot skip two stages */
@@ -96,3 +96,15 @@ export const rejectDocumentSchema = z.strictObject({
   reason: z.string().trim().min(3).max(300),
 });
 export type RejectDocument = z.infer<typeof rejectDocumentSchema>;
+
+// ───────────── Customer profile ─────────────
+
+/** Name and email for invoices and email updates (the mobile number is the login and does not change here). */
+export const updateProfileSchema = z
+  .strictObject({
+    name: z.string().trim().min(2).max(100).optional(),
+    email: z.string().trim().toLowerCase().max(254).pipe(z.email()).optional(),
+    language: z.enum(['EN', 'HI']).optional(),
+  })
+  .refine((p) => p.name !== undefined || p.email !== undefined || p.language !== undefined, 'Nothing to update');
+export type UpdateProfile = z.infer<typeof updateProfileSchema>;

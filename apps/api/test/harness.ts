@@ -70,7 +70,7 @@ export async function startHarness(port: number, extraEnv: Record<string, string
   const sent: Harness['sent'] = [];
   const updates: Harness['updates'] = [];
   const storage = new MemoryStorage();
-  const app = await createApp(env, { notifications: { sendOtp: async (m) => void sent.push(m), orderUpdate: async (id, u) => void updates.push([id, u]), lawyerUpdate: async (id, u) => void updates.push([id, u]) }, storage });
+  const app = await createApp(env, { notifications: { sendOtp: async (m) => void sent.push(m), orderUpdate: async (id, u) => void updates.push([id, u]), accountUpdate: async (id, u) => void updates.push([id, u]) }, storage });
   await app.init();
   await app.getHttpAdapter().getInstance().ready();
 
@@ -103,6 +103,7 @@ export async function startHarness(port: number, extraEnv: Record<string, string
 
 /** Signs a customer up (or in) by mobile OTP and returns the access-cookie header. */
 export async function customerLogin(h: Harness, mobile: string): Promise<string> {
+  await h.db.otpChallenge.deleteMany({}); // skip the resend cooldown, as if time had passed
   const otp = await h.call('POST', '/api/auth/customer/otp', { body: { mobile } });
   if (otp.statusCode !== 200) throw new Error(`otp ${otp.statusCode}`);
   const code = h.sent.at(-1)!.code;

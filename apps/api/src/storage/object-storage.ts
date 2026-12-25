@@ -29,6 +29,9 @@ export abstract class ObjectStorage {
   /** The whole object, or null when it does not exist. Throws ObjectTooLargeError above maxBytes. */
   abstract read(key: string, maxBytes: number): Promise<Buffer | null>;
 
+  /** Write bytes to a key (used for files we cleaned, e.g. location data removed from a photo). */
+  abstract put(key: string, bytes: Buffer, contentType: string): Promise<void>;
+
   /** Copy to a new key, then delete the old one. */
   abstract move(from: string, to: string): Promise<void>;
 

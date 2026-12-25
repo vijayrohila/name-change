@@ -5,6 +5,7 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { seedCatalogue } from '../src/catalogue/seed.js';
 import { AAD } from '../src/core/crypto.service.js';
+import { financialYear } from '../src/invoices/gst.js';
 import type { PresignedUpload } from '../src/storage/object-storage.js';
 import { FakeRazorpay } from './fake-razorpay.js';
 import { adminLogin, customerLogin, startHarness, type Harness } from './harness.js';
@@ -49,7 +50,7 @@ const paymentEntity = (p: { razorpayOrderId: string; razorpayPaymentId: string }
 
 beforeAll(async () => {
   const base = await rzp.start();
-  h = await startHarness(54_332, { RAZORPAY_KEY_ID: KEY_ID, RAZORPAY_KEY_SECRET: KEY_SECRET, RAZORPAY_WEBHOOK_SECRET: WEBHOOK_SECRET, RAZORPAY_BASE_URL: base });
+  h = await startHarness(54_332, { RAZORPAY_KEY_ID: KEY_ID, RAZORPAY_KEY_SECRET: KEY_SECRET, RAZORPAY_WEBHOOK_SECRET: WEBHOOK_SECRET, RAZORPAY_BASE_URL: base, SELLER_LEGAL_NAME: 'NaamSaathi Legal Services Pvt Ltd', SELLER_GSTIN: '07ABCDE1234F1Z5', SELLER_ADDRESS: '12 Connaught Place, New Delhi 110001', SELLER_STATE_CODE: 'DL' });
   await seedCatalogue(h.db);
   priya = await customerLogin(h, '9876543210');
   other = await customerLogin(h, '9123456780');
@@ -289,5 +290,147 @@ describe('refunds (admin)', () => {
 
   it('the Razorpay key never failed auth', () => {
     expect(rzp.badAuth).toBe(0);
+  });
+});
+
+describe('GST invoices', () => {
+  // a fresh customer: the earlier tests used up the first one's checkout rate limit
+  let buyer = '';
+  beforeAll(async () => {
+    buyer = await customerLogin(h, '9555500001');
+  });
+  const fyPrefix = () => { const fy = financialYear(new Date()); return `NS/${fy.slice(2, 4)}-${fy.slice(5, 7)}/`; };
+  const orderIn = async (stateCode: string, planCode = 'basic') =>
+    (await h.call('POST', '/api/customer/orders', {
+      cookie: buyer,
+      body: { serviceId: 'gazette', planCode, caseType: 'adult', stateCode, answers: { oldName: 'Priya Kumari', newName: 'Priya Sharma' } },
+    })).json() as { id: string; price: { totalPaise: number } };
+  const invoicesOf = async (orderId: string) => (await h.call('GET', `/api/customer/orders/${orderId}/invoices`, { cookie: buyer })).json() as { id: string; invoiceNo: string; totalPaise: number }[];
+
+  it('a payment in our state gets a numbered invoice with CGST + SGST', async () => {
+    const o = await orderIn('DL');
+    const c = (await checkout(o.id, 'FULL', randomUUID(), buyer)).json();
+    await verify(o.id, customerPays(c.razorpayOrderId), buyer);
+    const list = await invoicesOf(o.id);
+    expect(list).toHaveLength(1);
+    expect(list[0]!.invoiceNo.startsWith(fyPrefix())).toBe(true);
+    expect(list[0]!.totalPaise).toBe(o.price.totalPaise);
+    const row = await h.db.invoice.findUniqueOrThrow({ where: { id: list[0]!.id }, select: { placeOfSupply: true, cgstPaise: true, sgstPaise: true, igstPaise: true, taxablePaise: true, snapshotEnc: true } });
+    expect(row).toMatchObject({ placeOfSupply: '07', igstPaise: 0, taxablePaise: 399_900, cgstPaise: 35_991, sgstPaise: 35_991 });
+    expect(Buffer.from(row.snapshotEnc).includes(Buffer.from('Connaught'))).toBe(false); // stored encrypted
+  });
+
+  it('another state gets IGST', async () => {
+    const o = await orderIn('MH');
+    const c = (await checkout(o.id, 'FULL', randomUUID(), buyer)).json();
+    await verify(o.id, customerPays(c.razorpayOrderId), buyer);
+    const [inv] = await invoicesOf(o.id);
+    expect(await h.db.invoice.findUniqueOrThrow({ where: { id: inv!.id }, select: { placeOfSupply: true, igstPaise: true, cgstPaise: true } })).toEqual({ placeOfSupply: '27', igstPaise: 71_982, cgstPaise: 0 });
+  });
+
+  it('an advance and the balance get one invoice each, adding up to the order', async () => {
+    const o = await orderIn('DL', 'standard');
+    await verify(o.id, customerPays((await checkout(o.id, 'ADVANCE', randomUUID(), buyer)).json().razorpayOrderId), buyer);
+    await verify(o.id, customerPays((await checkout(o.id, 'BALANCE', randomUUID(), buyer)).json().razorpayOrderId), buyer);
+    const list = await invoicesOf(o.id);
+    expect(list).toHaveLength(2);
+    expect(list[0]!.totalPaise + list[1]!.totalPaise).toBe(o.price.totalPaise);
+  });
+
+  it('an extra (second) payment gets no invoice: it is refunded instead', async () => {
+    const o = await orderIn('DL');
+    const first = (await checkout(o.id, 'FULL', randomUUID(), buyer)).json();
+    const second = (await checkout(o.id, 'FULL', randomUUID(), buyer)).json();
+    await verify(o.id, customerPays(first.razorpayOrderId), buyer);
+    await webhook('payment.captured', paymentEntity(customerPays(second.razorpayOrderId)));
+    expect(await invoicesOf(o.id)).toHaveLength(1);
+  });
+
+  it('numbers run 1, 2, 3 … with no gaps', async () => {
+    const all = await h.db.invoice.findMany({ where: { financialYear: financialYear(new Date()) }, orderBy: { seq: 'asc' }, select: { seq: true, invoiceNo: true } });
+    expect(all.map((i) => i.seq)).toEqual(all.map((_, i) => i + 1));
+    expect(all.every((i) => i.invoiceNo.length <= 16)).toBe(true);
+  });
+
+  it('the PDF: to its owner and the admin (audited), never to another customer', async () => {
+    const o = await orderIn('DL');
+    await verify(o.id, customerPays((await checkout(o.id, 'FULL', randomUUID(), buyer)).json().razorpayOrderId), buyer);
+    const [inv] = await invoicesOf(o.id);
+    const res = await h.call('GET', `/api/customer/invoices/${inv!.id}/pdf`, { cookie: buyer });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toBe('application/pdf');
+    expect(res.headers['content-disposition']).toMatch(/^attachment; filename="NS-\d\d-\d\d-\d{6}\.pdf"$/);
+    expect(res.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+    expect((await h.call('GET', `/api/customer/invoices/${inv!.id}/pdf`, { cookie: other })).statusCode).toBe(404);
+    expect((await h.call('GET', `/api/customer/orders/${o.id}/invoices`, { cookie: other })).statusCode).toBe(404);
+    expect((await h.call('GET', `/api/admin/invoices/${inv!.id}/pdf`, { cookie: admin.cookie })).statusCode).toBe(200);
+    expect(await h.db.auditLog.count({ where: { action: 'INVOICE_VIEWED', entityId: inv!.id } })).toBe(1);
+  });
+});
+
+describe('GST credit notes', () => {
+  let buyer = '';
+  let buyerOrderId = '';
+  beforeAll(async () => {
+    buyer = await customerLogin(h, '9555500002');
+  });
+  const paidOrder = async () => {
+    const o = (await h.call('POST', '/api/customer/orders', {
+      cookie: buyer,
+      body: { serviceId: 'gazette', planCode: 'basic', caseType: 'adult', stateCode: 'DL', answers: { oldName: 'Priya Kumari', newName: 'Priya Sharma' } },
+    })).json() as { id: string; price: { totalPaise: number } };
+    const c = (await checkout(o.id, 'FULL', randomUUID(), buyer)).json();
+    await verify(o.id, customerPays(c.razorpayOrderId), buyer);
+    const payment = await h.db.payment.findFirstOrThrow({ where: { razorpayOrderId: c.razorpayOrderId }, select: { id: true } });
+    const invoice = await h.db.invoice.findUniqueOrThrow({ where: { paymentId: payment.id } });
+    return { o, paymentId: payment.id, invoice };
+  };
+  const refund = (paymentId: string, amountPaise: number) =>
+    h.call('POST', `/api/admin/payments/${paymentId}/refund`, { cookie: admin.cookie, body: { amountPaise, reason: 'Customer cancelled before work started' } });
+  const notesOf = async (orderId: string) => (await h.call('GET', `/api/customer/orders/${orderId}/credit-notes`, { cookie: buyer })).json() as { id: string; creditNoteNo: string; totalPaise: number; invoiceId: string }[];
+
+  it('a processed refund gets a credit note against its invoice; part refunds add up to the invoice exactly', async () => {
+    rzp.refundMode = 'processed';
+    const { o, paymentId, invoice } = await paidOrder();
+    expect((await refund(paymentId, 100_000)).json().status).toBe('PROCESSED');
+    let notes = await notesOf(o.id);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatchObject({ totalPaise: 100_000, invoiceId: invoice.id });
+    expect(notes[0]!.creditNoteNo).toMatch(/^CN\/\d\d-\d\d\/\d{6}$/);
+
+    await refund(paymentId, invoice.totalPaise - 100_000);
+    notes = await notesOf(o.id);
+    expect(notes).toHaveLength(2);
+    const sum = await h.db.creditNote.aggregate({ where: { invoiceId: invoice.id }, _sum: { taxablePaise: true, cgstPaise: true, sgstPaise: true, igstPaise: true, totalPaise: true } });
+    expect(sum._sum).toEqual({ taxablePaise: invoice.taxablePaise, cgstPaise: invoice.cgstPaise, sgstPaise: invoice.sgstPaise, igstPaise: invoice.igstPaise, totalPaise: invoice.totalPaise });
+  });
+
+  it('a refused refund gets none; a pending one gets it when the webhook says processed (once, even if re-sent)', async () => {
+    const { o, paymentId } = await paidOrder();
+    buyerOrderId = o.id;
+    rzp.refundMode = 'refuse';
+    await refund(paymentId, 10_000);
+    expect(await notesOf(o.id)).toHaveLength(0);
+    rzp.refundMode = 'pending';
+    expect((await refund(paymentId, 20_000)).json().status).toBe('PENDING');
+    expect(await notesOf(o.id)).toHaveLength(0);
+    const r = rzp.refunds.at(-1)!;
+    await webhook('refund.processed', { refund: { entity: { ...r, status: 'processed' } } });
+    await webhook('refund.processed', { refund: { entity: { ...r, status: 'processed' } } });
+    rzp.refundMode = 'processed';
+    expect((await notesOf(o.id)).map((n) => n.totalPaise)).toEqual([20_000]);
+  });
+
+  it('credit note numbers run 1, 2, 3 … in their own series; the PDF to its owner and the admin only', async () => {
+    const all = await h.db.creditNote.findMany({ orderBy: { seq: 'asc' }, select: { seq: true, creditNoteNo: true, id: true, orderId: true } });
+    expect(all.map((n) => n.seq)).toEqual(all.map((_, i) => i + 1));
+    const one = (await notesOf(buyerOrderId))[0]!; // one of this customer's own
+    const res = await h.call('GET', `/api/customer/credit-notes/${one.id}/pdf`, { cookie: buyer });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toBe('application/pdf');
+    expect(res.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+    expect((await h.call('GET', `/api/customer/credit-notes/${one.id}/pdf`, { cookie: other })).statusCode).toBe(404);
+    expect((await h.call('GET', `/api/admin/credit-notes/${one.id}/pdf`, { cookie: admin.cookie })).statusCode).toBe(200);
+    expect(await h.db.auditLog.count({ where: { action: 'CREDIT_NOTE_VIEWED', entityId: one.id } })).toBe(1);
   });
 });

@@ -112,6 +112,16 @@ describe('customer sign-up and login (mobile OTP)', () => {
     expect(res.json()).toMatchObject({ mobile: '+919876543210', language: 'HI' });
   });
 
+  it('saves name and email encrypted; refuses anything else', async () => {
+    const cookie = jar({ ns_at: session.ns_at! });
+    const res = await h.call('PATCH', '/api/customer/me', { cookie, body: { name: ' Priya Sharma ', email: 'Priya@Example.com' } });
+    expect(res.json()).toMatchObject({ name: 'Priya Sharma', email: 'priya@example.com', mobile: '+919876543210' });
+    const row = await db.user.findFirstOrThrow({ where: { role: 'CUSTOMER' }, select: { nameEnc: true, emailEnc: true } });
+    expect(Buffer.from(row.nameEnc!).includes(Buffer.from('Priya'))).toBe(false);
+    expect((await h.call('PATCH', '/api/customer/me', { cookie, body: { mobile: '9000000000' } })).statusCode).toBe(400);
+    expect((await h.call('PATCH', '/api/customer/me', { cookie, body: {} })).statusCode).toBe(400);
+  });
+
   it('keeps customers out of the admin and lawyer panels', async () => {
     expect((await call('GET', '/api/admin/me', { cookie: jar({ ns_at: session.ns_at! }) })).statusCode).toBe(403);
     expect((await call('GET', '/api/lawyer/me', { cookie: jar({ ns_at: session.ns_at! }) })).statusCode).toBe(403);

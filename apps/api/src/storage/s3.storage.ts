@@ -2,6 +2,7 @@ import {
   CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
+  PutObjectCommand,
   S3Client,
   type S3ClientConfig,
 } from '@aws-sdk/client-s3';
@@ -81,6 +82,12 @@ export class S3Storage extends ObjectStorage {
     }
   }
 
+  async put(key: string, bytes: Buffer, contentType: string): Promise<void> {
+    assertKey(key);
+    // encryption at rest: the bucket's default SSE-KMS
+    await this.client.send(new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: bytes, ContentType: contentType, ContentLength: bytes.byteLength }));
+  }
+
   async move(from: string, to: string): Promise<void> {
     assertKey(from);
     assertKey(to);
@@ -122,6 +129,9 @@ class UnconfiguredStorage extends ObjectStorage {
     this.fail();
   }
   async read(): Promise<Buffer | null> {
+    this.fail();
+  }
+  async put(): Promise<void> {
     this.fail();
   }
   async move(): Promise<void> {

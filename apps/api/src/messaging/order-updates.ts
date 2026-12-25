@@ -49,27 +49,38 @@ export const ORDER_UPDATES = {
   },
 } as const;
 
-/** Emails to lawyers (lawyer panel). */
-export const LAWYER_UPDATES = {
+export const LAWYER_PANEL_LINK = 'https://lawyer.naamsaathi.com';
+export const PRIVACY_LINK = 'https://naamsaathi.com/my-orders/privacy';
+
+/** Email-only updates about an account (lawyers' tasks and payouts; customers' privacy requests). */
+export const ACCOUNT_UPDATES = {
   TASK_ASSIGNED: {
+    link: LAWYER_PANEL_LINK,
     en: 'A new task has been sent to you. Please accept or decline it in your panel.',
     hi: 'आपको एक नया काम भेजा गया है। कृपया पैनल में स्वीकार या अस्वीकार करें।',
   },
   TASK_RETURNED: {
+    link: LAWYER_PANEL_LINK,
     en: 'Your submitted work was returned. The reason is in your panel; please upload it again.',
     hi: 'आपका जमा किया गया काम लौटाया गया है। कारण पैनल में है; कृपया फिर से अपलोड करें।',
   },
   TASK_CANCELLED: {
+    link: LAWYER_PANEL_LINK,
     en: 'A task sent to you has been cancelled. No further work is needed on it.',
     hi: 'आपको भेजा गया एक काम रद्द कर दिया गया है। उस पर आगे काम की ज़रूरत नहीं है।',
   },
   PAYOUT_PAID: {
+    link: LAWYER_PANEL_LINK,
     en: 'Your payout has been transferred. The bank reference is in your panel.',
     hi: 'आपका भुगतान भेज दिया गया है। बैंक रेफ़रेंस पैनल में है।',
   },
+  DATA_REQUEST_ANSWERED: {
+    link: PRIVACY_LINK,
+    en: 'We have answered your privacy request. Please see the answer in My orders → Privacy.',
+    hi: 'हमने आपके प्राइवेसी अनुरोध का जवाब दे दिया है। जवाब "मेरे ऑर्डर → प्राइवेसी" में देखें।',
+  },
 } as const;
-export type LawyerUpdate = keyof typeof LAWYER_UPDATES;
-export const LAWYER_PANEL_LINK = 'https://lawyer.naamsaathi.com';
+export type AccountUpdate = keyof typeof ACCOUNT_UPDATES;
 export type OrderUpdate = keyof typeof ORDER_UPDATES;
 
 export const ORDERS_LINK = 'https://naamsaathi.com/my-orders';
@@ -84,11 +95,11 @@ export interface OrderUpdatePayload {
   channel: 'SMS' | 'EMAIL';
   to: string;
   caseNo: string;
-  update: OrderUpdate | LawyerUpdate;
+  update: OrderUpdate | AccountUpdate;
   language: 'EN' | 'HI';
 }
 
-const isLawyerUpdate = (u: OrderUpdate | LawyerUpdate): u is LawyerUpdate => u in LAWYER_UPDATES;
+const isAccountUpdate = (u: OrderUpdate | AccountUpdate): u is AccountUpdate => u in ACCOUNT_UPDATES;
 
 export interface OrderUpdateDeps {
   decrypt: (payloadEnc: string) => OrderUpdatePayload;
@@ -100,9 +111,9 @@ export interface OrderUpdateDeps {
 }
 
 export function emailFor(p: Pick<OrderUpdatePayload, 'caseNo' | 'update' | 'language'>): { subject: string; text: string } {
-  const lawyer = isLawyerUpdate(p.update);
-  const m = lawyer ? LAWYER_UPDATES[p.update as LawyerUpdate] : ORDER_UPDATES[p.update as OrderUpdate];
-  const link = lawyer ? LAWYER_PANEL_LINK : ORDERS_LINK;
+  const account = isAccountUpdate(p.update);
+  const m = account ? ACCOUNT_UPDATES[p.update as AccountUpdate] : ORDER_UPDATES[p.update as OrderUpdate];
+  const link = account ? ACCOUNT_UPDATES[p.update as AccountUpdate].link : ORDERS_LINK;
   const en = `${m.en}\n\n${p.caseNo ? `Case: ${p.caseNo}\n` : ''}See details: ${link}`;
   const hi = `${m.hi}\n\n${p.caseNo ? `केस: ${p.caseNo}\n` : ''}पूरी जानकारी: ${link}`;
   const footer = '\n\n— NaamSaathi. Please do not reply to this email.';
@@ -118,7 +129,7 @@ export async function deliverOrderUpdate(job: OrderUpdateJob, deps: OrderUpdateD
   try {
     let ref: string | null;
     if (p.channel === 'SMS') {
-      if (!deps.sms || !deps.smsTemplateId || isLawyerUpdate(p.update)) throw new Error('SMS updates are not configured');
+      if (!deps.sms || !deps.smsTemplateId || isAccountUpdate(p.update)) throw new Error('SMS updates are not configured');
       ref = await deps.sms.sendTemplate(p.to, deps.smsTemplateId, { case: p.caseNo, update: ORDER_UPDATES[p.update].sms });
     } else {
       if (!deps.email) throw new Error('email sender is not configured');

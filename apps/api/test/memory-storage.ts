@@ -27,6 +27,10 @@ export class MemoryStorage extends ObjectStorage {
     return b;
   }
 
+  async put(key: string, bytes: Buffer): Promise<void> {
+    this.objects.set(key, Buffer.from(bytes));
+  }
+
   async move(from: string, to: string): Promise<void> {
     const b = this.objects.get(from);
     if (!b) throw new Error('NoSuchKey');

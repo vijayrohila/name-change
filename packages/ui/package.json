@@ -2,9 +2,20 @@
   "name": "@naamsaathi/ui",
   "version": "0.0.0",
   "private": true,
-  "description": "Shared UI: theme, components, EN/HI translations",
-  "scripts": {
-    "dev": "echo \"not set up yet: see README.md\"",
-    "build": "echo \"not set up yet\""
+  "description": "Shared look and staff-panel code for web, admin and lawyer",
+  "scripts": {},
+  "exports": {
+    "./theme.css": "./src/theme.css",
+    "./staff/api": "./src/staff/api.tsx",
+    "./staff/widgets": "./src/staff/widgets.tsx",
+    "./staff.css": "./src/staff.css"
+  },
+  "type": "module",
+  "peerDependencies": {
+    "next": "*",
+    "react": "*"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
   }
 }

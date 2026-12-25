@@ -226,8 +226,8 @@ Data model impact: `cases` becomes `orders` with a `service_id`. Each service st
 
 **Database: PostgreSQL 16+** (decided 24 Dec 2026). Why: JSONB for each service's form fields (services stay config, not code), arrays for lawyer work types, real ENUM/CHECK constraints for order and payment status, strict transactions for payments and refunds, full-text + `pg_trgm` search for the admin panel, and triggers/JSONB for the DPDP consent and audit log.
 - ORM: **Prisma** (schema in `packages/db/prisma/schema.prisma`).
-- Hosting: **AWS**. At launch Postgres runs in Docker on the same Lightsail instance, with daily backups to S3. It moves to managed RDS/Lightsail DB when traffic grows (only `DATABASE_URL` changes). Customer documents go in a private S3 bucket.
-- Local development: Postgres in Docker or the Windows installer. XAMPP's MariaDB is **not** used.
+- Hosting: **AWS**. At launch Postgres runs directly on the same Lightsail instance (no Docker; apps run as systemd services), with daily backups to S3. It moves to managed RDS/Lightsail DB when traffic grows (only `DATABASE_URL` changes). Customer documents go in a private S3 bucket.
+- Local development: PostgreSQL 16 Windows installer. XAMPP's MariaDB is **not** used. Docker is not used anywhere.
 - Encoding: UTF-8 (Hindi text). Store money as integer paise, not floats. Store times as `timestamptz`.
 
 

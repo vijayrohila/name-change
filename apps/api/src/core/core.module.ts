@@ -9,7 +9,7 @@ import { PrismaService } from './prisma.service.js';
 
 export interface CoreOverrides {
   /** Tests replace the real sender to read the OTP codes and order updates. */
-  notifications?: Pick<NotificationService, 'sendOtp' | 'orderUpdate' | 'lawyerUpdate'>;
+  notifications?: Pick<NotificationService, 'sendOtp' | 'orderUpdate' | 'accountUpdate'>;
   /** Tests use in-memory storage instead of S3. */
   storage?: ObjectStorage;
 }

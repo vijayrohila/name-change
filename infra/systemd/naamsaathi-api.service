@@ -1,0 +1,34 @@
+# /etc/systemd/system/naamsaathi-api.service
+# The API (NestJS). It also runs the background queue (OTP, order updates, nightly retention).
+[Unit]
+Description=NaamSaathi API
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=naamsaathi
+Group=naamsaathi
+WorkingDirectory=/srv/naamsaathi/apps/api
+EnvironmentFile=/srv/naamsaathi/.env
+Environment=NODE_ENV=production
+Environment=PORT=4000
+ExecStart=/usr/bin/node dist/main.js
+Restart=always
+RestartSec=3
+# hardening: the app can write nowhere on disk and sees no other users' files
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryMax=700M
+
+[Install]
+WantedBy=multi-user.target

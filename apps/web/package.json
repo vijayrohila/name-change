@@ -3,8 +3,28 @@
   "version": "0.0.0",
   "private": true,
   "description": "Customer website + customer dashboard (Next.js)",
+  "type": "module",
   "scripts": {
-    "dev": "echo \"not set up yet: see README.md\"",
-    "build": "echo \"not set up yet\""
+    "predev": "npm run build -w @naamsaathi/shared --prefix ../..",
+    "dev": "next dev --port 3000",
+    "prebuild": "npm run build -w @naamsaathi/shared --prefix ../..",
+    "build": "next build",
+    "start": "next start --port 3000",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@naamsaathi/shared": "*",
+    "@naamsaathi/ui": "*",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "^0.0.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "typescript": "~6.0.2"
   }
 }

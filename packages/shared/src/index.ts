@@ -7,6 +7,7 @@ export * from './catalogue.js';
 export * from './orders.js';
 export * from './payments.js';
 export * from './lawyers.js';
+export * from './privacy.js';
 
 // ───────────── Roles and fixed lists (shared by API and all frontends) ─────────────
 

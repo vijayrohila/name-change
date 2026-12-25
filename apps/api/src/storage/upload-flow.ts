@@ -1,8 +1,11 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { DOCUMENT_MIME_TYPES, MAX_DOCUMENT_BYTES, type DocumentMimeType } from '@naamsaathi/shared';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { ENV, type Env } from '../config/env.js';
 import { AAD, CryptoService } from '../core/crypto.service.js';
+import { ClamAvScanner, ScannerUnavailableError } from './clamav.js';
+import { stripImageMetadata } from './metadata.js';
 import { sniffDocumentType } from './file-type.js';
 import { ObjectStorage, ObjectTooLargeError } from './object-storage.js';
 
@@ -44,17 +47,23 @@ const bad = (code: string, message: string) => new BadRequestException({ code, m
  *  1. begin(): a pre-signed S3 POST form for incoming/<random> (S3 enforces 1 byte–5 MB and the
  *     type) plus an encrypted token tying it to one user and one order/task;
  *  2. the browser posts the file to S3;
- *  3. receive(): read it back, check its REAL type from its first bytes, hash it, move it to its
- *     final place. A wrong file is deleted at once; incoming/ is emptied by S3 after a day.
+ *  3. receive(): read it back, check its REAL type from its first bytes, scan it for viruses (when
+ *     clamd is set up), strip personal metadata from photos, hash what is kept and store it in its
+ *     final place. A wrong or unsafe file is deleted at once; incoming/ is emptied by S3 after a day.
  */
 @Injectable()
 export class UploadFlow {
   private readonly log = new Logger(UploadFlow.name);
 
+  private readonly scanner: ClamAvScanner | null;
+
   constructor(
     private readonly crypto: CryptoService,
     private readonly storage: ObjectStorage,
-  ) {}
+    @Inject(ENV) env: Env,
+  ) {
+    this.scanner = env.CLAMAV_HOST ? new ClamAvScanner(env.CLAMAV_HOST, env.CLAMAV_PORT) : null;
+  }
 
   async begin(a: { scope: UploadScope; refId: string; userId: string; key: string; mimeType: DocumentMimeType; fileName: string }) {
     const random = randomUUID();
@@ -108,9 +117,35 @@ export class UploadFlow {
       await this.storage.delete(incoming);
       throw bad('FILE_TYPE_NOT_ALLOWED', 'Only JPG, PNG or PDF files can be uploaded.');
     }
+
+    // Virus scan (when clamd is configured). Fail closed: no scan, no file.
+    if (this.scanner) {
+      let result;
+      try {
+        result = await this.scanner.scan(bytes);
+      } catch (e) {
+        await this.storage.delete(incoming);
+        this.log.error(`Upload refused: ${e instanceof ScannerUnavailableError ? e.message : 'scanner error'}`);
+        throw new ServiceUnavailableException({ code: 'SCAN_UNAVAILABLE', message: 'We cannot check files right now. Please try again in a few minutes.' });
+      }
+      if (!result.clean) {
+        await this.storage.delete(incoming);
+        this.log.warn(`Upload refused: malware signature ${result.signature} (${t.s})`);
+        throw bad('FILE_INFECTED', 'This file looks unsafe and was not accepted. Please upload a clean copy.');
+      }
+    }
+
+    // Personal metadata out (photo location, comments); the cleaned file is what we keep.
+    const cleaned = stripImageMetadata(bytes, realType);
     const key = `${FINAL_PREFIX[t.s]}/${t.o}/${t.r}`;
-    await this.storage.move(incoming, key);
-    return { key, mimeType: realType, sizeBytes: bytes.byteLength, sha256: new Uint8Array(createHash('sha256').update(bytes).digest()), fileName: t.n };
+    if (cleaned.changed) {
+      await this.storage.put(key, cleaned.bytes, realType);
+      await this.storage.delete(incoming);
+    } else {
+      await this.storage.move(incoming, key);
+    }
+    const kept = cleaned.bytes;
+    return { key, mimeType: realType, sizeBytes: kept.byteLength, sha256: new Uint8Array(createHash('sha256').update(kept).digest()), fileName: t.n };
   }
 
   /** After the database refused the file: remove it again (best effort). */

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { GST_STATE_CODES } from '../invoices/gst.js';
 
 const key32 = z
   .string()
@@ -63,6 +64,22 @@ export const envSchema = z
     /** a different secret, set in the Razorpay dashboard for the webhook */
     RAZORPAY_WEBHOOK_SECRET: z.string().min(8).optional(),
     RAZORPAY_BASE_URL: z.url().default('https://api.razorpay.com'),
+
+    /** The seller on every GST invoice (CGST Rule 46). Without them no invoice is issued. */
+    SELLER_LEGAL_NAME: z.string().min(2).max(120).optional(),
+    SELLER_GSTIN: z.string().regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, 'must be a valid 15-character GSTIN').optional(),
+    SELLER_ADDRESS: z.string().min(10).max(300).optional(),
+    /** our state code, e.g. DL; decides CGST+SGST (same state) or IGST (other state) */
+    SELLER_STATE_CODE: z.string().regex(/^[A-Z]{2}$/).optional(),
+    /** SAC code of the service on the invoice; confirm with the chartered accountant */
+    INVOICE_SAC: z.string().regex(/^\d{4,8}$/).default('9982'),
+
+    /**
+     * ClamAV daemon (clamd) for scanning every upload. Off when empty. clamd needs about 1 GB of
+     * RAM; when it is set, an upload is refused while the scanner cannot be reached (fail closed).
+     */
+    CLAMAV_HOST: z.string().optional(),
+    CLAMAV_PORT: z.coerce.number().int().min(1).max(65535).default(3310),
   })
   .superRefine((e, ctx) => {
     if (e.NODE_ENV === 'production' && e.OTP_DEV_ECHO) {
@@ -77,6 +94,10 @@ export const envSchema = z
         'RAZORPAY_KEY_ID',
         'RAZORPAY_KEY_SECRET',
         'RAZORPAY_WEBHOOK_SECRET',
+        'SELLER_LEGAL_NAME',
+        'SELLER_GSTIN',
+        'SELLER_ADDRESS',
+        'SELLER_STATE_CODE',
       ] as const) {
         if (!e[k]) ctx.addIssue({ code: 'custom', path: [k], message: 'is required in production' });
       }
@@ -88,6 +109,9 @@ export const envSchema = z
       }
       if (e.S3_ENDPOINT) ctx.addIssue({ code: 'custom', path: ['S3_ENDPOINT'], message: 'must be empty in production (AWS S3 only)' });
       if (!e.QUEUE_ENABLED) ctx.addIssue({ code: 'custom', path: ['QUEUE_ENABLED'], message: 'must be true in production' });
+    }
+    if (e.SELLER_GSTIN && e.SELLER_STATE_CODE && GST_STATE_CODES[e.SELLER_STATE_CODE] !== e.SELLER_GSTIN.slice(0, 2)) {
+      ctx.addIssue({ code: 'custom', path: ['SELLER_STATE_CODE'], message: 'does not match the first two digits of SELLER_GSTIN' });
     }
     if (e.RAZORPAY_KEY_SECRET && e.RAZORPAY_KEY_SECRET === e.RAZORPAY_WEBHOOK_SECRET) {
       ctx.addIssue({ code: 'custom', path: ['RAZORPAY_WEBHOOK_SECRET'], message: 'must differ from RAZORPAY_KEY_SECRET' });

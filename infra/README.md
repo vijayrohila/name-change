@@ -9,10 +9,10 @@ Goal: run everything for a small monthly bill at launch, and grow later without 
                          │
               ┌──────────▼──────────┐   AWS Lightsail (Mumbai, ap-south-1)
               │  Caddy (HTTPS, auto  │   one Linux instance, 2 GB RAM
-              │  Let's Encrypt)      │   Docker Compose
+              │  Let's Encrypt)      │   no Docker: systemd services
               ├──────────┬───────────┤
 naamsaathi.com ─► web (Next.js :3000)
-api.naamsaathi.com ─► api (NestJS :4000) ──► db (PostgreSQL 16, private, not exposed)
+api.naamsaathi.com ─► api (NestJS :4000) ──► PostgreSQL 16 (localhost only)
 admin.naamsaathi.com ─► static files (Next.js static export)
 lawyer.naamsaathi.com ─► static files (Next.js static export)
               └──────────┴───────────┘
@@ -51,7 +51,7 @@ No code changes are needed for any of these: that is why everything reads its se
 ## Security checklist for the server
 
 - Firewall: open only 80 and 443; SSH (22) only from your office IP.
-- PostgreSQL is **not** published to the internet (Docker network only).
+- PostgreSQL listens on **localhost only** (`postgres/naamsaathi.conf`); the firewall has no database port.
 - S3 buckets: **Block Public Access ON**, server-side encryption ON. Documents are opened only through short-lived pre-signed URLs from the API.
 - A separate IAM user for the app with access to only these two buckets and SES.
 
@@ -88,12 +88,62 @@ aws s3api put-bucket-lifecycle-configuration --bucket $B --lifecycle-configurati
 
 | File | What it is |
 |---|---|
-| `docker-compose.yml` | Runs caddy + web + api + db on the server |
-| `Caddyfile` | Domains, HTTPS and routing |
+| `Caddyfile` | Domains, HTTPS and routing (`/etc/caddy/Caddyfile`) |
+| `systemd/naamsaathi-api.service` | The API as a service: restarts on failure, read-only system, 700 MB cap |
+| `systemd/naamsaathi-web.service` | The website (Next.js standalone) as a service |
+| `postgres/naamsaathi.conf` | PostgreSQL settings: localhost only, slow-query logging, memory for 2 GB |
+| `deploy.sh` | Pull `main`, install, build everything, migrate, seed the catalogue, restart, health check |
 | `backup-db.sh` | Daily `pg_dump` → gzip → S3 (run by cron) |
 | `s3/` | Documents bucket: CORS, lifecycle, bucket policy, the API's IAM policy |
 
-The `web` and `api` Dockerfiles are added when those apps are set up.
+## Server setup (once, no Docker)
+
+Ubuntu 24.04 LTS on Lightsail (Mumbai), 2 GB RAM. Everything runs as the `naamsaathi` user from
+`/srv/naamsaathi`; secrets live only in `/srv/naamsaathi/.env` (mode 600).
+
+```bash
+# packages: Node.js 24, PostgreSQL 16, Caddy, AWS CLI
+sudo apt update && sudo apt install -y postgresql-16 postgresql-contrib caddy git awscli
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash - && sudo apt install -y nodejs
+
+# app user and code
+sudo useradd --system --create-home --home-dir /srv/naamsaathi --shell /bin/bash naamsaathi
+sudo -u naamsaathi git clone https://github.com/vijayrohila/name-change.git /srv/naamsaathi
+sudo -u naamsaathi cp /srv/naamsaathi/.env.example /srv/naamsaathi/.env   # then fill it in
+sudo chmod 600 /srv/naamsaathi/.env
+
+# database (UTF-8, needed for Hindi text)
+sudo cp /srv/naamsaathi/infra/postgres/naamsaathi.conf /etc/postgresql/16/main/conf.d/
+sudo systemctl restart postgresql
+sudo -u postgres createuser --pwprompt naamsaathi
+sudo -u postgres createdb --owner naamsaathi --encoding UTF8 --template template0 naamsaathi
+
+# services, HTTPS, first deploy, first admin
+sudo cp /srv/naamsaathi/infra/systemd/*.service /etc/systemd/system/ && sudo systemctl daemon-reload
+sudo systemctl enable naamsaathi-api naamsaathi-web
+sudo cp /srv/naamsaathi/infra/Caddyfile /etc/caddy/Caddyfile && sudo systemctl reload caddy
+echo 'naamsaathi ALL=(root) NOPASSWD: /usr/bin/systemctl restart naamsaathi-api naamsaathi-web' | sudo tee /etc/sudoers.d/naamsaathi
+sudo -u naamsaathi /srv/naamsaathi/infra/deploy.sh
+sudo -u naamsaathi bash -c 'cd /srv/naamsaathi && npm run admin:create -w @naamsaathi/api -- --email you@example.com --name "Your Name"'
+
+# daily backup (cron of the naamsaathi user)
+sudo -u naamsaathi crontab -l 2>/dev/null; echo '30 3 * * * /srv/naamsaathi/infra/backup-db.sh >> /srv/naamsaathi/backup.log 2>&1' | sudo -u naamsaathi crontab -
+```
+
+Updates later: `sudo -u naamsaathi /srv/naamsaathi/infra/deploy.sh`. Logs: `journalctl -u naamsaathi-api -f`.
+
+**Virus scan of uploads (optional, needs about 1 GB extra RAM, so a 4 GB plan):**
+
+```bash
+sudo apt install -y clamav-daemon clamav-freshclam      # freshclam keeps signatures updated
+echo 'TCPSocket 3310' | sudo tee -a /etc/clamav/clamd.conf
+echo 'TCPAddr 127.0.0.1' | sudo tee -a /etc/clamav/clamd.conf
+sudo systemctl enable --now clamav-freshclam clamav-daemon
+# then in .env: CLAMAV_HOST=127.0.0.1  and restart the API
+```
+
+Once `CLAMAV_HOST` is set, uploads are refused while clamd is down (fail closed), so keep an eye on
+`systemctl status clamav-daemon`.
 
 ## Local development (Windows, no Docker)
 

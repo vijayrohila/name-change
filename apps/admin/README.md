@@ -1,8 +1,27 @@
 # @naamsaathi/admin: admin panel
 
-**Framework:** Next.js (App Router) with `output: 'export'` (static export). It builds to plain HTML/JS in `out/`, which Caddy serves on the same server, so no extra Node process and no extra cost. All data comes from the API in the browser.
-**Domain:** `admin.naamsaathi.com`. Not indexed by search engines.
+**Next.js 16 static export** (no server process): `npm run build -w @naamsaathi/admin` writes
+`out/`, which Caddy serves at `admin.naamsaathi.com` with `noindex`. English only (internal team).
 
-Contains: orders list and detail, document verification, status updates, assign a lawyer (by work type), lawyers (add / deactivate, Bar Council and notary numbers), payments and refunds, data-protection requests.
+```bash
+npm run dev -w @naamsaathi/admin    # http://localhost:3001 (API on API_URL; ADMIN_URL must allow it)
+```
 
-Talks only to `apps/api` under `/api/admin/*`. Login: email + password + 2-step OTP.
+Log in with an admin account (`npm run admin:create -w @naamsaathi/api`): password + email code.
+
+| Page | What |
+|---|---|
+| `/orders/` | All orders, filter by status, "no update for 5+ days" flag, keyset pages |
+| `/order/?id=` | One case: customer, answers, documents (view / verify / reject), drafts, steps (advance / hold / resume / cancel), payments and refunds, lawyer tasks, timeline |
+| `/documents/` | Documents waiting for review, oldest first |
+| `/lawyers/`, `/lawyer/?id=` | Add lawyers, list by work type and city, bank details (audited), switch off / on |
+| `/payouts/` | Create a payout for a period, mark it paid with the UTR |
+| `/requests/`, `/request/?id=` | DPDP requests: read (audited), answer, erase a customer |
+| `/account/` | Change password |
+
+**Security.** Static files cannot get a per-request nonce, so after `next build` the script
+`packages/ui/scripts/postbuild-static.mjs` hashes every inline script of every page and writes a strict
+Content-Security-Policy `<meta>` (`script-src 'self' 'sha256-…'`, no `'unsafe-inline'`); Caddy
+adds the header-only protections (frame-ancestors, HSTS, nosniff, noindex). Login is the API's
+httpOnly cookies; every action is checked and audited by the API. The same script also writes
+the segment files client-side navigation asks for under their dotted names, so any static server works.

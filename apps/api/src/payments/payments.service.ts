@@ -24,6 +24,7 @@ import { CatalogueService } from '../catalogue/catalogue.service.js';
 import { ENV, type Env } from '../config/env.js';
 import { AAD, CryptoService } from '../core/crypto.service.js';
 import { PrismaService } from '../core/prisma.service.js';
+import { InvoicesService } from '../invoices/invoices.service.js';
 import { NotificationService } from '../messaging/notification.service.js';
 import { lockOrder, startAfterPayment, type Tx } from '../orders/progress.js';
 import { checkoutSignatureValid, RazorpayClient, RazorpayError, type RzpPayment } from './razorpay.client.js';
@@ -52,6 +53,7 @@ export class PaymentsService {
     private readonly crypto: CryptoService,
     private readonly catalogue: CatalogueService,
     private readonly notifications: NotificationService,
+    private readonly invoices: InvoicesService,
     @Inject(ENV) env: Env,
   ) {
     const ready = env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET;
@@ -256,8 +258,18 @@ export class PaymentsService {
         data: { paidPaise: { increment: p.amountPaise }, lastActivityAt: now, version: { increment: 1 } },
         select: { id: true },
       });
+      // GST invoice in the same transaction: numbers stay consecutive, a rollback burns none
+      const invoiceNo = await this.invoices.issueInTx(tx, {
+        paymentId: found.id,
+        orderId: found.orderId,
+        amountPaise: p.amountPaise,
+        kind: p.kind,
+        razorpayPaymentId: args.razorpayPaymentId,
+        method: args.method,
+        service,
+      });
       await tx.orderEvent.create({
-        data: { orderId: found.orderId, type: 'PAYMENT_CAPTURED', params: { kind: p.kind, amountPaise: p.amountPaise } },
+        data: { orderId: found.orderId, type: 'PAYMENT_CAPTURED', params: { kind: p.kind, amountPaise: p.amountPaise, ...(invoiceNo && { invoiceNo }) } },
         select: { id: true },
       });
       if (order.state === 'PAYMENT_PENDING') {
@@ -321,6 +333,7 @@ export class PaymentsService {
         data: { razorpayRefundId: r.id, status: r.status === 'processed' ? 'PROCESSED' : 'PENDING' },
         select: { id: true },
       });
+      if (r.status === 'processed') await this.creditNoteFor(reserved.refundId);
       return { refundId: reserved.refundId, status: r.status === 'processed' ? 'PROCESSED' : 'PENDING' };
     } catch (e) {
       if (e instanceof RazorpayError && e.status >= 400 && e.status < 500) {
@@ -335,10 +348,28 @@ export class PaymentsService {
   /** refund.processed webhook. */
   async refundProcessed(r: { id: string; notes?: unknown }): Promise<void> {
     const refundId = this.refundIdFromNotes(r.notes);
-    await this.prisma.db.refund.updateMany({
-      where: { OR: [{ razorpayRefundId: r.id }, ...(refundId ? [{ id: refundId }] : [])], status: { not: 'FAILED' } },
-      data: { status: 'PROCESSED', razorpayRefundId: r.id },
-    });
+    const where = { OR: [{ razorpayRefundId: r.id }, ...(refundId ? [{ id: refundId }] : [])], status: { not: 'FAILED' as const } };
+    await this.prisma.db.refund.updateMany({ where, data: { status: 'PROCESSED', razorpayRefundId: r.id } });
+    for (const x of await this.prisma.db.refund.findMany({ where: { razorpayRefundId: r.id, status: 'PROCESSED' }, select: { id: true } })) {
+      await this.creditNoteFor(x.id);
+    }
+  }
+
+  /**
+   * GST credit note once a refund is processed. Runs under the order's row lock, so the direct
+   * Razorpay answer and the webhook never both issue one; a problem is logged, never undoes the refund.
+   */
+  private async creditNoteFor(refundId: string): Promise<void> {
+    try {
+      await this.prisma.db.$transaction(async (tx) => {
+        const r = await tx.refund.findUniqueOrThrow({ where: { id: refundId }, select: { payment: { select: { orderId: true } } } });
+        await lockOrder(tx, r.payment.orderId);
+        await this.invoices.issueCreditNoteInTx(tx, refundId);
+      });
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return; // issued by the other path
+      this.log.error(`Credit note for refund ${refundId} not issued: ${e instanceof Error ? e.name : 'error'}`);
+    }
   }
 
   /** refund.failed webhook, or Razorpay refusing at once: the reserved amount goes back. */

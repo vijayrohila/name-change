@@ -66,7 +66,7 @@ export class PayoutsService {
     if (!p) throw new NotFoundException({ code: 'PAYOUT_NOT_FOUND', message: 'Payout not found.' });
     if (n.count === 0) throw new ConflictException({ code: 'ALREADY_PAID', message: 'This payout is already marked as paid.' });
     await db.auditLog.create({ data: { actorId: admin.id, actorRole: 'ADMIN', action: 'PAYOUT_PAID', entity: 'lawyer_payout', entityId: payoutId, metadata: { referenceNo } }, select: { id: true } });
-    await this.notifications.lawyerUpdate(p.lawyerId, 'PAYOUT_PAID');
+    await this.notifications.accountUpdate(p.lawyerId, 'PAYOUT_PAID');
     return { id: payoutId, status: 'PAID' };
   }
 

@@ -19,7 +19,7 @@ packages/
   db/       Prisma schema + migrations (PostgreSQL 16+)
   shared/   Statuses, roles, validation, types shared by API and frontends
   ui/       Theme, components, EN/HI strings
-infra/      AWS low-cost deployment (Lightsail + Docker Compose + Caddy + S3 backups)
+infra/      AWS low-cost deployment (Lightsail + systemd + Caddy + S3 backups; no Docker)
 docs/       FLOW.md (product flow and decisions)
 prototype/  HTML prototype for client review
 ```

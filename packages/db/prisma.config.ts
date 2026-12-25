@@ -5,7 +5,7 @@ import { defineConfig } from 'prisma/config';
 config({ path: '../../.env', quiet: true });
 
 // Prisma 7: the connection URL lives here (not in schema.prisma).
-// `prisma generate` (used by every build, including Docker/CI) and `migrate diff --from-schema`
+// `prisma generate` (used by every build, on the server and in CI) and `migrate diff --from-schema`
 // need no database, so a missing DATABASE_URL must not stop them. The datasource itself must
 // always be present: without it `migrate diff` prints an EMPTY script and no error.
 // The placeholder points at a closed port, so migrate/studio fail loudly instead of hitting a real DB.

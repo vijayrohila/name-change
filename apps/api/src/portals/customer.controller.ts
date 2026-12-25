@@ -1,5 +1,5 @@
-import { Controller, Get, Query } from '@nestjs/common';
-import { pageQuerySchema, type PageQuery } from '@naamsaathi/shared';
+import { Body, Controller, Get, Patch, Query } from '@nestjs/common';
+import { pageQuerySchema, updateProfileSchema, type PageQuery, type UpdateProfile } from '@naamsaathi/shared';
 import { CurrentUser, Roles, type AuthUser } from '../auth/decorators.js';
 import { AAD, CryptoService } from '../core/crypto.service.js';
 import { PrismaService } from '../core/prisma.service.js';
@@ -27,6 +27,21 @@ export class CustomerController {
       language: row.language,
       memberSince: row.createdAt,
     };
+  }
+
+  /** Name, email (both encrypted) and language. */
+  @Patch('me')
+  async updateMe(@CurrentUser() user: AuthUser, @Body({ schema: updateProfileSchema }) body: UpdateProfile) {
+    await this.prisma.db.user.update({
+      where: { id: user.id },
+      data: {
+        ...(body.name !== undefined && { nameEnc: this.crypto.encryptString(body.name, AAD.userName) }),
+        ...(body.email !== undefined && { emailEnc: this.crypto.encryptString(body.email, AAD.userEmail) }),
+        ...(body.language !== undefined && { language: body.language }),
+      },
+      select: { id: true },
+    });
+    return this.me(user);
   }
 
   /**
