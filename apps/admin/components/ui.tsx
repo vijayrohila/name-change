@@ -15,6 +15,7 @@ const NAV = [
   ['/gst-report/', 'GST report'],
   ['/reconciliation/', 'Payment check'],
   ['/requests/', 'Privacy requests'],
+  ['/admins/', 'Admins'],
   ['/account/', 'Account'],
 ] as const;
 

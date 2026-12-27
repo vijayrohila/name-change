@@ -1,3 +1,4 @@
+import { AdminUsersModule } from './users/admin-users.js';
 import fastifyCookie from '@fastify/cookie';
 import fastifyHelmet from '@fastify/helmet';
 import { DynamicModule, Module, StandardSchemaValidationPipe } from '@nestjs/common';
@@ -30,6 +31,7 @@ export class AppModule {
         PaymentsModule,
         LawyersModule,
         PrivacyModule,
+        AdminUsersModule,
       ],
       // The throttler guard is registered in AuthModule, right after the auth guard.
       controllers: [HealthController, CustomerController, AdminController, LawyerController],

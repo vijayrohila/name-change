@@ -23,7 +23,7 @@ npm run admin:create -w @naamsaathi/api -- --email owner@example.com --name "Own
 # asks for the password twice (hidden, min 12 chars); or set ADMIN_PASSWORD for automation
 ```
 
-Email and name are stored encrypted, the password as Argon2id, and an `ADMIN_CREATED` audit row is written. Lawyers are added later by an admin from the admin panel (same `createStaffAccount` code).
+Email and name are stored encrypted, the password as Argon2id, and an `ADMIN_CREATED` audit row is written. Only the first admin is made this way. More admins (Admins page) and lawyers are added from the admin panel with the same `createStaffAccount` code; they must set their own password at their first login.
 
 ### Service catalogue
 
@@ -326,6 +326,9 @@ Before going live, check in the MSG91 dashboard that the Flow template is DLT-ap
 | GET | `/api/admin/orders/:id/invoices` · `/api/admin/invoices/:id/pdf` | ADMIN | Invoices of an order; the PDF (audited) |
 | GET | `/api/customer/orders/:id/credit-notes` · `/api/customer/credit-notes/:id/pdf` | CUSTOMER | Own credit notes; the PDF |
 | GET | `/api/admin/orders/:id/credit-notes` · `/api/admin/credit-notes/:id/pdf` | ADMIN | Credit notes of an order; the PDF (audited) |
+| GET | `/api/admin/admins` | ADMIN | The admin team (name, email, status, last login) |
+| POST | `/api/admin/admins` | ADMIN | Add an admin (first password shared in person; replaced at the first login) |
+| POST | `/api/admin/admins/:id/deactivate` · `/activate` | ADMIN | Switch an admin off (sessions end) / on. Never yourself; always one active admin; audited |
 | GET | `/api/admin/catalogue` | ADMIN | Every service and plan, also the ones switched off |
 | PATCH | `/api/admin/catalogue/services/:id` · `/api/admin/catalogue/services/:id/plans/:code` | ADMIN | Edit a service or a plan (audited with before/after) |
 | GET | `/api/admin/reconciliation?limit=` | ADMIN | Latest daily payment checks with their findings |
@@ -360,4 +363,4 @@ Before going live, check in the MSG91 dashboard that the Flow template is DLT-ap
 - AWS KMS unwrapping of the data key (today the key comes from `.env`); needs the AWS account.
 - A WhatsApp OTP provider (today WhatsApp falls back to SMS).
 - A digital signature (DSC) on the PDFs; the GSTR-1 JSON for direct upload to the GST portal (today: CSV for the Offline Tool).
-- Nomination handling beyond the request itself (who may act for the customer), admin users list.
+- Nomination handling beyond the request itself (who may act for the customer).

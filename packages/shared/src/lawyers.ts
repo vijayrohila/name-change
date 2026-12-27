@@ -111,3 +111,12 @@ export const changePasswordSchema = z
   .strictObject({ currentPassword: z.string().min(1).max(128), newPassword: passwordSchema })
   .refine((p) => p.currentPassword !== p.newPassword, { path: ['newPassword'], message: 'Choose a different password' });
 export type ChangePassword = z.infer<typeof changePasswordSchema>;
+
+/** Admin panel: add another admin. They set their own password at the first login. */
+export const newAdminSchema = z.strictObject({
+  email: emailSchema,
+  name: z.string().trim().min(2).max(100),
+  /** first password, shared in person; replaced at the first login */
+  password: passwordSchema,
+});
+export type NewAdmin = z.infer<typeof newAdminSchema>;
