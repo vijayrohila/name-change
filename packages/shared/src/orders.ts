@@ -10,6 +10,12 @@ export const OPEN_ORDER_STATES = ['PAYMENT_PENDING', 'IN_PROGRESS', 'ON_HOLD'] a
 
 /** Shown to people as NS-1001. */
 export const formatCaseNo = (caseNumber: number): string => `NS-${caseNumber}`;
+/** "NS-1001", "ns 1001" or "1001" → 1001; anything else → null. */
+export function parseCaseNo(input: string): number | null {
+  const m = /^\s*(?:ns[\s-]*)?(\d{1,9})\s*$/i.exec(input);
+  const n = m ? Number(m[1]) : NaN;
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
 
 // ───────────── Placing an order ─────────────
 

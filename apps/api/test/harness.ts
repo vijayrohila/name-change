@@ -70,7 +70,7 @@ export async function startHarness(port: number, extraEnv: Record<string, string
   const sent: Harness['sent'] = [];
   const updates: Harness['updates'] = [];
   const storage = new MemoryStorage();
-  const app = await createApp(env, { notifications: { sendOtp: async (m) => void sent.push(m), orderUpdate: async (id, u, attach) => void updates.push(attach ? [id, u, attach] : [id, u]), accountUpdate: async (id, u) => void updates.push([id, u]) }, storage });
+  const app = await createApp(env, { notifications: { sendOtp: async (m) => void sent.push(m), orderUpdate: async (id, u, attach) => void updates.push(attach ? [id, u, attach] : [id, u]), accountUpdate: async (id, u, _case, detail) => void updates.push(detail ? [id, u, { kind: 'detail', id: detail }] : [id, u]) }, storage });
   await app.init();
   await app.getHttpAdapter().getInstance().ready();
 

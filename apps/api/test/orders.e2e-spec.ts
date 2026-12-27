@@ -396,3 +396,18 @@ describe('upload safety: photo location removed, virus scan', () => {
     expect([...h.storage.objects.keys()].some((k) => k.startsWith('incoming/'))).toBe(false);
   });
 });
+
+describe('track my case (by case number)', () => {
+  it('finds only the customer’s own case, in any common spelling of the number', async () => {
+    const mine = (await h.call('POST', '/api/customer/orders', { cookie: other, body: gazetteOrder() })).json();
+    const n = mine.caseNo.slice(3);
+    for (const form of [mine.caseNo, `ns ${n}`, `ns-${n}`, n]) {
+      const r = await h.call('GET', `/api/customer/orders/by-case/${encodeURIComponent(form)}`, { cookie: other });
+      expect(r.json(), form).toEqual({ id: mine.id });
+    }
+    expect((await h.call('GET', `/api/customer/orders/by-case/${mine.caseNo}`, { cookie: priya })).statusCode).toBe(404); // someone else's
+    expect((await h.call('GET', '/api/customer/orders/by-case/NS-0', { cookie: other })).statusCode).toBe(404);
+    expect((await h.call('GET', '/api/customer/orders/by-case/drop%20table', { cookie: other })).statusCode).toBe(404);
+    expect((await h.call('GET', `/api/customer/orders/by-case/${mine.caseNo}`)).statusCode).toBe(401);
+  });
+});

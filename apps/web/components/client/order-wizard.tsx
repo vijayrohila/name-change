@@ -32,14 +32,15 @@ function typedAnswers(fields: FormField[], a: Answers) {
   return out;
 }
 
-export function OrderWizard({ service, t, initialPlan, initialState = null }: { service: ServiceDetail; t: Dictionary; initialPlan: string | null; initialState?: string | null }) {
+export function OrderWizard({ service, t, initialPlan, initialState = null, initialCase = null }: { service: ServiceDetail; t: Dictionary; initialPlan: string | null; initialState?: string | null; initialCase?: string | null }) {
   const { call, lang } = useApi();
   const to = useHref();
   const router = useRouter();
   const { me, reload } = useMe();
 
   const [step, setStep] = useState(0);
-  const [caseType, setCaseType] = useState('');
+  // from a guide's "Start" button (?case=marriage); only a case type this service has is used
+  const [caseType, setCaseType] = useState(service.caseTypes.some((c) => c.key === initialCase) ? initialCase! : '');
   // from a state page link (?state=MH); only a code that is in the list is used
   const [stateCode, setStateCode] = useState(INDIAN_STATES.some((x) => x[0] === initialState && x[0] !== 'NRI') ? initialState! : '');
   const [plan, setPlan] = useState(service.plans.find((p) => p.code === initialPlan)?.code ?? service.plans[1]?.code ?? service.plans[0]?.code ?? '');

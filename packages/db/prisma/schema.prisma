@@ -593,6 +593,28 @@ model Refund {
   @@map("refunds")
 }
 
+/// Last success / failure of each background job (retention, payment check, database backup).
+model SystemHeartbeat {
+  key        String    @id
+  lastOkAt   DateTime? @map("last_ok_at") @db.Timestamptz(6)
+  lastFailAt DateTime? @map("last_fail_at") @db.Timestamptz(6)
+  detail     String?
+
+  @@map("system_heartbeats")
+}
+
+/// State of each health check, so an alert is emailed once (and again only after a while), and a
+/// "resolved" email follows when it clears.
+model SystemAlert {
+  key        String    @id
+  firing     Boolean   @default(false)
+  since      DateTime  @default(now()) @db.Timestamptz(6)
+  lastSentAt DateTime? @map("last_sent_at") @db.Timestamptz(6)
+  detail     String?
+
+  @@map("system_alerts")
+}
+
 /// One daily check of our payments against Razorpay's (one row per India day; a re-run replaces it).
 /// `issues` holds IDs, amounts and kinds only, never Razorpay's customer fields.
 model ReconciliationRun {

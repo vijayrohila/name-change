@@ -16,6 +16,7 @@ const NAV = [
   ['/reconciliation/', 'Payment check'],
   ['/requests/', 'Privacy requests'],
   ['/admins/', 'Admins'],
+  ['/system/', 'System'],
   ['/account/', 'Account'],
 ] as const;
 

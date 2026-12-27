@@ -57,6 +57,7 @@ export const ORDER_UPDATES = {
 export const LAWYER_PANEL_LINK = 'https://lawyer.naamsaathi.com';
 export const PRIVACY_LINK = 'https://naamsaathi.com/my-orders/privacy';
 export const RECONCILIATION_LINK = 'https://admin.naamsaathi.com/reconciliation/';
+export const SYSTEM_LINK = 'https://admin.naamsaathi.com/system/';
 
 /** Email-only updates about an account (lawyers' tasks and payouts; customers' privacy requests). */
 export const ACCOUNT_UPDATES = {
@@ -79,6 +80,16 @@ export const ACCOUNT_UPDATES = {
     link: LAWYER_PANEL_LINK,
     en: 'Your payout has been transferred. The bank reference is in your panel.',
     hi: 'आपका भुगतान भेज दिया गया है। बैंक रेफ़रेंस पैनल में है।',
+  },
+  SYSTEM_ALERT: {
+    link: SYSTEM_LINK,
+    en: 'A system check needs attention.',
+    hi: 'एक सिस्टम जांच पर ध्यान देने की ज़रूरत है।',
+  },
+  SYSTEM_RESOLVED: {
+    link: SYSTEM_LINK,
+    en: 'A system check is back to normal.',
+    hi: 'एक सिस्टम जांच फिर से सामान्य है।',
   },
   RECONCILIATION_ISSUES: {
     link: RECONCILIATION_LINK,
@@ -110,6 +121,8 @@ export interface OrderUpdatePayload {
   language: 'EN' | 'HI';
   /** Email only: a GST document to attach, rendered when the email is sent. */
   attach?: AttachmentRef;
+  /** Staff emails only (system alerts): a short technical note, never personal data. */
+  detail?: string;
 }
 
 export interface AttachmentRef {
@@ -135,16 +148,17 @@ export interface OrderUpdateDeps {
   markFailed: (logId: string, reason: string) => Promise<void>;
 }
 
-export function emailFor(p: Pick<OrderUpdatePayload, 'caseNo' | 'update' | 'language' | 'attach'>): { subject: string; text: string } {
+export function emailFor(p: Pick<OrderUpdatePayload, 'caseNo' | 'update' | 'language' | 'attach' | 'detail'>): { subject: string; text: string } {
   const account = isAccountUpdate(p.update);
   const m = account ? ACCOUNT_UPDATES[p.update as AccountUpdate] : ORDER_UPDATES[p.update as OrderUpdate];
   const link = account ? ACCOUNT_UPDATES[p.update as AccountUpdate].link : ORDERS_LINK;
   const note = p.attach ? ATTACHED[p.attach.kind] : null;
-  const en = `${m.en}${note ? ` ${note.en}` : ''}\n\n${p.caseNo ? `Case: ${p.caseNo}\n` : ''}See details: ${link}`;
-  const hi = `${m.hi}${note ? ` ${note.hi}` : ''}\n\n${p.caseNo ? `केस: ${p.caseNo}\n` : ''}पूरी जानकारी: ${link}`;
+  const detail = p.detail ? `\n\n${p.detail.replace(/[\r\n]+/g, ' ').slice(0, 300)}` : '';
+  const en = `${m.en}${note ? ` ${note.en}` : ''}${detail}\n\n${p.caseNo ? `Case: ${p.caseNo}\n` : ''}See details: ${link}`;
+  const hi = `${m.hi}${note ? ` ${note.hi}` : ''}${detail}\n\n${p.caseNo ? `केस: ${p.caseNo}\n` : ''}पूरी जानकारी: ${link}`;
   const footer = '\n\n— NaamSaathi. Please do not reply to this email.';
   return {
-    subject: `NaamSaathi${p.caseNo ? ` ${p.caseNo}` : ''}: ${m.en.split('.')[0]}`,
+    subject: `NaamSaathi${p.caseNo ? ` ${p.caseNo}` : ''}: ${m.en.split('.')[0]}${p.detail ? ` (${p.detail.split(':')[0]!.slice(0, 40)})` : ''}`,
     text: (p.language === 'HI' ? `${hi}\n\n---\n\n${en}` : `${en}\n\n---\n\n${hi}`) + footer,
   };
 }

@@ -1,5 +1,6 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { recordServerError } from '../monitoring/error-counter.js';
 import { StorageNotConfiguredError } from '../storage/object-storage.js';
 
 /**
@@ -30,6 +31,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       return;
     }
 
+    recordServerError(); // watched by the health check (a burst of these emails the admins)
     const name = exception instanceof Error ? exception.name : 'UnknownError';
     const code = (exception as { code?: unknown })?.code;
     this.log.error(`${req.method} ${req.routeOptions?.url ?? '?'} failed [${req.id}]: ${name}${code ? ` (${String(code)})` : ''}`);

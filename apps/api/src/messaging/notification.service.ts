@@ -81,7 +81,7 @@ export class NotificationService implements OnApplicationBootstrap {
    * itself: a problem here is logged and the update is simply not sent.
    */
   /** Email about an account: a lawyer's tasks or payouts, a customer's privacy request. Never throws. */
-  async accountUpdate(userId: string, update: AccountUpdate, caseNumber?: number): Promise<void> {
+  async accountUpdate(userId: string, update: AccountUpdate, caseNumber?: number, detail?: string): Promise<void> {
     try {
       if (!this.queue.enabled || !this.email) return;
       const u = await this.prisma.db.user.findUnique({ where: { id: userId }, select: { emailEnc: true, language: true, status: true, erasedAt: true } });
@@ -93,6 +93,7 @@ export class NotificationService implements OnApplicationBootstrap {
         caseNo: caseNumber ? formatCaseNo(caseNumber) : '',
         update,
         language: u.language,
+        ...(detail && { detail: detail.slice(0, 300) }),
       };
       await this.queue.instance.send(ORDER_UPDATE_QUEUE, {
         logId: logRow.id,

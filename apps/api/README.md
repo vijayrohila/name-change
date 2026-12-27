@@ -115,6 +115,27 @@ code:
 - Saves lock the service row, so two admins saving at once apply one after the other. Every change
   is audited with its before/after values (`CATALOGUE_SERVICE_UPDATED`, `CATALOGUE_PLAN_UPDATED`).
 
+## Health watch and alerts
+
+`src/monitoring/` (checks are pure and unit-tested in `checks.ts`): every 15 minutes (pg-boss
+`health-watch`, singleton) the API checks the database (answer under 2 s), unexpected server errors
+(20+ in 15 minutes, counted by the exception filter), failed SMS / email (10+ in an hour), the
+nightly clean-up and the payment check (a success in the last 26 hours), the database backup (on the
+server; `infra/backup-db.sh` writes a heartbeat row with psql) and free disk space (under 10%).
+
+- A failing check emails every active admin, again every 6 hours while it lasts, and a "back to
+  normal" email when it clears (`system_alerts` remembers what was sent). Emails carry a short
+  technical detail only.
+- Admin panel → **System** (`GET /api/admin/system`) shows the checks live, the job heartbeats and
+  the alerts, without sending anything.
+- A server that is down cannot email: see "Monitoring and alerts" in `infra/README.md` for the
+  outside uptime check.
+
+**Database time zone:** the Prisma driver adapter sends and reads timestamps without a zone offset,
+so every connection is set to UTC (`packages/db`: startup option plus `SET TIME ZONE 'UTC'` on each
+new connection). Without it, a server in another zone stored Prisma's times shifted and read times
+written by the database itself (now(), defaults, the backup script) shifted the other way.
+
 ## Daily payment check against Razorpay
 
 Every morning at 04:00 India time (pg-boss `reconcile` queue, singleton) yesterday's payments are
@@ -331,6 +352,7 @@ Before going live, check in the MSG91 dashboard that the Flow template is DLT-ap
 | POST | `/api/admin/admins/:id/deactivate` · `/activate` | ADMIN | Switch an admin off (sessions end) / on. Never yourself; always one active admin; audited |
 | GET | `/api/admin/catalogue` | ADMIN | Every service and plan, also the ones switched off |
 | PATCH | `/api/admin/catalogue/services/:id` · `/api/admin/catalogue/services/:id/plans/:code` | ADMIN | Edit a service or a plan (audited with before/after) |
+| GET | `/api/admin/system` | ADMIN | Health checks now, job heartbeats, alerts |
 | GET | `/api/admin/reconciliation?limit=` | ADMIN | Latest daily payment checks with their findings |
 | POST | `/api/admin/reconciliation/run` | ADMIN | Check one India day now (`{ day }`), audited |
 | GET | `/api/admin/reports/gstr1?from=YYYY-MM&to=YYYY-MM` | ADMIN | GSTR-1 figures for 1 to 3 whole months (audited `GSTR1_VIEWED`) |

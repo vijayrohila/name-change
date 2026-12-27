@@ -22,6 +22,10 @@ e.g. `http://127.0.0.1:4000` on the server), `S3_UPLOAD_ORIGIN` (the documents b
 | `/name-change` | public | Hub: every state and union territory |
 | `/name-change/[state]` | public | Local page per state/UT (36): steps with the local newspaper language, live plans and documents, city links, FAQ (FAQPage JSON-LD), photo with its licence credit. Data: `lib/places.ts`, text: `lib/place-copy.ts` |
 | `/name-change/[state]/[city]` | public | Local page per main city (~95). The order button carries `?state=XX` so the order form starts with the state chosen |
+| `/guides`, `/guides/[slug]` | public | 9 guides (`lib/guides.ts`): one per Gazette case type with that case's live document checklist and a "Start" button that opens the order form with the case chosen (`?case=`), plus 2 general guides. Article + FAQPage JSON-LD |
+| `/about` | public | Who we are, who does the work, promises, data (`lib/site-pages.ts`) |
+| `/contact` | public | Email, phone, WhatsApp, office and grievance officer from the server settings `CONTACT_*` / `GRIEVANCE_OFFICER_*` (checked before use; empty = "coming soon"). ContactPage JSON-LD |
+| `/track` | public | "Track my case": case number + mobile OTP login, then the customer's own case opens (`GET /api/customer/orders/by-case/:caseNo`; someone else's number looks missing) |
 | `/terms`, `/refund-policy` | public | Terms of service and refund policy (`lib/legal.ts`, draft for legal review); linked in the footer and next to the order button |
 | `/order/[id]` | noindex | Order wizard built from the service's catalogue config |
 | `/login` | noindex | Mobile OTP login; new numbers give DPDP consent |

@@ -64,7 +64,11 @@ export function SiteFooter({ lang, t, services }: { lang: Lang; t: Dictionary; s
         <div>
           <b>NaamSaathi</b>
           <Link href={to('/my-orders')}>{t.nOrders}</Link>
+          <Link href={to('/track')}>{lang === 'hi' ? 'केस ट्रैक करें' : 'Track my case'}</Link>
+          <Link href={to('/guides')}>{lang === 'hi' ? 'नाम बदलाव गाइड' : 'Name change guides'}</Link>
           <Link href={to('/name-change')}>{placeCopy(lang).hubTitle}</Link>
+          <Link href={to('/about')}>{lang === 'hi' ? 'हमारे बारे में' : 'About us'}</Link>
+          <Link href={to('/contact')}>{lang === 'hi' ? 'संपर्क करें' : 'Contact us'}</Link>
           <Link href={to('/privacy')}>{t.pnTitle}</Link>
           <Link href={to('/terms')}>{legalPage('terms', lang).title}</Link>
           <Link href={to('/refund-policy')}>{legalPage('refund', lang).title}</Link>

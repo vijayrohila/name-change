@@ -6,7 +6,7 @@ import { getService } from '@/lib/catalogue';
 import { dictionary, isLang, pick } from '@/lib/i18n';
 import { pageMetadata } from '@/lib/seo';
 
-type Props = { params: Promise<{ lang: string; service: string }>; searchParams: Promise<{ plan?: string | string[]; state?: string | string[] }> };
+type Props = { params: Promise<{ lang: string; service: string }>; searchParams: Promise<{ plan?: string | string[]; state?: string | string[]; case?: string | string[] }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { lang, service } = await params;
@@ -22,7 +22,7 @@ export default async function Page({ params, searchParams }: Props) {
   const s = await getService(service);
   if (!s) notFound();
   const t = dictionary(lang);
-  const { plan, state } = await searchParams;
+  const { plan, state, case: caseKey } = await searchParams;
   const initialState = typeof state === 'string' && /^[A-Z]{2}$/.test(state) ? state : null;
   return (
     <main id="main" className="appv band">
@@ -34,7 +34,7 @@ export default async function Page({ params, searchParams }: Props) {
             <p className="mut" style={{ margin: 0 }}>{t.ctaP}</p>
           </div>
         </div>
-        <OrderWizard service={s} t={t} initialPlan={typeof plan === 'string' ? plan : null} initialState={initialState} />
+        <OrderWizard service={s} t={t} initialPlan={typeof plan === 'string' ? plan : null} initialState={initialState} initialCase={typeof caseKey === 'string' ? caseKey : null} />
       </div>
     </main>
   );

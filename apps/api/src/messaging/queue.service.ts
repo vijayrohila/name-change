@@ -6,6 +6,7 @@ export const OTP_QUEUE = 'otp-send';
 export const ORDER_UPDATE_QUEUE = 'order-update';
 export const RETENTION_QUEUE = 'retention';
 export const RECONCILE_QUEUE = 'reconcile';
+export const WATCH_QUEUE = 'health-watch';
 
 /**
  * pg-boss runs the background queue on our own PostgreSQL (schema "pgboss"): no Redis, no extra
@@ -68,6 +69,8 @@ export class QueueService implements OnModuleInit, OnApplicationShutdown {
       retentionSeconds: 7 * 86_400,
       deleteAfterSeconds: 7 * 86_400,
     });
+    // health watch every 15 minutes (MonitoringService); a missed run is simply skipped
+    await this.boss.createQueue(WATCH_QUEUE, { policy: 'singleton', retryLimit: 0, expireInSeconds: 300, retentionSeconds: 86_400, deleteAfterSeconds: 86_400 });
     // daily payment check against Razorpay (scheduled by ReconciliationService); one at a time
     await this.boss.createQueue(RECONCILE_QUEUE, {
       policy: 'singleton',

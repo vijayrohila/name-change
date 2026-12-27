@@ -1,4 +1,5 @@
 import { PrismaPg } from '@prisma/adapter-pg';
+import pg from 'pg';
 import { PrismaClient } from './generated/prisma/client.js';
 
 export * from './generated/prisma/client.js';
@@ -13,7 +14,7 @@ export function createPrismaClient(
   if (!connectionString) {
     throw new Error('DATABASE_URL is not set');
   }
-  const adapter = new PrismaPg({
+  const pool = new pg.Pool({
     connectionString,
     // pool size sized for one small server; raise when the API scales out (PgBouncer then)
     max: Number(process.env.DB_POOL_MAX ?? 10),
@@ -22,6 +23,28 @@ export function createPrismaClient(
     idleTimeoutMillis: 30_000,
     // stop runaway queries (see docs/STANDARDS.md section 4)
     statement_timeout: Number(process.env.DB_STATEMENT_TIMEOUT_MS ?? 5_000),
+    // Every session in UTC. The driver adapter sends and reads timestamps without a zone offset,
+    // so a session in any other zone would store Prisma's times shifted and read times written by
+    // the database itself (now(), column defaults, the backup script) shifted the other way.
+    options: '-c TimeZone=UTC',
   });
-  return new PrismaClient({ adapter });
+  // Also set it on each new connection (queued before any other query on that connection), for
+  // servers that ignore startup options.
+  pool.on('connect', (client) => {
+    client.query("SET TIME ZONE 'UTC'").catch(() => undefined);
+  });
+  // A dropped idle connection (database restart, network blip) must not crash the process: the
+  // pool replaces it on the next query.
+  pool.on('error', () => undefined);
+  const adapter = new PrismaPg(pool);
+  const client = new PrismaClient({ adapter });
+  // We own the pool, so closing the client also closes it.
+  const disconnect = client.$disconnect.bind(client);
+  Object.defineProperty(client, '$disconnect', {
+    value: async () => {
+      await disconnect();
+      await pool.end().catch(() => undefined);
+    },
+  });
+  return client;
 }

@@ -1,3 +1,4 @@
+import { recordHeartbeat } from '../monitoring/heartbeat.js';
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { PrismaService } from '../core/prisma.service.js';
 import { QueueService, RETENTION_QUEUE } from '../messaging/queue.service.js';
@@ -42,7 +43,19 @@ export class RetentionService implements OnApplicationBootstrap {
     });
   }
 
+  /** One clean-up run; its outcome is recorded for the health watch. */
   async run(now = new Date()): Promise<RetentionResult> {
+    try {
+      const r = await this.clean(now);
+      await recordHeartbeat(this.prisma, 'retention', true, `documents ${r.documents}, task files ${r.taskResults}, sessions ${r.sessions}`);
+      return r;
+    } catch (e) {
+      await recordHeartbeat(this.prisma, 'retention', false, e instanceof Error ? e.name : 'error');
+      throw e;
+    }
+  }
+
+  private async clean(now: Date): Promise<RetentionResult> {
     const db = this.prisma.db;
     const result: RetentionResult = { documents: 0, taskResults: 0, otpChallenges: 0, sessions: 0, webhookEvents: 0, notificationLogs: 0 };
 

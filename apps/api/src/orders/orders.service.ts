@@ -196,6 +196,11 @@ export class OrdersService {
 
   // ───────────── customer: one order ─────────────
 
+  /** Unique index on case_number; the customer filter keeps someone else's case invisible. */
+  findByCaseNumber(customerId: string, caseNumber: number) {
+    return this.prisma.db.order.findFirst({ where: { caseNumber, customerId }, select: { id: true } });
+  }
+
   async detailForCustomer(customerId: string, orderId: string) {
     // The ownership filter is part of the query: someone else's order looks exactly like a missing one.
     const row = await this.prisma.db.order.findFirst({

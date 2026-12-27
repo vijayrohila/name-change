@@ -145,6 +145,27 @@ sudo systemctl enable --now clamav-freshclam clamav-daemon
 Once `CLAMAV_HOST` is set, uploads are refused while clamd is down (fail closed), so keep an eye on
 `systemctl status clamav-daemon`.
 
+## Monitoring and alerts
+
+Inside the app (nothing to install): every 15 minutes the API checks the database, bursts of server
+errors, failed SMS / email, the nightly clean-up, the payment check, the database backup (the backup
+script records each run) and free disk space. A failing check emails every admin (again every 6
+hours while it lasts) and a "back to normal" email follows. Admin panel → **System** shows them live.
+
+A server that is down cannot send that email, so add two outside checks (both free):
+
+1. **Lightsail alarms** (Lightsail console → the instance → Metrics): an alarm on *CPU utilization*
+   (for example above 90% for 10 minutes) and on *Status check failures*, with email notification.
+2. **An uptime monitor** outside AWS (for example UptimeRobot or Better Stack, free plan): check
+   `https://api.naamsaathi.com/api/health` (answers `{"status":"ok"}` only when the database answers)
+   and `https://naamsaathi.com/` every 5 minutes, alerting the owner by email and SMS.
+
+Test once after setup: stop the API (`sudo systemctl stop naamsaathi-api`) and wait for the uptime
+email, then start it again.
+
+Times: PostgreSQL runs in UTC (`infra/postgres/naamsaathi.conf`, and the API asks for UTC on every
+connection); dates are shown in India time.
+
 ## Local development (Windows, no Docker)
 
 Install PostgreSQL 16 for Windows, create a database `naamsaathi`, copy `.env.example` to `.env`, and set `DATABASE_URL`. XAMPP's MariaDB is not used.

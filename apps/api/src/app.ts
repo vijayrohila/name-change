@@ -1,3 +1,4 @@
+import { MonitoringModule } from './monitoring/monitoring.js';
 import { AdminUsersModule } from './users/admin-users.js';
 import fastifyCookie from '@fastify/cookie';
 import fastifyHelmet from '@fastify/helmet';
@@ -32,6 +33,7 @@ export class AppModule {
         LawyersModule,
         PrivacyModule,
         AdminUsersModule,
+        MonitoringModule,
       ],
       // The throttler guard is registered in AuthModule, right after the auth guard.
       controllers: [HealthController, CustomerController, AdminController, LawyerController],

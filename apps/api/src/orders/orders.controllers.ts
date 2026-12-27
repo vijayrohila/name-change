@@ -1,8 +1,10 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, NotFoundException, Param, Post, Query, Res } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
+import { z } from 'zod';
 import { sendPdf } from './draft-pdf.js';
 import { Throttle } from '@nestjs/throttler';
 import {
+  parseCaseNo,
   draftPdfQuerySchema,
   type DraftPdfQuery,
   advanceStageSchema,
@@ -56,6 +58,16 @@ export class CustomerOrdersController {
   @Post()
   create(@CurrentUser() user: AuthUser, @Body({ schema: createOrderSchema }) body: CreateOrder, @ReqMeta() meta: RequestMeta) {
     return this.orders.create(user.id, body, meta);
+  }
+
+  /** "Track my case": the customer's own order with this case number (someone else's looks missing). */
+  @Throttle({ default: { limit: 30, ttl: HOUR } })
+  @Get('by-case/:caseNo')
+  async byCase(@CurrentUser() user: AuthUser, @Param('caseNo', { schema: z.string().max(20) }) caseNo: string) {
+    const n = parseCaseNo(caseNo);
+    const o = n ? await this.orders.findByCaseNumber(user.id, n) : null;
+    if (!o) throw new NotFoundException({ code: 'ORDER_NOT_FOUND', message: 'No case with this number on your account.' });
+    return o;
   }
 
   @Get(':orderId')
