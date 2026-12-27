@@ -36,8 +36,8 @@ export interface Harness {
   crypto: CryptoService;
   storage: MemoryStorage;
   sent: { channel: string; to: string; code: string }[];
-  /** updates that would be sent: [orderId, update] for customers, [lawyerId, update] for lawyers */
-  updates: [string, string][];
+  /** updates that would be sent: [orderId, update, attachment?] for customers, [lawyerId, update] for lawyers */
+  updates: [string, string, { kind: string; id: string }?][];
   call(method: Method, url: string, opts?: CallOpts): Promise<Res>;
   close(): Promise<void>;
 }
@@ -70,7 +70,7 @@ export async function startHarness(port: number, extraEnv: Record<string, string
   const sent: Harness['sent'] = [];
   const updates: Harness['updates'] = [];
   const storage = new MemoryStorage();
-  const app = await createApp(env, { notifications: { sendOtp: async (m) => void sent.push(m), orderUpdate: async (id, u) => void updates.push([id, u]), accountUpdate: async (id, u) => void updates.push([id, u]) }, storage });
+  const app = await createApp(env, { notifications: { sendOtp: async (m) => void sent.push(m), orderUpdate: async (id, u, attach) => void updates.push(attach ? [id, u, attach] : [id, u]), accountUpdate: async (id, u) => void updates.push([id, u]) }, storage });
   await app.init();
   await app.getHttpAdapter().getInstance().ready();
 

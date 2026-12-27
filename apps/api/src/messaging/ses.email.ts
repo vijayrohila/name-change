@@ -1,9 +1,53 @@
+import { randomBytes } from 'node:crypto';
 import { SendEmailCommand, SESv2Client } from '@aws-sdk/client-sesv2';
+
+export interface EmailAttachment {
+  fileName: string;
+  contentType: 'application/pdf';
+  content: Buffer;
+}
 
 export interface EmailSender {
   sendOtp(email: string, code: string): Promise<string | null>;
-  /** Plain-text UTF-8 email (English + Hindi in one message). */
-  sendText(email: string, subject: string, text: string): Promise<string | null>;
+  /** Plain-text UTF-8 email (English + Hindi in one message), optionally with PDF attachments. */
+  sendText(email: string, subject: string, text: string, attachments?: EmailAttachment[]): Promise<string | null>;
+}
+
+/** No CR/LF in a header value: nothing can be added to the message headers. */
+const oneLine = (v: string) => v.replace(/[\r\n]+/g, ' ').trim();
+const wrap76 = (b64: string) => b64.replace(/.{1,76}/g, '$&\r\n');
+const encodedWord = (v: string) => `=?UTF-8?B?${Buffer.from(oneLine(v), 'utf8').toString('base64')}?=`;
+const safeFileName = (n: string) => n.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 80) || 'document.pdf';
+
+/** A multipart/mixed MIME message: UTF-8 text body (base64) plus attachments. */
+export function buildRawEmail(m: { from: string; to: string; subject: string; text: string; attachments: EmailAttachment[]; boundary?: string }): Buffer {
+  const b = m.boundary ?? `ns-${randomBytes(12).toString('hex')}`;
+  const lines = [
+    `From: ${oneLine(m.from)}`,
+    `To: ${oneLine(m.to)}`,
+    `Subject: ${encodedWord(m.subject)}`,
+    'MIME-Version: 1.0',
+    `Content-Type: multipart/mixed; boundary="${b}"`,
+    '',
+    `--${b}`,
+    'Content-Type: text/plain; charset=UTF-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    wrap76(Buffer.from(m.text, 'utf8').toString('base64')),
+  ];
+  for (const a of m.attachments) {
+    const name = safeFileName(a.fileName);
+    lines.push(
+      `--${b}`,
+      `Content-Type: ${a.contentType}; name="${name}"`,
+      `Content-Disposition: attachment; filename="${name}"`,
+      'Content-Transfer-Encoding: base64',
+      '',
+      wrap76(a.content.toString('base64')),
+    );
+  }
+  lines.push(`--${b}--`, '');
+  return Buffer.from(lines.join('\r\n'), 'utf8');
 }
 
 /** AWS SES v2 (Mumbai). Credentials: the server's IAM role, or the standard AWS_* variables. */
@@ -27,7 +71,12 @@ export class SesEmail implements EmailSender {
     return this.sendText(email, `NaamSaathi login code: ${code}`, text);
   }
 
-  async sendText(email: string, subject: string, text: string): Promise<string | null> {
+  async sendText(email: string, subject: string, text: string, attachments: EmailAttachment[] = []): Promise<string | null> {
+    if (attachments.length) {
+      const raw = buildRawEmail({ from: this.from, to: email, subject, text, attachments });
+      const out = await this.client.send(new SendEmailCommand({ FromEmailAddress: this.from, Destination: { ToAddresses: [email] }, Content: { Raw: { Data: raw } } }));
+      return out.MessageId ?? null;
+    }
     const out = await this.client.send(
       new SendEmailCommand({
         FromEmailAddress: this.from,

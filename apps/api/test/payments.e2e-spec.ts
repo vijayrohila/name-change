@@ -366,6 +366,19 @@ describe('GST invoices', () => {
     expect((await h.call('GET', `/api/admin/invoices/${inv!.id}/pdf`, { cookie: admin.cookie })).statusCode).toBe(200);
     expect(await h.db.auditLog.count({ where: { action: 'INVOICE_VIEWED', entityId: inv!.id } })).toBe(1);
   });
+
+  it('the payment message carries the invoice; the email sender renders that same PDF', async () => {
+    const o = await orderIn('DL');
+    await verify(o.id, customerPays((await checkout(o.id, 'FULL', randomUUID(), buyer)).json().razorpayOrderId), buyer);
+    const [inv] = await invoicesOf(o.id);
+    expect(h.updates.filter((u) => u[0] === o.id)).toEqual([[o.id, 'PAYMENT_RECEIVED', { kind: 'INVOICE', id: inv!.id }]]);
+    const { documentPdfForEmail } = await import('../src/invoices/invoices.service.js');
+    const doc = await documentPdfForEmail(h.db, h.crypto, { kind: 'INVOICE', id: inv!.id });
+    expect(doc!.fileName).toBe(`${inv!.invoiceNo.replace(/\//g, '-')}.pdf`);
+    expect(doc!.pdf.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(await documentPdfForEmail(h.db, h.crypto, { kind: 'INVOICE', id: randomUUID() })).toBeNull();
+    expect(await h.db.auditLog.count({ where: { action: 'INVOICE_VIEWED', entityId: inv!.id } })).toBe(0); // not a staff view
+  });
 });
 
 describe('GST credit notes', () => {
@@ -418,7 +431,13 @@ describe('GST credit notes', () => {
     await webhook('refund.processed', { refund: { entity: { ...r, status: 'processed' } } });
     await webhook('refund.processed', { refund: { entity: { ...r, status: 'processed' } } });
     rzp.refundMode = 'processed';
-    expect((await notesOf(o.id)).map((n) => n.totalPaise)).toEqual([20_000]);
+    const notes = await notesOf(o.id);
+    expect(notes.map((n) => n.totalPaise)).toEqual([20_000]);
+    // the customer hears once (not per webhook), with the credit note attached
+    expect(h.updates.filter((u) => u[0] === o.id && u[1] === 'REFUND_PROCESSED')).toEqual([[o.id, 'REFUND_PROCESSED', { kind: 'CREDIT_NOTE', id: notes[0]!.id }]]);
+    const { documentPdfForEmail } = await import('../src/invoices/invoices.service.js');
+    const doc = await documentPdfForEmail(h.db, h.crypto, { kind: 'CREDIT_NOTE', id: notes[0]!.id });
+    expect(doc!.fileName).toMatch(/^CN-\d\d-\d\d-\d{6}\.pdf$/);
   });
 
   it('credit note numbers run 1, 2, 3 … in their own series; the PDF to its owner and the admin only', async () => {

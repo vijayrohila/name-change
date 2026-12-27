@@ -213,7 +213,7 @@ export class PaymentsService {
     const order0 = await db.order.findUniqueOrThrow({ where: { id: found.orderId }, select: { serviceId: true } });
     const service = await this.catalogue.get(order0.serviceId, { includeInactive: true });
 
-    const result = await db.$transaction(async (tx): Promise<CaptureResult> => {
+    const result = await db.$transaction(async (tx): Promise<Exclude<CaptureResult, 'captured'> | { invoiceId: string | null }> => {
       await lockOrder(tx, found.orderId);
       const p = await tx.payment.findUniqueOrThrow({ where: { id: found.id }, select: { status: true, amountPaise: true, kind: true, signatureVerifiedAt: true } });
       const now = new Date();
@@ -259,7 +259,7 @@ export class PaymentsService {
         select: { id: true },
       });
       // GST invoice in the same transaction: numbers stay consecutive, a rollback burns none
-      const invoiceNo = await this.invoices.issueInTx(tx, {
+      const invoice = await this.invoices.issueInTx(tx, {
         paymentId: found.id,
         orderId: found.orderId,
         amountPaise: p.amountPaise,
@@ -269,16 +269,20 @@ export class PaymentsService {
         service,
       });
       await tx.orderEvent.create({
-        data: { orderId: found.orderId, type: 'PAYMENT_CAPTURED', params: { kind: p.kind, amountPaise: p.amountPaise, ...(invoiceNo && { invoiceNo }) } },
+        data: { orderId: found.orderId, type: 'PAYMENT_CAPTURED', params: { kind: p.kind, amountPaise: p.amountPaise, ...(invoice && { invoiceNo: invoice.invoiceNo }) } },
         select: { id: true },
       });
       if (order.state === 'PAYMENT_PENDING') {
         if (service) await startAfterPayment(tx, service, found.orderId);
         else await tx.order.update({ where: { id: found.orderId }, data: { state: 'IN_PROGRESS' }, select: { id: true } });
       }
-      return 'captured';
+      return { invoiceId: invoice?.id ?? null };
     });
-    if (result === 'captured') await this.notifications.orderUpdate(found.orderId, 'PAYMENT_RECEIVED');
+    if (typeof result === 'object') {
+      // the payment message carries the GST invoice as a PDF (email only)
+      await this.notifications.orderUpdate(found.orderId, 'PAYMENT_RECEIVED', result.invoiceId ? { kind: 'INVOICE', id: result.invoiceId } : undefined);
+      return 'captured';
+    }
     return result;
   }
 
@@ -361,11 +365,13 @@ export class PaymentsService {
    */
   private async creditNoteFor(refundId: string): Promise<void> {
     try {
-      await this.prisma.db.$transaction(async (tx) => {
+      const note = await this.prisma.db.$transaction(async (tx) => {
         const r = await tx.refund.findUniqueOrThrow({ where: { id: refundId }, select: { payment: { select: { orderId: true } } } });
         await lockOrder(tx, r.payment.orderId);
-        await this.invoices.issueCreditNoteInTx(tx, refundId);
+        return this.invoices.issueCreditNoteInTx(tx, refundId);
       });
+      // only the call that issued it tells the customer, with the credit note attached
+      if (note?.created) await this.notifications.orderUpdate(note.orderId, 'REFUND_PROCESSED', { kind: 'CREDIT_NOTE', id: note.id });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return; // issued by the other path
       this.log.error(`Credit note for refund ${refundId} not issued: ${e instanceof Error ? e.name : 'error'}`);

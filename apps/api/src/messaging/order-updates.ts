@@ -1,4 +1,4 @@
-import type { EmailSender } from './ses.email.js';
+import type { EmailAttachment, EmailSender } from './ses.email.js';
 import type { SmsSender } from './msg91.sms.js';
 
 /**
@@ -41,6 +41,11 @@ export const ORDER_UPDATES = {
     sms: 'cancelled',
     en: 'Your order has been cancelled. If you paid, the refund details are in My orders.',
     hi: 'आपका ऑर्डर रद्द कर दिया गया है। भुगतान किया था तो रिफ़ंड की जानकारी "मेरे ऑर्डर" में है।',
+  },
+  REFUND_PROCESSED: {
+    sms: 'refund processed',
+    en: 'Your refund has been processed. Banks usually take 5 to 7 working days to credit it.',
+    hi: 'आपका रिफ़ंड प्रोसेस हो गया है। बैंक आमतौर पर 5 से 7 कार्य दिवस में पैसा जमा करते हैं।',
   },
   COMPLETED: {
     sms: 'completed',
@@ -97,7 +102,19 @@ export interface OrderUpdatePayload {
   caseNo: string;
   update: OrderUpdate | AccountUpdate;
   language: 'EN' | 'HI';
+  /** Email only: a GST document to attach, rendered when the email is sent. */
+  attach?: AttachmentRef;
 }
+
+export interface AttachmentRef {
+  kind: 'INVOICE' | 'CREDIT_NOTE';
+  id: string;
+}
+
+const ATTACHED = {
+  INVOICE: { en: 'Your GST invoice is attached to this email.', hi: 'आपका GST इनवॉइस इस ईमेल के साथ लगा है।' },
+  CREDIT_NOTE: { en: 'The GST credit note for this refund is attached to this email.', hi: 'इस रिफ़ंड का GST क्रेडिट नोट इस ईमेल के साथ लगा है।' },
+} as const;
 
 const isAccountUpdate = (u: OrderUpdate | AccountUpdate): u is AccountUpdate => u in ACCOUNT_UPDATES;
 
@@ -106,16 +123,19 @@ export interface OrderUpdateDeps {
   sms: SmsSender | null;
   smsTemplateId: string | null;
   email: EmailSender | null;
+  /** Renders the attachment; null if the document no longer exists. */
+  attachment: (ref: AttachmentRef) => Promise<{ fileName: string; pdf: Buffer } | null>;
   markSent: (logId: string, providerMsgId: string | null) => Promise<void>;
   markFailed: (logId: string, reason: string) => Promise<void>;
 }
 
-export function emailFor(p: Pick<OrderUpdatePayload, 'caseNo' | 'update' | 'language'>): { subject: string; text: string } {
+export function emailFor(p: Pick<OrderUpdatePayload, 'caseNo' | 'update' | 'language' | 'attach'>): { subject: string; text: string } {
   const account = isAccountUpdate(p.update);
   const m = account ? ACCOUNT_UPDATES[p.update as AccountUpdate] : ORDER_UPDATES[p.update as OrderUpdate];
   const link = account ? ACCOUNT_UPDATES[p.update as AccountUpdate].link : ORDERS_LINK;
-  const en = `${m.en}\n\n${p.caseNo ? `Case: ${p.caseNo}\n` : ''}See details: ${link}`;
-  const hi = `${m.hi}\n\n${p.caseNo ? `केस: ${p.caseNo}\n` : ''}पूरी जानकारी: ${link}`;
+  const note = p.attach ? ATTACHED[p.attach.kind] : null;
+  const en = `${m.en}${note ? ` ${note.en}` : ''}\n\n${p.caseNo ? `Case: ${p.caseNo}\n` : ''}See details: ${link}`;
+  const hi = `${m.hi}${note ? ` ${note.hi}` : ''}\n\n${p.caseNo ? `केस: ${p.caseNo}\n` : ''}पूरी जानकारी: ${link}`;
   const footer = '\n\n— NaamSaathi. Please do not reply to this email.';
   return {
     subject: `NaamSaathi${p.caseNo ? ` ${p.caseNo}` : ''}: ${m.en.split('.')[0]}`,
@@ -133,8 +153,13 @@ export async function deliverOrderUpdate(job: OrderUpdateJob, deps: OrderUpdateD
       ref = await deps.sms.sendTemplate(p.to, deps.smsTemplateId, { case: p.caseNo, update: ORDER_UPDATES[p.update].sms });
     } else {
       if (!deps.email) throw new Error('email sender is not configured');
-      const { subject, text } = emailFor(p);
-      ref = await deps.email.sendText(p.to, subject, text);
+      const files: EmailAttachment[] = [];
+      if (p.attach) {
+        const doc = await deps.attachment(p.attach);
+        if (doc) files.push({ fileName: doc.fileName, contentType: 'application/pdf', content: doc.pdf });
+      }
+      const { subject, text } = emailFor(files.length ? p : { ...p, attach: undefined });
+      ref = await deps.email.sendText(p.to, subject, text, files);
     }
     await deps.markSent(job.logId, ref);
   } catch (e) {

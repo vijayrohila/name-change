@@ -5,7 +5,8 @@ import { PrismaService } from '../core/prisma.service.js';
 import { formatCaseNo } from '@naamsaathi/shared';
 import { Msg91Sms, type SmsSender } from './msg91.sms.js';
 import { deliverOtp, type OtpJob, type OtpPayload } from './otp-delivery.js';
-import { deliverOrderUpdate, type AccountUpdate, type OrderUpdate, type OrderUpdateJob, type OrderUpdatePayload } from './order-updates.js';
+import { documentPdfForEmail } from '../invoices/invoices.service.js';
+import { deliverOrderUpdate, type AccountUpdate, type AttachmentRef, type OrderUpdate, type OrderUpdateJob, type OrderUpdatePayload } from './order-updates.js';
 import { ORDER_UPDATE_QUEUE, OTP_QUEUE, QueueService } from './queue.service.js';
 import { SesEmail, type EmailSender } from './ses.email.js';
 
@@ -59,6 +60,7 @@ export class NotificationService implements OnApplicationBootstrap {
         sms: this.sms,
         smsTemplateId: this.env.MSG91_UPDATE_TEMPLATE_ID ?? null,
         email: this.email,
+        attachment: (ref) => documentPdfForEmail(this.prisma.db, this.crypto, ref),
         markSent: (id, ref) => this.markSent(id, ref),
         markFailed: (id, reason) => this.markFailed(id, reason),
       });
@@ -101,7 +103,7 @@ export class NotificationService implements OnApplicationBootstrap {
     }
   }
 
-  async orderUpdate(orderId: string, update: OrderUpdate): Promise<void> {
+  async orderUpdate(orderId: string, update: OrderUpdate, attach?: AttachmentRef): Promise<void> {
     try {
       if (!this.queue.enabled) return;
       const order = await this.prisma.db.order.findUnique({
@@ -118,7 +120,7 @@ export class NotificationService implements OnApplicationBootstrap {
           data: { userId: order.customerId, orderId, channel: t.channel, template: `ORDER_${update}`, status: 'QUEUED' },
           select: { id: true },
         });
-        const payload: OrderUpdatePayload = { ...t, caseNo: formatCaseNo(order.caseNumber), update, language: c.language };
+        const payload: OrderUpdatePayload = { ...t, caseNo: formatCaseNo(order.caseNumber), update, language: c.language, ...(attach && t.channel === 'EMAIL' && { attach }) };
         await this.queue.instance.send(ORDER_UPDATE_QUEUE, {
           logId: logRow.id,
           payloadEnc: Buffer.from(this.crypto.encryptJson(payload, AAD.queuePayload)).toString('base64'),

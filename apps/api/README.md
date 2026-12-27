@@ -87,9 +87,14 @@ payment is exactly what the API charges.
   `refundablePaise`; the refund itself is a separate, deliberate admin action. Completing or
   cancelling starts the 90-day clock (`documents.delete_after`).
 - **Customer updates** (payment received, document to re-upload, draft ready, next step, on hold,
-  restarted, cancelled, completed): queued after the change is saved, sent by SMS (DLT template
+  restarted, cancelled, refund processed, completed): queued after the change is saved, sent by SMS (DLT template
   `MSG91_UPDATE_TEMPLATE_ID`) and email (English + Hindi, customer's language first). Messages hold
   the case number only; details stay behind login. A messaging problem never undoes the change.
+- **GST documents by email:** the "payment received" email carries the GST invoice as a PDF, and
+  the "refund processed" email (sent once per refund, by whichever path issued the credit note)
+  carries the credit note. The queue holds only the document's ID; the worker renders the PDF from
+  the encrypted snapshot just before sending (SES raw MIME, base64 parts, no header injection). If
+  the document no longer exists the message is still sent, without the attachment.
 
 ## Lawyers, tasks and payouts
 
@@ -276,7 +281,7 @@ Before going live, check in the MSG91 dashboard that the Flow template is DLT-ap
 
 - AWS KMS unwrapping of the data key (today the key comes from `.env`); needs the AWS account.
 - A WhatsApp OTP provider (today WhatsApp falls back to SMS).
-- Emailing the invoice / credit note PDF with the payment message; a digital signature (DSC) on the PDFs; a GST report export (GSTR-1) for the CA.
+- A digital signature (DSC) on the PDFs; a GST report export (GSTR-1) for the CA.
 - A daily check that matches our payments with Razorpay's settlement report.
 - Draft as PDF (generated from the approved text, ready to print).
 - Nomination handling beyond the request itself (who may act for the customer), admin editing of the catalogue, admin users list.

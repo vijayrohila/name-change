@@ -42,7 +42,7 @@ export class InvoicesService {
    * payment: the number is taken from a row-locked counter, so numbers are consecutive and a
    * rolled-back payment never burns one. Returns null when the seller details are not set (dev).
    */
-  async issueInTx(tx: Tx, a: { paymentId: string; orderId: string; amountPaise: number; kind: string; razorpayPaymentId: string | null; method: string | null; service: ServiceView | undefined }): Promise<string | null> {
+  async issueInTx(tx: Tx, a: { paymentId: string; orderId: string; amountPaise: number; kind: string; razorpayPaymentId: string | null; method: string | null; service: ServiceView | undefined }): Promise<{ id: string; invoiceNo: string } | null> {
     if (!this.enabled) {
       this.log.warn('Seller details are not set: no GST invoice issued');
       return null;
@@ -80,7 +80,7 @@ export class InvoicesService {
       reimbursementText: amounts.reimbursementPaise ? 'Government fee (e.g. stamp value) paid on your behalf as a pure agent; not part of the taxable value' : null,
       payment: { kind: a.kind, reference: a.razorpayPaymentId, method: a.method },
     };
-    await tx.invoice.create({
+    const created = await tx.invoice.create({
       data: {
         paymentId: a.paymentId,
         orderId: a.orderId,
@@ -94,19 +94,20 @@ export class InvoicesService {
       },
       select: { id: true },
     });
-    return invoiceNo;
+    return { id: created.id, invoiceNo };
   }
 
   /**
    * Credit note for a processed refund of an invoiced payment. Safe to call more than once and
    * from two places at the same time (the direct refund answer and the webhook): one credit
    * note per refund (unique refund_id; a losing transaction rolls back and burns no number).
-   * Returns null when there is nothing to credit (no invoice: e.g. an extra payment).
+   * Returns null when there is nothing to credit (no invoice: e.g. an extra payment);
+   * `created` is false when an earlier call already issued it.
    */
-  async issueCreditNoteInTx(tx: Tx, refundId: string): Promise<string | null> {
+  async issueCreditNoteInTx(tx: Tx, refundId: string): Promise<{ id: string; creditNoteNo: string; orderId: string; created: boolean } | null> {
     if (!this.enabled) return null;
-    const existing = await tx.creditNote.findUnique({ where: { refundId }, select: { creditNoteNo: true } });
-    if (existing) return existing.creditNoteNo;
+    const existing = await tx.creditNote.findUnique({ where: { refundId }, select: { id: true, creditNoteNo: true, orderId: true } });
+    if (existing) return { ...existing, created: false };
     const refund = await tx.refund.findUniqueOrThrow({ where: { id: refundId }, select: { amountPaise: true, status: true, reasonEnc: true, paymentId: true } });
     if (refund.status !== 'PROCESSED') return null;
     const inv = await tx.invoice.findUnique({ where: { paymentId: refund.paymentId } });
@@ -136,7 +137,7 @@ export class InvoicesService {
       against: { invoiceNo: inv.invoiceNo, issuedAt: inv.issuedAt.toISOString() },
       reason: this.crypto.decryptOptional(refund.reasonEnc, AAD.refundReason) ?? 'Refund',
     };
-    await tx.creditNote.create({
+    const note = await tx.creditNote.create({
       data: {
         refundId,
         invoiceId: inv.id,
@@ -150,7 +151,7 @@ export class InvoicesService {
       },
       select: { id: true },
     });
-    return creditNoteNo;
+    return { id: note.id, creditNoteNo, orderId: inv.orderId, created: true };
   }
 
   /** Credit notes of one order (customer: own orders only). Index credit_notes(order_id). */
@@ -177,10 +178,7 @@ export class InvoicesService {
     } else {
       throw new ForbiddenException();
     }
-    const s = this.crypto.decryptJson<CreditNoteSnapshot>(cn.snapshotEnc, AAD.creditNoteSnapshot);
-    const doc = { ...cn, invoiceNo: cn.creditNoteNo, placeOfSupply: s.buyer.stateCode };
-    const pdf = await renderInvoicePdf(doc, s, { againstNo: s.against.invoiceNo, againstDate: new Date(s.against.issuedAt), reason: s.reason });
-    return { fileName: `${cn.creditNoteNo.replace(/\//g, '-')}.pdf`, pdf };
+    return creditNoteToPdf(cn, this.crypto);
   }
 
   /** Invoices of one order (customer: own orders only). Index invoices(order_id). */
@@ -209,9 +207,40 @@ export class InvoicesService {
     } else {
       throw new ForbiddenException();
     }
-    const snapshot = this.crypto.decryptJson<InvoiceSnapshot>(inv.snapshotEnc, AAD.invoiceSnapshot);
-    return { fileName: `${inv.invoiceNo.replace(/\//g, '-')}.pdf`, pdf: await renderInvoicePdf(inv, snapshot) };
+    return invoiceToPdf(inv, this.crypto);
   }
+}
+
+type InvoiceRow = Prisma.InvoiceGetPayload<object>;
+type CreditNoteRow = Prisma.CreditNoteGetPayload<object>;
+
+async function invoiceToPdf(inv: InvoiceRow, crypto: CryptoService): Promise<{ fileName: string; pdf: Buffer }> {
+  const snapshot = crypto.decryptJson<InvoiceSnapshot>(inv.snapshotEnc, AAD.invoiceSnapshot);
+  return { fileName: `${inv.invoiceNo.replace(/\//g, '-')}.pdf`, pdf: await renderInvoicePdf(inv, snapshot) };
+}
+
+async function creditNoteToPdf(cn: CreditNoteRow, crypto: CryptoService): Promise<{ fileName: string; pdf: Buffer }> {
+  const s = crypto.decryptJson<CreditNoteSnapshot>(cn.snapshotEnc, AAD.creditNoteSnapshot);
+  const doc = { ...cn, invoiceNo: cn.creditNoteNo, placeOfSupply: s.buyer.stateCode };
+  const pdf = await renderInvoicePdf(doc, s, { againstNo: s.against.invoiceNo, againstDate: new Date(s.against.issuedAt), reason: s.reason });
+  return { fileName: `${cn.creditNoteNo.replace(/\//g, '-')}.pdf`, pdf };
+}
+
+/**
+ * The PDF of an invoice or credit note for the customer's email (the background sender calls it
+ * just before sending, so no PDF is ever stored in the queue). Null if it no longer exists.
+ */
+export async function documentPdfForEmail(
+  db: Pick<PrismaService['db'], 'invoice' | 'creditNote'>,
+  crypto: CryptoService,
+  ref: { kind: 'INVOICE' | 'CREDIT_NOTE'; id: string },
+): Promise<{ fileName: string; pdf: Buffer } | null> {
+  if (ref.kind === 'INVOICE') {
+    const inv = await db.invoice.findUnique({ where: { id: ref.id } });
+    return inv ? invoiceToPdf(inv, crypto) : null;
+  }
+  const cn = await db.creditNote.findUnique({ where: { id: ref.id } });
+  return cn ? creditNoteToPdf(cn, crypto) : null;
 }
 
 /** Next number in a series ("INV" or "CN") for a financial year, from a row-locked counter. */
