@@ -16,6 +16,7 @@ Log in with an admin account (`npm run admin:create -w @naamsaathi/api`): passwo
 | `/documents/` | Documents waiting for review, oldest first |
 | `/lawyers/`, `/lawyer/?id=` | Add lawyers, list by work type and city, bank details (audited), switch off / on |
 | `/payouts/` | Create a payout for a period, mark it paid with the UTR |
+| `/gst-report/` | GSTR-1 figures for a month or quarter; CSV per section for the CA's GST Offline Tool |
 | `/requests/`, `/request/?id=` | DPDP requests: read (audited), answer, erase a customer |
 | `/account/` | Change password |
 

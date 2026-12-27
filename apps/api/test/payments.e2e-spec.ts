@@ -453,3 +453,54 @@ describe('GST credit notes', () => {
     expect(await h.db.auditLog.count({ where: { action: 'CREDIT_NOTE_VIEWED', entityId: one.id } })).toBe(1);
   });
 });
+
+describe('GSTR-1 export (admin)', () => {
+  const ist = new Date(Date.now() + 5.5 * 3_600_000);
+  const month = `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}`;
+  const q = `from=${month}&to=${month}`;
+
+  it('admin only; the period is checked', async () => {
+    const customer = await customerLogin(h, '9555500003');
+    expect((await h.call('GET', `/api/admin/reports/gstr1?${q}`, { cookie: customer })).statusCode).toBe(403);
+    for (const bad of ['from=2026-12&to=2026-11', 'from=2026-01&to=2026-04', 'from=2026-13&to=2026-13', `from=${month}`, `${q}&x=1`]) {
+      expect((await h.call('GET', `/api/admin/reports/gstr1?${bad}`, { cookie: admin.cookie })).statusCode, bad).toBe(400);
+    }
+    expect((await h.call('GET', `/api/admin/reports/gstr1/b2b?${q}`, { cookie: admin.cookie })).statusCode).toBe(400);
+  });
+
+  it('this month: every invoice and credit note counted, B2CS net of credit notes, ranges, no personal data', async () => {
+    const res = await h.call('GET', `/api/admin/reports/gstr1?${q}`, { cookie: admin.cookie });
+    expect(res.statusCode).toBe(200);
+    const r = res.json();
+    const [invoices, notes] = await Promise.all([h.db.invoice.findMany({ select: { taxablePaise: true, totalPaise: true } }), h.db.creditNote.findMany({ select: { taxablePaise: true, totalPaise: true } })]);
+    expect(invoices.length).toBeGreaterThan(5);
+    expect(notes.length).toBeGreaterThan(1);
+    expect(r.summary.invoices).toBe(invoices.length);
+    expect(r.summary.creditNotes).toBe(notes.length);
+    const sum = (xs: { taxablePaise: number }[]) => xs.reduce((s, x) => s + x.taxablePaise, 0);
+    expect(r.summary.net.taxablePaise).toBe(sum(invoices) - sum(notes));
+    // all buyers here are small Delhi / same-state or inter-state below the limit: everything is B2CS
+    expect(r.b2cl).toEqual([]);
+    expect(r.b2cs.reduce((s: number, x: { taxablePaise: number }) => s + x.taxablePaise, 0)).toBe(sum(invoices) - sum(notes));
+    expect(r.hsn).toEqual([expect.objectContaining({ sac: '9982', ratePct: 18, taxablePaise: sum(invoices) - sum(notes) })]);
+    expect(r.docs[0]).toMatchObject({ nature: 'Invoices for outward supply', total: invoices.length, cancelled: 0 });
+    expect(r.docs[0].from).toMatch(/\/000001$/);
+    expect(r.docs.at(-1)).toMatchObject({ nature: 'Credit Note', total: notes.length });
+    expect(JSON.stringify(r)).not.toMatch(/Priya|9555|98765/);
+    expect(await h.db.auditLog.count({ where: { action: 'GSTR1_VIEWED', entity: 'gstr1', entityId: `${month}..${month}` } })).toBe(1);
+  });
+
+  it('each section downloads as an Offline Tool CSV; the export is audited', async () => {
+    for (const section of ['b2cs', 'b2cl', 'cdnur', 'hsn', 'docs']) {
+      const res = await h.call('GET', `/api/admin/reports/gstr1/${section}?${q}`, { cookie: admin.cookie });
+      expect(res.statusCode, section).toBe(200);
+      expect(res.headers['content-type']).toBe('text/csv; charset=utf-8');
+      expect(res.headers['content-disposition']).toBe(`attachment; filename="GSTR1-${month}-${section}.csv"`);
+      expect(res.body.endsWith('\r\n')).toBe(true);
+    }
+    const b2cs = (await h.call('GET', `/api/admin/reports/gstr1/b2cs?${q}`, { cookie: admin.cookie })).body.split('\r\n');
+    expect(b2cs[0]).toBe('Type,Place Of Supply,Rate,Applicable % of Tax Rate,Taxable Value,Cess Amount,E-Commerce GSTIN');
+    expect(b2cs[1]).toMatch(/^OE,07-Delhi,18,,\d+\.\d\d,,$/);
+    expect(await h.db.auditLog.count({ where: { action: 'GSTR1_EXPORTED' } })).toBe(6);
+  });
+});

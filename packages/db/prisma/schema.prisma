@@ -571,6 +571,7 @@ model CreditNote {
   @@unique([financialYear, seq])
   @@index([orderId])
   @@index([invoiceId])
+  @@index([issuedAt])
   @@map("credit_notes")
 }
 

@@ -96,6 +96,22 @@ payment is exactly what the API charges.
   the encrypted snapshot just before sending (SES raw MIME, base64 parts, no header injection). If
   the document no longer exists the message is still sent, without the attachment.
 
+## GSTR-1 export (for the CA)
+
+Built from the invoices and credit notes issued in 1 to 3 whole months (India time), in
+`src/invoices/gstr1.ts` (pure functions, unit-tested):
+
+- **No B2B:** our buyers have no GSTIN.
+- **B2CL (Table 5):** an inter-state invoice above ₹1,00,000; its credit notes go to **CDNUR (9B)**.
+- **B2CS (Table 7):** everything else, one line per place of supply and rate, net of the credit
+  notes issued in the period.
+- **HSN/SAC (Table 12):** net of all credit notes; **Documents issued (Table 13):** number ranges per
+  series and financial year.
+- Rate and SAC are read from each invoice's snapshot (what was printed). Pure-agent reimbursements
+  are left out. No personal data in the output. Two range scans on `issued_at` indexes.
+- CSV columns follow the GST Offline Tool section templates; the CA checks them (and the template
+  version) before filing.
+
 ## Lawyers, tasks and payouts
 
 - **Only the admin adds lawyers.** Account (email + Argon2id password the lawyer changes after the
@@ -254,6 +270,8 @@ Before going live, check in the MSG91 dashboard that the Flow template is DLT-ap
 | GET | `/api/admin/orders/:id/invoices` · `/api/admin/invoices/:id/pdf` | ADMIN | Invoices of an order; the PDF (audited) |
 | GET | `/api/customer/orders/:id/credit-notes` · `/api/customer/credit-notes/:id/pdf` | CUSTOMER | Own credit notes; the PDF |
 | GET | `/api/admin/orders/:id/credit-notes` · `/api/admin/credit-notes/:id/pdf` | ADMIN | Credit notes of an order; the PDF (audited) |
+| GET | `/api/admin/reports/gstr1?from=YYYY-MM&to=YYYY-MM` | ADMIN | GSTR-1 figures for 1 to 3 whole months (audited `GSTR1_VIEWED`) |
+| GET | `/api/admin/reports/gstr1/:section?from&to` | ADMIN | One section as GST Offline Tool CSV: `b2cs`, `b2cl`, `cdnur`, `hsn`, `docs` (audited `GSTR1_EXPORTED`) |
 | POST | `/api/customer/orders/:id/payments` | CUSTOMER | Start Razorpay Checkout: `FULL`, `ADVANCE` (50%) or `BALANCE` |
 | POST | `/api/customer/orders/:id/payments/verify` | CUSTOMER | Checkout's success handler: signature + Razorpay check |
 | POST | `/api/webhooks/razorpay` | webhook signature | Razorpay events (captured, failed, order paid, refunds) |
@@ -281,7 +299,7 @@ Before going live, check in the MSG91 dashboard that the Flow template is DLT-ap
 
 - AWS KMS unwrapping of the data key (today the key comes from `.env`); needs the AWS account.
 - A WhatsApp OTP provider (today WhatsApp falls back to SMS).
-- A digital signature (DSC) on the PDFs; a GST report export (GSTR-1) for the CA.
+- A digital signature (DSC) on the PDFs; the GSTR-1 JSON for direct upload to the GST portal (today: CSV for the Offline Tool).
 - A daily check that matches our payments with Razorpay's settlement report.
 - Draft as PDF (generated from the approved text, ready to print).
 - Nomination handling beyond the request itself (who may act for the customer), admin editing of the catalogue, admin users list.

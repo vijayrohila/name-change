@@ -56,3 +56,15 @@ export const refundSchema = z.strictObject({
   reason: z.string().trim().min(3).max(300),
 });
 export type RefundRequest = z.infer<typeof refundSchema>;
+
+/** GSTR-1 export period: whole months, "YYYY-MM"; up to 3 months (a quarter). */
+const monthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Use YYYY-MM');
+export const gstr1QuerySchema = z
+  .strictObject({ from: monthSchema, to: monthSchema })
+  .refine((q) => q.to >= q.from, { message: 'The end month is before the start month', path: ['to'] })
+  .refine((q) => {
+    const n = (s: string) => Number(s.slice(0, 4)) * 12 + Number(s.slice(5, 7));
+    return n(q.to) - n(q.from) <= 2;
+  }, { message: 'At most 3 months', path: ['to'] });
+export type Gstr1Query = z.infer<typeof gstr1QuerySchema>;
+export const GSTR1_SECTION_NAMES = ['b2cs', 'b2cl', 'cdnur', 'hsn', 'docs'] as const;

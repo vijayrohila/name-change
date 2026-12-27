@@ -6,6 +6,7 @@ import type { ServiceView } from '../catalogue/catalogue.service.js';
 import { ENV, type Env } from '../config/env.js';
 import { AAD, CryptoService } from '../core/crypto.service.js';
 import { PrismaService } from '../core/prisma.service.js';
+import { buildGstr1, gstr1Csv, periodRange, type Gstr1CreditNote, type Gstr1Invoice, type Gstr1Report, type Gstr1Section } from './gstr1.js';
 import { creditNoteAmounts, creditNoteNumber, financialYear, GST_STATE_CODES, invoiceAmounts, invoiceNumber, placeOfSupply, ZERO, type InvoiceAmounts } from './gst.js';
 
 type Tx = Prisma.TransactionClient;
@@ -208,6 +209,53 @@ export class InvoicesService {
       throw new ForbiddenException();
     }
     return invoiceToPdf(inv, this.crypto);
+  }
+
+  // ───────────── GSTR-1 ─────────────
+
+  /**
+   * GSTR-1 figures for whole months (India time). Two range scans on the issued_at indexes; the
+   * rate and SAC come from each invoice's encrypted snapshot (what was printed on it), read once
+   * per invoice. No personal data in the result. Every export is audited.
+   */
+  async gstr1(admin: { id: string }, q: { from: string; to: string }, section?: Gstr1Section): Promise<{ period: { from: string; to: string }; seller: { gstin: string | null; stateCode: string | null }; report: Gstr1Report; csv?: string }> {
+    const { start, end } = periodRange(q.from, q.to);
+    const db = this.prisma.db;
+    const cols = { id: true, invoiceNo: true, financialYear: true, seq: true, issuedAt: true, placeOfSupply: true, taxablePaise: true, cgstPaise: true, sgstPaise: true, igstPaise: true, totalPaise: true, snapshotEnc: true } as const;
+    const [invoices, notes] = await Promise.all([
+      db.invoice.findMany({ where: { issuedAt: { gte: start, lt: end } }, orderBy: { issuedAt: 'asc' }, select: cols }),
+      db.creditNote.findMany({
+        where: { issuedAt: { gte: start, lt: end } },
+        orderBy: { issuedAt: 'asc' },
+        select: { creditNoteNo: true, financialYear: true, seq: true, issuedAt: true, taxablePaise: true, cgstPaise: true, sgstPaise: true, igstPaise: true, totalPaise: true, invoice: { select: cols } },
+      }),
+    ]);
+    const line = new Map<string, { ratePct: number; sac: string }>();
+    const lineOf = (inv: { id: string; snapshotEnc: Uint8Array }) => {
+      let l = line.get(inv.id);
+      if (!l) {
+        const s = this.crypto.decryptJson<InvoiceSnapshot>(inv.snapshotEnc, AAD.invoiceSnapshot);
+        l = { ratePct: s.line.ratePct, sac: s.line.sac };
+        line.set(inv.id, l);
+      }
+      return l;
+    };
+    const toInv = ({ snapshotEnc: _s, id: _i, ...inv }: (typeof invoices)[number]): Gstr1Invoice => ({ ...inv, ...lineOf({ id: _i, snapshotEnc: _s }) });
+    const report = buildGstr1(
+      invoices.map(toInv),
+      notes.map(({ invoice, ...cn }): Gstr1CreditNote => ({ ...cn, invoice: toInv(invoice) })),
+      this.enabled ? GST_STATE_CODES[this.env.SELLER_STATE_CODE!]! : '00',
+    );
+    await db.auditLog.create({
+      data: { actorId: admin.id, actorRole: 'ADMIN', action: section ? 'GSTR1_EXPORTED' : 'GSTR1_VIEWED', entity: 'gstr1', entityId: `${q.from}..${q.to}`, ...(section && { metadata: { section } }) },
+      select: { id: true },
+    });
+    return {
+      period: { from: q.from, to: q.to },
+      seller: { gstin: this.env.SELLER_GSTIN ?? null, stateCode: this.env.SELLER_STATE_CODE ?? null },
+      report,
+      ...(section && { csv: gstr1Csv(report, section) }),
+    };
   }
 }
 
