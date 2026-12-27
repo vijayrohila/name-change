@@ -115,6 +115,25 @@ describe('a Gazette case from start to finish', () => {
     expect(d.drafts[0]).toMatchObject({ kind: 'affidavit', status: 'APPROVED', latest: { version: 2 }, history: [{ version: 1, status: 'SUPERSEDED' }] });
   });
 
+  it('a draft prints as a PDF: the customer gets their own shown versions; the admin any, with e-stamp space (audited)', async () => {
+    const [v1, v2] = await h.db.draft.findMany({ where: { orderId, kind: 'affidavit' }, orderBy: { version: 'asc' }, select: { id: true } });
+    const own = await h.call('GET', `/api/customer/orders/${orderId}/drafts/${v2!.id}/pdf`, { cookie: priya });
+    expect(own.statusCode).toBe(200);
+    expect(own.headers['content-type']).toBe('application/pdf');
+    expect(own.headers['content-disposition']).toMatch(/^attachment; filename="NS-\d+-affidavit-v2\.pdf"$/);
+    expect(own.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+    expect((await h.call('GET', `/api/customer/orders/${orderId}/drafts/${v1!.id}/pdf`, { cookie: priya })).statusCode).toBe(404); // superseded
+    expect((await h.call('GET', `/api/customer/orders/${orderId}/drafts/${v2!.id}/pdf`, { cookie: other })).statusCode).toBe(404);
+    expect((await h.call('GET', `/api/admin/orders/${orderId}/drafts/${v2!.id}/pdf`, { cookie: priya })).statusCode).toBe(403);
+
+    const adminPdf = await h.call('GET', `/api/admin/orders/${orderId}/drafts/${v1!.id}/pdf?topSpaceMm=120`, { cookie: admin.cookie });
+    expect(adminPdf.statusCode).toBe(200);
+    expect(adminPdf.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+    expect((await h.call('GET', `/api/admin/orders/${orderId}/drafts/${v2!.id}/pdf?topSpaceMm=500`, { cookie: admin.cookie })).statusCode).toBe(400);
+    expect((await h.call('GET', `/api/admin/orders/${orderId}/drafts/${v2!.id}/pdf?x=1`, { cookie: admin.cookie })).statusCode).toBe(400);
+    expect(await h.db.auditLog.count({ where: { action: 'DRAFT_PDF_VIEWED', entityId: v1!.id, actorRole: 'ADMIN' } })).toBe(1);
+  });
+
   it('approving the last draft moves the case on by itself', async () => {
     const ad = (await adminPost('drafts', { kind: 'newspaper_ad', body: 'I, PRIYA KUMARI, R/o Lucknow, have changed my name to PRIYA SHARMA.' })).json();
     const res = await h.call('POST', `/api/customer/orders/${orderId}/drafts/${ad.id}/approve`, { cookie: priya });

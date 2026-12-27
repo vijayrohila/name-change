@@ -112,6 +112,25 @@ Built from the invoices and credit notes issued in 1 to 3 whole months (India ti
 - CSV columns follow the GST Offline Tool section templates; the CA checks them (and the template
   version) before filing.
 
+## Draft PDFs (print-ready)
+
+`src/orders/draft-pdf.ts` turns a draft's text into an A4 PDF for printing (on e-stamp paper or
+plain paper), in English and Hindi:
+
+- **Font:** Mukta, from `assets/fonts` (SIL Open Font License, `OFL.txt`; the website uses the same
+  font). pdfkit shapes Devanagari conjuncts and vowel signs. Deploy the `assets` folder with the API.
+- **Writing conventions for the admin:** a line starting with `# ` is a centred bold heading; a blank
+  line starts a new paragraph.
+- **Layout:** page numbers on every page. `topSpaceMm` (0 to 200) leaves the top of page 1 empty for
+  the e-stamp certificate. A draft the customer has not approved carries a "DRAFT – NOT APPROVED"
+  mark on every page.
+- **Who can download:**
+  - the customer: their own order, only the versions they were shown
+  - the admin: any version (audited `DRAFT_PDF_VIEWED`)
+  - a lawyer: only approved drafts their open task needs (notary: affidavit, agreement and Gazette
+    application; stamp: affidavit and agreement; newspaper: the ad), audited
+- The PDF is generated on request from the encrypted text and never stored.
+
 ## Lawyers, tasks and payouts
 
 - **Only the admin adds lawyers.** Account (email + Argon2id password the lawyer changes after the
@@ -241,6 +260,9 @@ Before going live, check in the MSG91 dashboard that the Flow template is DLT-ap
 | POST | `/api/customer/orders/:id/cancel` | CUSTOMER | Cancel an order nothing has been paid for |
 | POST | `/api/customer/orders/:id/drafts/:draftId/approve` | CUSTOMER | Approve a draft (the case moves on when all are approved) |
 | POST | `/api/customer/orders/:id/drafts/:draftId/request-changes` | CUSTOMER | Ask for changes, with a message |
+| GET | `/api/customer/orders/:id/drafts/:draftId/pdf` | CUSTOMER | The draft as a PDF (own order, shown versions; marked until approved) |
+| GET | `/api/admin/orders/:id/drafts/:draftId/pdf?topSpaceMm=` | ADMIN | Print-ready PDF of any version, optional room for the e-stamp header (audited) |
+| GET | `/api/lawyer/tasks/:taskId/drafts/:draftId/pdf?topSpaceMm=` | LAWYER | An approved draft the task needs, print-ready (own open task; audited) |
 | POST | `/api/admin/orders/:id/drafts` | ADMIN | New draft version `{ kind, body }` (audited) |
 | POST | `/api/admin/orders/:id/advance` | ADMIN | Finish the current manual step `{ fromStageKey }`; last step completes the case |
 | POST | `/api/admin/orders/:id/hold` · `/resume` | ADMIN | Put on hold with a reason code / continue |
@@ -301,6 +323,5 @@ Before going live, check in the MSG91 dashboard that the Flow template is DLT-ap
 - A WhatsApp OTP provider (today WhatsApp falls back to SMS).
 - A digital signature (DSC) on the PDFs; the GSTR-1 JSON for direct upload to the GST portal (today: CSV for the Offline Tool).
 - A daily check that matches our payments with Razorpay's settlement report.
-- Draft as PDF (generated from the approved text, ready to print).
 - Nomination handling beyond the request itself (who may act for the customer), admin editing of the catalogue, admin users list.
 - A forced password change on a lawyer's first login (today it is asked for, not enforced).

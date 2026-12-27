@@ -1,6 +1,10 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
+import { sendPdf } from '../orders/draft-pdf.js';
 import { Throttle } from '@nestjs/throttler';
 import {
+  draftPdfQuerySchema,
+  type DraftPdfQuery,
   assignTaskSchema,
   changePasswordSchema,
   createPayoutSchema,
@@ -166,6 +170,18 @@ export class LawyerPanelController {
   @HttpCode(200)
   submit(@CurrentUser() user: AuthUser, @Param('taskId', id) taskId: string, @Body({ schema: uploadCompleteSchema }) body: UploadComplete) {
     return this.tasks.submitResult(user.id, taskId, body.uploadToken);
+  }
+
+  /** An approved draft of the case, print-ready (optionally leaving room for the e-stamp header). */
+  @Get('tasks/:taskId/drafts/:draftId/pdf')
+  async draftPdf(
+    @CurrentUser() user: AuthUser,
+    @Param('taskId', id) taskId: string,
+    @Param('draftId', id) draftId: string,
+    @Query({ schema: draftPdfQuerySchema }) q: DraftPdfQuery,
+    @Res() reply: FastifyReply,
+  ) {
+    sendPdf(reply, await this.tasks.draftPdf(user.id, taskId, draftId, q.topSpaceMm));
   }
 
   @Get('tasks/:taskId/result/download')

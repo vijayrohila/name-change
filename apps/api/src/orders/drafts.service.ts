@@ -1,9 +1,10 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { draftKindsForPlan, type CreateDraft } from '@naamsaathi/shared';
+import { draftKindsForPlan, formatCaseNo, type CreateDraft } from '@naamsaathi/shared';
 import { CatalogueService } from '../catalogue/catalogue.service.js';
 import { AAD, CryptoService } from '../core/crypto.service.js';
 import { PrismaService } from '../core/prisma.service.js';
 import { NotificationService } from '../messaging/notification.service.js';
+import { draftFileName, renderDraftPdf } from './draft-pdf.js';
 import { advanceIfReady, lockOrder } from './progress.js';
 
 const ACTIVE = ['IN_PROGRESS', 'ON_HOLD'];
@@ -59,6 +60,33 @@ export class DraftsService {
 
   requestChanges(customerId: string, orderId: string, draftId: string, message: string) {
     return this.decide(customerId, orderId, draftId, { verdict: 'CHANGES_REQUESTED', message });
+  }
+
+  // ───────────── print-ready PDF ─────────────
+
+  /**
+   * A draft as a print-ready PDF. Customer: own order only, the versions they were shown (not
+   * superseded ones). Admin: any version, with optional space for the e-stamp header; audited.
+   * Not-approved drafts carry a "DRAFT – NOT APPROVED" mark.
+   */
+  async pdf(viewer: { id: string; role: 'CUSTOMER' | 'ADMIN' }, orderId: string, draftId: string, topSpaceMm?: number): Promise<{ fileName: string; pdf: Buffer }> {
+    const db = this.prisma.db;
+    const d = await db.draft.findFirst({
+      where: { id: draftId, orderId, ...(viewer.role === 'CUSTOMER' && { order: { customerId: viewer.id }, status: { in: ['AWAITING_APPROVAL', 'CHANGES_REQUESTED', 'APPROVED'] } }) },
+      select: { kind: true, version: true, status: true, bodyEnc: true, order: { select: { caseNumber: true } } },
+    });
+    if (!d?.bodyEnc) throw new NotFoundException({ code: 'DRAFT_NOT_FOUND', message: 'Draft not found.' });
+    if (viewer.role === 'ADMIN') {
+      await db.auditLog.create({ data: { actorId: viewer.id, actorRole: 'ADMIN', action: 'DRAFT_PDF_VIEWED', entity: 'draft', entityId: draftId, metadata: { orderId } }, select: { id: true } });
+    }
+    const caseNo = formatCaseNo(d.order.caseNumber);
+    const pdf = await renderDraftPdf({
+      body: this.crypto.decryptString(d.bodyEnc, AAD.draftBody),
+      title: `${d.kind} (${caseNo}), version ${d.version}`,
+      approved: d.status === 'APPROVED',
+      topSpaceMm: viewer.role === 'ADMIN' ? topSpaceMm : 0,
+    });
+    return { fileName: draftFileName(caseNo, d.kind, d.version), pdf };
   }
 
   private async decide(customerId: string, orderId: string, draftId: string, decision: { verdict: 'APPROVED' } | { verdict: 'CHANGES_REQUESTED'; message: string }) {

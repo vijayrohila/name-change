@@ -15,12 +15,13 @@ import { NotificationService } from '../messaging/notification.service.js';
 import { decodeCursor, encodeCursor } from '../portals/cursor.js';
 import { EXTENSION } from '../storage/file-type.js';
 import { ObjectStorage } from '../storage/object-storage.js';
+import { draftFileName, renderDraftPdf } from '../orders/draft-pdf.js';
 import { UploadFlow } from '../storage/upload-flow.js';
 
 const OPEN: TaskStatus[] = ['NEW', 'ACCEPTED', 'SUBMITTED', 'REJECTED'];
 const DOWNLOAD_SECONDS = 300;
 /** Which approved drafts a lawyer needs to see for each kind of work. */
-const DRAFTS_FOR: Record<LawyerWorkType, string[] | null> = {
+export const DRAFTS_FOR: Record<LawyerWorkType, string[] | null> = {
   DRAFT: null, // the lawyer writes the draft from the brief
   NOTARY: ['affidavit', 'agreement', 'gazette_application'],
   STAMP: ['affidavit', 'agreement'],
@@ -158,7 +159,7 @@ export class TasksService {
             stateCode: true,
             caseType: true,
             service: { select: { nameEn: true, nameHi: true } },
-            drafts: { where: { status: 'APPROVED' }, select: { kind: true, version: true, bodyEnc: true } },
+            drafts: { where: { status: 'APPROVED' }, select: { id: true, kind: true, version: true, bodyEnc: true } },
           },
         },
       },
@@ -183,9 +184,25 @@ export class TasksService {
       drafts: kinds
         ? t.order.drafts
             .filter((d) => kinds.includes(d.kind))
-            .map((d) => ({ kind: d.kind, version: d.version, body: d.bodyEnc ? this.crypto.decryptString(d.bodyEnc, AAD.draftBody) : null }))
+            .map((d) => ({ id: d.id, kind: d.kind, version: d.version, body: d.bodyEnc ? this.crypto.decryptString(d.bodyEnc, AAD.draftBody) : null }))
         : [],
     };
+  }
+
+  /**
+   * An approved draft of the task's case as a print-ready PDF (a notary prints the affidavit on
+   * stamp paper). Only the lawyer's own open task, only the kinds that work needs; audited.
+   */
+  async draftPdf(lawyerId: string, taskId: string, draftId: string, topSpaceMm?: number): Promise<{ fileName: string; pdf: Buffer }> {
+    const db = this.prisma.db;
+    const t = await db.lawyerTask.findFirst({ where: { id: taskId, lawyerId, status: { in: OPEN } }, select: { orderId: true, workType: true, order: { select: { caseNumber: true } } } });
+    const kinds = t ? DRAFTS_FOR[t.workType] : null;
+    const d = t && kinds ? await db.draft.findFirst({ where: { id: draftId, orderId: t.orderId, status: 'APPROVED', kind: { in: kinds } }, select: { kind: true, version: true, bodyEnc: true } }) : null;
+    if (!t || !d?.bodyEnc) throw new NotFoundException({ code: 'DRAFT_NOT_FOUND', message: 'Draft not found.' });
+    await db.auditLog.create({ data: { actorId: lawyerId, actorRole: 'LAWYER', action: 'DRAFT_PDF_VIEWED', entity: 'draft', entityId: draftId, metadata: { taskId } }, select: { id: true } });
+    const caseNo = formatCaseNo(t.order.caseNumber);
+    const pdf = await renderDraftPdf({ body: this.crypto.decryptString(d.bodyEnc, AAD.draftBody), title: `${d.kind} (${caseNo}), version ${d.version}`, approved: true, topSpaceMm });
+    return { fileName: draftFileName(caseNo, d.kind, d.version), pdf };
   }
 
   accept(lawyerId: string, taskId: string) {

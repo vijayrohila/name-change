@@ -142,7 +142,15 @@ describe('the lawyer panel', () => {
     expect(list.items).toEqual([expect.objectContaining({ id: taskId, caseNo: expect.stringMatching(/^NS-\d+$/), workType: 'NOTARY', status: 'NEW', payoutPaise: 30_000 })]);
     const d = (await lawyerCall(rakesh, 'GET', `tasks/${taskId}`)).json();
     expect(d.brief).toContain('Notarise');
-    expect(d.drafts).toEqual([{ kind: 'affidavit', version: 1, body: expect.stringContaining('PRIYA SHARMA') }]);
+    expect(d.drafts).toEqual([{ id: expect.any(String), kind: 'affidavit', version: 1, body: expect.stringContaining('PRIYA SHARMA') }]);
+    // the approved affidavit prints for the notary; nobody else's task opens it
+    const pdf = await lawyerCall(rakesh, 'GET', `tasks/${taskId}/drafts/${d.drafts[0].id}/pdf?topSpaceMm=110`);
+    expect(pdf.statusCode).toBe(200);
+    expect(pdf.headers['content-disposition']).toMatch(/affidavit-v1\.pdf"$/);
+    expect(pdf.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+    expect((await lawyerCall(sunita, 'GET', `tasks/${taskId}/drafts/${d.drafts[0].id}/pdf`)).statusCode).toBe(404);
+    expect((await lawyerCall(rakesh, 'GET', `tasks/${taskId}/drafts/${taskId}/pdf`)).statusCode).toBe(404);
+    expect(await h.db.auditLog.count({ where: { action: 'DRAFT_PDF_VIEWED', actorRole: 'LAWYER', entityId: d.drafts[0].id } })).toBe(1);
     const everything = JSON.stringify([list, d]);
     expect(everything).not.toMatch(/9876543210|priya@example\.com/);
 

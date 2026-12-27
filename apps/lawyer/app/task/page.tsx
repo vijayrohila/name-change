@@ -4,7 +4,7 @@ import { DOCUMENT_MIME_TYPES, MAX_DOCUMENT_BYTES, TASK_DECLINE_REASONS } from '@
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { ActionButton, day, ErrorNote, Loading, Pill, rupees, Section, when } from '@naamsaathi/ui/staff/widgets';
-import { useApi, useLoad } from '@/lib/api';
+import { downloadFile, useApi, useLoad } from '@/lib/api';
 
 interface Task {
   id: string;
@@ -21,7 +21,7 @@ interface Task {
   returnReason: string | null;
   result: { mimeType: string; submittedAt: string } | null;
   approvedAt: string | null;
-  drafts: { kind: string; version: number; body: string | null }[];
+  drafts: { id: string; kind: string; version: number; body: string | null }[];
 }
 
 const RETURN_TEXT: Record<string, string> = {
@@ -115,6 +115,7 @@ function TaskScreen() {
                     {x.kind.replace(/_/g, ' ')} <span className="small mut">version {x.version}</span>
                   </h3>
                   <pre className="draft">{x.body}</pre>
+                  <PrintDraft id={x.id} path={`/lawyer/tasks/${d.id}/drafts/${x.id}/pdf`} fileName={`${d.caseNo}-${x.kind}-v${x.version}.pdf`} />
                 </div>
               ))}
             </Section>
@@ -195,5 +196,37 @@ function TaskScreen() {
         </div>
       </div>
     </>
+  );
+}
+
+/** Paper choice for printing a draft: plain A4, or room at the top of page 1 for the e-stamp. */
+const PAPER = [
+  ['0', 'Plain A4'],
+  ['110', 'E-stamp paper: leave the top 110 mm empty'],
+  ['150', 'E-stamp paper: leave the top 150 mm empty'],
+] as const;
+
+function PrintDraft({ path, fileName, id }: { path: string; fileName: string; id: string }) {
+  const [space, setSpace] = useState('0');
+  return (
+    <div className="inline-form" style={{ marginTop: 8 }}>
+      <div>
+        <label htmlFor={`pp-${id}`}>Print on</label>
+        <select id={`pp-${id}`} value={space} onChange={(e) => setSpace(e.target.value)}>
+          {PAPER.map(([v, l]) => (
+            <option key={v} value={v}>
+              {l}
+            </option>
+          ))}
+        </select>
+      </div>
+      <ActionButton
+        label="Download PDF"
+        run={async () => {
+          const ok = await downloadFile(`${path}${space !== '0' ? `?topSpaceMm=${space}` : ''}`, fileName);
+          return { ok, message: ok ? undefined : 'Could not create the PDF.' };
+        }}
+      />
+    </div>
   );
 }

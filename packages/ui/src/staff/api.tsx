@@ -23,6 +23,21 @@ zodConfig({ jitless: true });
 
 export const API_BASE = (process.env['NEXT_PUBLIC_API_URL'] ?? 'http://localhost:4000').replace(/\/$/, '');
 
+/**
+ * Downloads a file the API generates (PDF, CSV) with the login cookie and saves it under
+ * `fileName`. The API's own file name header is not readable across origins, so the panel names it.
+ */
+export async function downloadFile(path: string, fileName: string): Promise<boolean> {
+  const res = await fetch(`${API_BASE}/api${path}`, { credentials: 'include', cache: 'no-store' });
+  if (!res.ok) return false;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(await res.blob());
+  a.download = fileName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+  return true;
+}
+
 export type ApiResult<T> =
   | { ok: true; status: number; data: T }
   | { ok: false; status: number; code: string | null; message: string; extra: Record<string, unknown> };

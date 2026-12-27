@@ -74,6 +74,12 @@ export const requestDraftChangesSchema = z.strictObject({
 });
 export type RequestDraftChanges = z.infer<typeof requestDraftChangesSchema>;
 
+/** Print options for a draft PDF: empty space (mm) at the top of page 1 for the e-stamp header. */
+export const draftPdfQuerySchema = z.strictObject({
+  topSpaceMm: z.coerce.number().int().min(0).max(200).optional(),
+});
+export type DraftPdfQuery = z.infer<typeof draftPdfQuerySchema>;
+
 // ───────────── Admin order actions (reasons are codes, so timelines hold no free text) ─────────────
 
 export const HOLD_REASONS = ['WAITING_FOR_CUSTOMER', 'WAITING_FOR_GOVERNMENT', 'DOCUMENT_PROBLEM', 'PAYMENT_PROBLEM', 'CONSENT_WITHDRAWN', 'OTHER'] as const;

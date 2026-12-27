@@ -4,7 +4,7 @@ import { CANCEL_REASONS, containsContactDetails, HOLD_REASONS, TASK_RETURN_REASO
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { ActionButton, day, ErrorNote, Loading, Pill, rupees, Section, when } from '@/components/ui';
-import { API_BASE, useApi, useLoad, type Call } from '@/lib/api';
+import { API_BASE, downloadFile, useApi, useLoad, type Call } from '@/lib/api';
 
 type Bi = { en: string; hi: string };
 interface Order {
@@ -273,6 +273,38 @@ function Documents({ o, call, reload }: { o: Order; call: Call; reload: () => Pr
   );
 }
 
+/** Paper choice for printing a draft: plain A4, or room at the top of page 1 for the e-stamp. */
+const PAPER = [
+  ['0', 'Plain A4'],
+  ['110', 'E-stamp paper: leave the top 110 mm empty'],
+  ['150', 'E-stamp paper: leave the top 150 mm empty'],
+] as const;
+
+function PrintDraft({ path, fileName, id }: { path: string; fileName: string; id: string }) {
+  const [space, setSpace] = useState('0');
+  return (
+    <div className="inline-form" style={{ marginTop: 8 }}>
+      <div>
+        <label htmlFor={`pp-${id}`}>Print on</label>
+        <select id={`pp-${id}`} value={space} onChange={(e) => setSpace(e.target.value)}>
+          {PAPER.map(([v, l]) => (
+            <option key={v} value={v}>
+              {l}
+            </option>
+          ))}
+        </select>
+      </div>
+      <ActionButton
+        label="Download PDF"
+        run={async () => {
+          const ok = await downloadFile(`${path}${space !== '0' ? `?topSpaceMm=${space}` : ''}`, fileName);
+          return { ok, message: ok ? undefined : 'Could not create the PDF.' };
+        }}
+      />
+    </div>
+  );
+}
+
 function Drafts({ o, call, reload, open }: { o: Order; call: Call; reload: () => Promise<void>; open: boolean }) {
   const [text, setText] = useState<Record<string, string>>({});
   if (!o.drafts.length) return null;
@@ -285,6 +317,13 @@ function Drafts({ o, call, reload, open }: { o: Order; call: Call; reload: () =>
             {d.label.en} <Pill v={d.status} /> {d.latest ? <span className="small mut">version {d.latest.version}</span> : null}
           </h3>
           {d.latest?.body ? <pre className="draft">{d.latest.body}</pre> : null}
+          {d.latest?.body ? (
+            <PrintDraft
+              id={d.latest.id}
+              path={`/admin/orders/${o.id}/drafts/${d.latest.id}/pdf`}
+              fileName={`${o.caseNo}-${d.kind}-v${d.latest.version}.pdf`}
+            />
+          ) : null}
           {d.latest?.changeRequest ? (
             <p className="alert warn">
               Customer asked: {d.latest.changeRequest}
@@ -293,7 +332,7 @@ function Drafts({ o, call, reload, open }: { o: Order; call: Call; reload: () =>
           {canWrite && d.status !== 'APPROVED' ? (
             <>
               <label className="f" htmlFor={`d-${d.kind}`}>
-                {d.latest ? 'New version' : 'Draft text'} (the customer reads and approves this)
+                {d.latest ? 'New version' : 'Draft text'} (the customer reads and approves this). A line starting with “# ” prints as a centred heading; a blank line starts a new paragraph.
               </label>
               <textarea id={`d-${d.kind}`} rows={8} value={text[d.kind] ?? d.latest?.body ?? ''} onChange={(e) => setText({ ...text, [d.kind]: e.target.value })} />
               <ActionButton

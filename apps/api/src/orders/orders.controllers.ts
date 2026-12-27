@@ -1,6 +1,10 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
+import { sendPdf } from './draft-pdf.js';
 import { Throttle } from '@nestjs/throttler';
 import {
+  draftPdfQuerySchema,
+  type DraftPdfQuery,
   advanceStageSchema,
   cancelOrderSchema,
   createDraftSchema,
@@ -87,6 +91,13 @@ export class CustomerOrdersController {
     return this.actions.cancelByCustomer(user.id, orderId);
   }
 
+  /** The draft as a print-ready PDF (a copy for the customer; marked until approved). */
+  @Throttle({ default: { limit: 60, ttl: HOUR } })
+  @Get(':orderId/drafts/:draftId/pdf')
+  async draftPdf(@CurrentUser() user: AuthUser, @Param('orderId', id) orderId: string, @Param('draftId', id) draftId: string, @Res() reply: FastifyReply) {
+    sendPdf(reply, await this.drafts.pdf({ id: user.id, role: 'CUSTOMER' }, orderId, draftId));
+  }
+
   @Post(':orderId/drafts/:draftId/approve')
   @HttpCode(200)
   approveDraft(@CurrentUser() user: AuthUser, @Param('orderId', id) orderId: string, @Param('draftId', id) draftId: string) {
@@ -116,6 +127,18 @@ export class AdminOrdersController {
     private readonly drafts: DraftsService,
     private readonly actions: OrderActionsService,
   ) {}
+
+  /** Print-ready PDF of any version; `topSpaceMm` leaves room for the e-stamp header. Audited. */
+  @Get('orders/:orderId/drafts/:draftId/pdf')
+  async draftPdf(
+    @CurrentUser() user: AuthUser,
+    @Param('orderId', id) orderId: string,
+    @Param('draftId', id) draftId: string,
+    @Query({ schema: draftPdfQuerySchema }) q: DraftPdfQuery,
+    @Res() reply: FastifyReply,
+  ) {
+    sendPdf(reply, await this.drafts.pdf({ id: user.id, role: 'ADMIN' }, orderId, draftId, q.topSpaceMm));
+  }
 
   @Post('orders/:orderId/drafts')
   createDraft(@CurrentUser() user: AuthUser, @Param('orderId', id) orderId: string, @Body({ schema: createDraftSchema }) body: CreateDraft) {

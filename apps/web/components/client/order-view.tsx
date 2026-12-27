@@ -157,6 +157,19 @@ export function OrderView({ id, t, me }: { id: string; t: Dictionary; me: Me }) 
     URL.revokeObjectURL(url);
   }
 
+  /** A draft as a PDF (marked "not approved" until the customer approves it). */
+  async function downloadDraft(draftId: string, kind: string, version: number) {
+    const { apiBase } = apiCtx;
+    const res = await fetch(`${apiBase}/api/customer/orders/${id}/drafts/${draftId}/pdf`, { credentials: 'include', cache: 'no-store' });
+    if (!res.ok) return setNotice({ kind: 'bad', text: t.errorP });
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${o?.caseNo ?? 'draft'}-${kind}-v${version}.pdf`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+
   async function download(docId: string) {
     const r = await call<{ url: string }>(`/customer/orders/${id}/documents/${docId}/download`);
     if (r.ok) window.location.assign(r.data.url);
@@ -331,7 +344,7 @@ export function OrderView({ id, t, me }: { id: string; t: Dictionary; me: Me }) 
                 {t.draftsH}
               </h2>
               {o.drafts.map((d) => (
-                <DraftBox key={d.kind} d={d} t={t} lang={lang} busy={busy} canAct={o.state === 'IN_PROGRESS'} onApprove={approve} onChanges={requestChanges} />
+                <DraftBox key={d.kind} d={d} t={t} lang={lang} busy={busy} canAct={o.state === 'IN_PROGRESS'} onApprove={approve} onChanges={requestChanges} onPdf={downloadDraft} />
               ))}
             </section>
           ) : null}
@@ -416,6 +429,7 @@ function DraftBox({
   canAct,
   onApprove,
   onChanges,
+  onPdf,
 }: {
   d: Order['drafts'][number];
   t: Dictionary;
@@ -424,6 +438,7 @@ function DraftBox({
   canAct: boolean;
   onApprove: (id: string) => Promise<void>;
   onChanges: (id: string, message: string) => Promise<void>;
+  onPdf: (id: string, kind: string, version: number) => Promise<void>;
 }) {
   const [read, setRead] = useState(false);
   const [msg, setMsg] = useState('');
@@ -437,6 +452,11 @@ function DraftBox({
       </h3>
       {!l ? <p className="mut">{t.draftWait}</p> : null}
       {l?.body ? <pre className="draft">{l.body}</pre> : null}
+      {l?.body ? (
+        <button type="button" className="lnk small" onClick={() => onPdf(l.id, d.kind, l.version)}>
+          {t.draftPdf}
+        </button>
+      ) : null}
       {l?.changeRequest ? (
         <p className="small mut">
           {t.reqChange}: {l.changeRequest}
