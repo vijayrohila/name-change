@@ -1,6 +1,10 @@
-import { Body, Controller, Headers, HttpCode, Param, Post, Req, type RawBodyRequest } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Req, type RawBodyRequest } from '@nestjs/common';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import {
+  reconcileListQuerySchema,
+  reconcileRunSchema,
+  type ReconcileListQuery,
+  type ReconcileRun,
   createPaymentSchema,
   refundSchema,
   uuidSchema,
@@ -12,6 +16,7 @@ import {
 import type { FastifyRequest } from 'fastify';
 import { CurrentUser, Public, Roles, type AuthUser } from '../auth/decorators.js';
 import { PaymentsService } from './payments.service.js';
+import { ReconciliationService } from './reconciliation.service.js';
 import { WebhooksService } from './webhooks.service.js';
 
 const TEN_MINUTES = 10 * 60_000;
@@ -48,6 +53,25 @@ export class AdminPaymentsController {
   @HttpCode(200)
   refund(@CurrentUser() user: AuthUser, @Param('paymentId', id) paymentId: string, @Body({ schema: refundSchema }) body: RefundRequest) {
     return this.payments.refund(user, paymentId, body);
+  }
+}
+
+/** The daily check against Razorpay: past runs, and a run on demand (audited). */
+@Roles('ADMIN')
+@Controller('admin/reconciliation')
+export class AdminReconciliationController {
+  constructor(private readonly recon: ReconciliationService) {}
+
+  @Get()
+  list(@Query({ schema: reconcileListQuerySchema }) q: ReconcileListQuery) {
+    return this.recon.list(q.limit);
+  }
+
+  @Throttle({ default: { limit: 10, ttl: 3_600_000 } })
+  @Post('run')
+  @HttpCode(200)
+  run(@CurrentUser() user: AuthUser, @Body({ schema: reconcileRunSchema }) body: ReconcileRun) {
+    return this.recon.runForAdmin(user, body.day);
   }
 }
 

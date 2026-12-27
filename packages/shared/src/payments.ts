@@ -68,3 +68,9 @@ export const gstr1QuerySchema = z
   }, { message: 'At most 3 months', path: ['to'] });
 export type Gstr1Query = z.infer<typeof gstr1QuerySchema>;
 export const GSTR1_SECTION_NAMES = ['b2cs', 'b2cl', 'cdnur', 'hsn', 'docs'] as const;
+
+/** Admin: check one India day's payments against Razorpay now ("YYYY-MM-DD", not in the future). */
+export const reconcileRunSchema = z.strictObject({ day: z.iso.date() });
+export type ReconcileRun = z.infer<typeof reconcileRunSchema>;
+export const reconcileListQuerySchema = z.strictObject({ limit: z.coerce.number().int().min(1).max(90).default(30) });
+export type ReconcileListQuery = z.infer<typeof reconcileListQuerySchema>;

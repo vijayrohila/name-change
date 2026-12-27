@@ -96,6 +96,21 @@ payment is exactly what the API charges.
   the encrypted snapshot just before sending (SES raw MIME, base64 parts, no header injection). If
   the document no longer exists the message is still sent, without the attachment.
 
+## Daily payment check against Razorpay
+
+Every morning at 04:00 India time (pg-boss `reconcile` queue, singleton) yesterday's payments are
+compared with Razorpay's list (`GET /v1/payments`, paged), in `src/payments/reconciliation.ts`
+(pure, unit-tested) and `reconciliation.service.ts`:
+
+- **Captured at Razorpay but not recorded here** (a missed webhook and a closed browser): recorded
+  through the normal capture path (idempotent, invoice issued, order moves on).
+- **Reported for the admin** (panel "Payment check", plus an email to every admin): a payment on an
+  order we never created, amount / refunded amount / status that differ, money authorized but never
+  captured, a second payment on an already paid order (refund it), and a payment we hold as paid
+  that Razorpay does not have as captured (checked one by one).
+- One row per India day in `reconciliation_runs` (a re-run replaces it); findings keep IDs, amounts
+  and kinds only, never Razorpay's customer email or phone. Admin runs are audited.
+
 ## GSTR-1 export (for the CA)
 
 Built from the invoices and credit notes issued in 1 to 3 whole months (India time), in
@@ -292,6 +307,8 @@ Before going live, check in the MSG91 dashboard that the Flow template is DLT-ap
 | GET | `/api/admin/orders/:id/invoices` · `/api/admin/invoices/:id/pdf` | ADMIN | Invoices of an order; the PDF (audited) |
 | GET | `/api/customer/orders/:id/credit-notes` · `/api/customer/credit-notes/:id/pdf` | CUSTOMER | Own credit notes; the PDF |
 | GET | `/api/admin/orders/:id/credit-notes` · `/api/admin/credit-notes/:id/pdf` | ADMIN | Credit notes of an order; the PDF (audited) |
+| GET | `/api/admin/reconciliation?limit=` | ADMIN | Latest daily payment checks with their findings |
+| POST | `/api/admin/reconciliation/run` | ADMIN | Check one India day now (`{ day }`), audited |
 | GET | `/api/admin/reports/gstr1?from=YYYY-MM&to=YYYY-MM` | ADMIN | GSTR-1 figures for 1 to 3 whole months (audited `GSTR1_VIEWED`) |
 | GET | `/api/admin/reports/gstr1/:section?from&to` | ADMIN | One section as GST Offline Tool CSV: `b2cs`, `b2cl`, `cdnur`, `hsn`, `docs` (audited `GSTR1_EXPORTED`) |
 | POST | `/api/customer/orders/:id/payments` | CUSTOMER | Start Razorpay Checkout: `FULL`, `ADVANCE` (50%) or `BALANCE` |
@@ -322,5 +339,4 @@ Before going live, check in the MSG91 dashboard that the Flow template is DLT-ap
 - AWS KMS unwrapping of the data key (today the key comes from `.env`); needs the AWS account.
 - A WhatsApp OTP provider (today WhatsApp falls back to SMS).
 - A digital signature (DSC) on the PDFs; the GSTR-1 JSON for direct upload to the GST portal (today: CSV for the Offline Tool).
-- A daily check that matches our payments with Razorpay's settlement report.
 - Nomination handling beyond the request itself (who may act for the customer), admin editing of the catalogue, admin users list.

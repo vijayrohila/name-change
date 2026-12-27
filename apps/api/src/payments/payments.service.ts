@@ -61,6 +61,11 @@ export class PaymentsService {
     this.keySecret = env.RAZORPAY_KEY_SECRET ?? null;
   }
 
+  /** The Razorpay client, or null when the keys are not set (used by the daily check). */
+  get razorpay(): RazorpayClient | null {
+    return this.rzp;
+  }
+
   private client(): RazorpayClient {
     if (!this.rzp) throw new ServiceUnavailableException({ code: 'PAYMENTS_UNAVAILABLE', message: 'Online payment is not available right now.' });
     return this.rzp;

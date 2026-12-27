@@ -5,6 +5,7 @@ import { ENV, type Env } from '../config/env.js';
 export const OTP_QUEUE = 'otp-send';
 export const ORDER_UPDATE_QUEUE = 'order-update';
 export const RETENTION_QUEUE = 'retention';
+export const RECONCILE_QUEUE = 'reconcile';
 
 /**
  * pg-boss runs the background queue on our own PostgreSQL (schema "pgboss"): no Redis, no extra
@@ -63,6 +64,15 @@ export class QueueService implements OnModuleInit, OnApplicationShutdown {
       policy: 'singleton',
       retryLimit: 2,
       retryDelay: 600,
+      expireInSeconds: 1_800,
+      retentionSeconds: 7 * 86_400,
+      deleteAfterSeconds: 7 * 86_400,
+    });
+    // daily payment check against Razorpay (scheduled by ReconciliationService); one at a time
+    await this.boss.createQueue(RECONCILE_QUEUE, {
+      policy: 'singleton',
+      retryLimit: 3,
+      retryDelay: 900,
       expireInSeconds: 1_800,
       retentionSeconds: 7 * 86_400,
       deleteAfterSeconds: 7 * 86_400,

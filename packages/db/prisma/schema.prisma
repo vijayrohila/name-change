@@ -593,6 +593,23 @@ model Refund {
   @@map("refunds")
 }
 
+/// One daily check of our payments against Razorpay's (one row per India day; a re-run replaces it).
+/// `issues` holds IDs, amounts and kinds only, never Razorpay's customer fields.
+model ReconciliationRun {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  day        DateTime  @unique @db.Date
+  status     String
+  trigger    String
+  checked    Int       @default(0)
+  repaired   Int       @default(0)
+  issues     Json      @default("[]")
+  error      String?
+  startedAt  DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz(6)
+
+  @@map("reconciliation_runs")
+}
+
 /// Razorpay / SMS webhooks: stored once so a re-sent webhook is never processed twice.
 model WebhookEvent {
   id          String    @id @default(uuid(7)) @db.Uuid

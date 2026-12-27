@@ -28,6 +28,9 @@ export interface RzpPayment {
   status: string;
   method: string | null;
   error_code?: string | null;
+  amount_refunded?: number;
+  /** unix seconds */
+  created_at?: number;
 }
 
 export interface RzpRefund {
@@ -73,6 +76,13 @@ export class RazorpayClient {
 
   async fetchPayment(paymentId: string): Promise<RzpPayment> {
     return this.request('GET', `/v1/payments/${this.paymentId(paymentId)}`);
+  }
+
+  /** Payments created in [from, to] (unix seconds), newest first, up to 100 per page. */
+  async listPayments(fromSec: number, toSec: number, skip: number, count = 100): Promise<RzpPayment[]> {
+    const q = new URLSearchParams({ from: String(Math.floor(fromSec)), to: String(Math.floor(toSec)), count: String(count), skip: String(skip) });
+    const r = await this.request<{ items?: RzpPayment[] }>('GET', `/v1/payments?${q}`);
+    return Array.isArray(r.items) ? r.items : [];
   }
 
   /** Only needed if a payment stops at "authorized" (auto-capture is requested on every order). */

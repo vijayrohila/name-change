@@ -56,6 +56,7 @@ export const ORDER_UPDATES = {
 
 export const LAWYER_PANEL_LINK = 'https://lawyer.naamsaathi.com';
 export const PRIVACY_LINK = 'https://naamsaathi.com/my-orders/privacy';
+export const RECONCILIATION_LINK = 'https://admin.naamsaathi.com/reconciliation/';
 
 /** Email-only updates about an account (lawyers' tasks and payouts; customers' privacy requests). */
 export const ACCOUNT_UPDATES = {
@@ -78,6 +79,11 @@ export const ACCOUNT_UPDATES = {
     link: LAWYER_PANEL_LINK,
     en: 'Your payout has been transferred. The bank reference is in your panel.',
     hi: 'आपका भुगतान भेज दिया गया है। बैंक रेफ़रेंस पैनल में है।',
+  },
+  RECONCILIATION_ISSUES: {
+    link: RECONCILIATION_LINK,
+    en: 'The daily payment check found something that does not match Razorpay. Please review it in the admin panel.',
+    hi: 'रोज़ की पेमेंट जांच में Razorpay से कुछ मेल नहीं खाया। कृपया एडमिन पैनल में देखें।',
   },
   DATA_REQUEST_ANSWERED: {
     link: PRIVACY_LINK,

@@ -280,6 +280,9 @@ describe('refunds (admin)', () => {
     rzp.refundMode = 'processed';
     expect([ok.status, bad.status]).toEqual(['PENDING', 'PENDING']);
     const [rOk, rBad] = rzp.refunds.slice(-2);
+    // at Razorpay the failed refund no longer counts as refunded
+    rBad!.status = 'failed';
+    rzp.payments.get(rBad!.payment_id)!.amount_refunded -= rBad!.amount;
     await webhook('refund.processed', { refund: { entity: { ...rOk, status: 'processed' } } });
     await webhook('refund.failed', { refund: { entity: { ...rBad, status: 'failed' } } });
     await webhook('refund.failed', { refund: { entity: { ...rBad, status: 'failed' } } }); // re-sent: undone once only
@@ -504,3 +507,80 @@ describe('GSTR-1 export (admin)', () => {
     expect(await h.db.auditLog.count({ where: { action: 'GSTR1_EXPORTED' } })).toBe(6);
   });
 });
+
+describe('daily check against Razorpay (admin)', () => {
+  const today = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+  let missed = { orderId: '', paymentId: '' };
+  let held = '';
+  let foreign = '';
+
+  beforeAll(async () => {
+    const buyer = other; // the OTP route allows 5 logins per 10 minutes from one address
+    const mk = async () =>
+      (await h.call('POST', '/api/customer/orders', { cookie: buyer, body: { serviceId: 'gazette', planCode: 'basic', caseType: 'adult', stateCode: 'DL', answers: { oldName: 'Priya Kumari', newName: 'Priya Sharma' } } })).json().id as string;
+    // 1. paid at Razorpay, but the browser closed and the webhook never came
+    missed.orderId = await mk();
+    const c1 = (await checkout(missed.orderId, 'FULL', randomUUID(), buyer)).json();
+    missed.paymentId = rzp.customerPays(c1.razorpayOrderId).razorpayPaymentId;
+    // 2. money held (authorized) but never captured
+    const c2 = (await checkout(await mk(), 'FULL', randomUUID(), buyer)).json();
+    held = rzp.customerPays(c2.razorpayOrderId, 'authorized').razorpayPaymentId;
+    // 3. a payment on a Razorpay order we never created (another integration, or a mistake)
+    foreign = 'pay_' + randomUUID().replace(/-/g, '').slice(0, 14);
+    rzp.payments.set(foreign, { id: foreign, order_id: 'order_notours1234', amount: 5_000, currency: 'INR', status: 'captured', method: 'card', amount_refunded: 0, created_at: Math.floor(Date.now() / 1000) });
+    h.updates.length = 0;
+  });
+
+  it('admin only; the day is checked', async () => {
+    expect((await h.call('POST', '/api/admin/reconciliation/run', { cookie: other, body: { day: today() } })).statusCode).toBe(403);
+    expect((await h.call('POST', '/api/admin/reconciliation/run', { cookie: admin.cookie, body: { day: '2026-13-01' } })).statusCode).toBe(400);
+    expect((await h.call('POST', '/api/admin/reconciliation/run', { cookie: admin.cookie, body: { day: '2999-01-01' } })).json().code).toBe('DAY_IN_FUTURE');
+  });
+
+  it('repairs a missed capture (order paid, invoice issued) and reports what it cannot fix; admins are told', async () => {
+    const res = await h.call('POST', '/api/admin/reconciliation/run', { cookie: admin.cookie, body: { day: today() } });
+    expect(res.statusCode).toBe(200);
+    const run = res.json();
+    expect(run).toMatchObject({ status: 'ISSUES', trigger: 'ADMIN' });
+    expect(run.repaired).toBeGreaterThanOrEqual(1);
+    expect(run.checked).toBeGreaterThan(10);
+    const mine = (run.issues as { kind: string; razorpayPaymentId: string; resolved?: boolean }[]).filter((i) => [missed.paymentId, held, foreign].includes(i.razorpayPaymentId));
+    expect(mine.map((i) => i.kind).sort()).toEqual(['MISSED_CAPTURE', 'NOT_CAPTURED', 'UNKNOWN_PAYMENT']);
+    expect(mine.find((i) => i.kind === 'MISSED_CAPTURE')!.resolved).toBe(true);
+    // the earlier tests' deliberate double payment on one Razorpay order is caught too; refunds all match
+    expect((run.issues as { kind: string }[]).filter((i) => i.kind === 'SECOND_PAYMENT')).toHaveLength(1);
+    expect((run.issues as { kind: string }[]).filter((i) => ['REFUND_MISMATCH', 'AMOUNT_MISMATCH', 'STATUS_MISMATCH', 'NOT_PAID_THERE'].includes(i.kind))).toEqual([]);
+
+    const order = await h.db.order.findUniqueOrThrow({ where: { id: missed.orderId }, select: { state: true, paidPaise: true, totalPaise: true } });
+    expect(order).toMatchObject({ state: 'IN_PROGRESS' });
+    expect(order.paidPaise).toBe(order.totalPaise);
+    expect(await h.db.invoice.count({ where: { orderId: missed.orderId } })).toBe(1);
+    expect(JSON.stringify(run)).not.toMatch(/9123456780|Priya|@/);
+    const admins = await h.db.user.findMany({ where: { role: 'ADMIN' }, select: { id: true } });
+    expect(h.updates.filter((u) => u[1] === 'RECONCILIATION_ISSUES').map((u) => u[0]).sort()).toEqual(admins.map((a) => a.id).sort());
+    expect(await h.db.auditLog.count({ where: { action: 'RECONCILIATION_RUN', entityId: today() } })).toBe(1);
+  });
+
+  it('a second run of the same day replaces the first; the repaired payment now simply matches', async () => {
+    const run = (await h.call('POST', '/api/admin/reconciliation/run', { cookie: admin.cookie, body: { day: today() } })).json();
+    expect(run.repaired).toBe(0); // nothing left to repair
+    const issues = run.issues as { kind: string; razorpayPaymentId: string; resolved?: boolean }[];
+    expect(issues.some((i) => i.razorpayPaymentId === missed.paymentId)).toBe(false); // now simply matches
+    expect(issues.filter((i) => [held, foreign].includes(i.razorpayPaymentId)).map((i) => i.kind).sort()).toEqual(['NOT_CAPTURED', 'UNKNOWN_PAYMENT']);
+    // a capture that cannot be repaired (amount not ours) stays open, never silently accepted
+    expect(issues.filter((i) => i.kind === 'MISSED_CAPTURE').every((i) => i.resolved === false)).toBe(true);
+    expect(await h.db.reconciliationRun.count()).toBe(1);
+    const list = (await h.call('GET', '/api/admin/reconciliation?limit=5', { cookie: admin.cookie })).json();
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ status: 'ISSUES', repaired: 0 });
+  });
+
+  it('a payment recorded here that Razorpay does not have as captured is reported', async () => {
+    const p = await h.db.payment.findFirstOrThrow({ where: { razorpayPaymentId: missed.paymentId }, select: { id: true } });
+    rzp.payments.get(missed.paymentId)!.created_at -= 3 * 86_400; // not in the day's list any more
+    rzp.payments.get(missed.paymentId)!.status = 'failed';
+    const run = (await h.call('POST', '/api/admin/reconciliation/run', { cookie: admin.cookie, body: { day: today() } })).json();
+    expect((run.issues as { kind: string; paymentId?: string }[]).find((i) => i.kind === 'NOT_PAID_THERE')).toMatchObject({ paymentId: p.id });
+  });
+});
+

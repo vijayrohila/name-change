@@ -11,9 +11,9 @@ export const when = (iso: string | null | undefined) =>
 export const day = (iso: string | null | undefined) => (iso ? new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' }).format(new Date(iso)) : '–');
 
 const TONE: Record<string, string> = {
-  VERIFIED: 'ok', APPROVED: 'ok', COMPLETED: 'ok', CAPTURED: 'ok', PAID: 'ok', CLOSED: 'ok', ACTIVE: 'ok', PROCESSED: 'ok',
-  REJECTED: 'bad', CANCELLED: 'bad', FAILED: 'bad', DECLINED: 'bad', INACTIVE: 'bad', REFUNDED: 'bad',
-  UNDER_REVIEW: 'warn', ON_HOLD: 'warn', SUBMITTED: 'warn', PENDING: 'warn', OPEN: 'warn', IN_PROGRESS: 'cor', PAYMENT_PENDING: 'cor', NEW: 'cor', AWAITING_APPROVAL: 'cor',
+  VERIFIED: 'ok', APPROVED: 'ok', COMPLETED: 'ok', CAPTURED: 'ok', PAID: 'ok', CLOSED: 'ok', ACTIVE: 'ok', PROCESSED: 'ok', OK: 'ok', REPAIRED: 'ok',
+  REJECTED: 'bad', CANCELLED: 'bad', FAILED: 'bad', DECLINED: 'bad', INACTIVE: 'bad', REFUNDED: 'bad', ISSUES: 'bad', NOT_REPAIRED: 'bad',
+  UNDER_REVIEW: 'warn', ON_HOLD: 'warn', SUBMITTED: 'warn', PENDING: 'warn', OPEN: 'warn', RUNNING: 'warn', IN_PROGRESS: 'cor', PAYMENT_PENDING: 'cor', NEW: 'cor', AWAITING_APPROVAL: 'cor',
 };
 export const Pill = ({ v }: { v: string }) => <span className={`pill ${TONE[v] ?? ''}`}>{v.replace(/_/g, ' ').toLowerCase()}</span>;
 
