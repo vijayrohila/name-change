@@ -29,13 +29,13 @@ Email and name are stored encrypted, the password as Argon2id, and an `ADMIN_CRE
 
 The 10 services (form fields, tracker stages, document checklist per case type, plans and prices) are
 configuration in `src/catalogue/catalogue.data.ts`, checked by `serviceConfigSchema` from
-`@naamsaathi/shared`. Load or update them (safe to repeat):
+`@naamsaathi/shared`. Load or update them (safe to repeat; runs on every deploy):
 
 ```bash
 npm run catalogue:seed -w @naamsaathi/api
 ```
 
-Prices there are the **sample prices** from `docs/FLOW.md`; the final prices are still an open decision.
+Prices there are the **sample prices** from `docs/FLOW.md`, used only when a service or plan is first created. Set the final prices in the admin panel (Catalogue); deploys never overwrite them.
 The web wizard uses the same `computePrice()` from `@naamsaathi/shared`, so the price shown before
 payment is exactly what the API charges.
 
@@ -95,6 +95,25 @@ payment is exactly what the API charges.
   carries the credit note. The queue holds only the document's ID; the worker renders the PDF from
   the encrypted snapshot just before sending (SES raw MIME, base64 parts, no header injection). If
   the document no longer exists the message is still sent, without the attachment.
+
+## Catalogue editing (admin)
+
+The admin panel's **Catalogue** page edits what belongs to the business; the workflow belongs to the
+code:
+
+| Admin edits (kept across deploys) | Code owns (refreshed by `catalogue:seed` on every deploy) |
+|---|---|
+| Service: names and descriptions (en/hi), base price, GST rate (0/5/12/18/28/40 %), position, on/off | Form fields, case types, stages, document checklist, pricing rules, delivery |
+| Plan: names (en/hi), price, timeline (en/hi), on/off | Plan features, part-payment allowed |
+
+- A new service or plan in the code is created with the code's values; after that the seed never
+  overwrites the admin's values.
+- New prices apply to new orders at once (the catalogue cache is emptied; the website shows them
+  within a minute). An order keeps the price it was placed at.
+- A service that is on keeps at least one plan on (`LAST_ACTIVE_PLAN`); switching a service off
+  hides it from the website and stops new orders.
+- Saves lock the service row, so two admins saving at once apply one after the other. Every change
+  is audited with its before/after values (`CATALOGUE_SERVICE_UPDATED`, `CATALOGUE_PLAN_UPDATED`).
 
 ## Daily payment check against Razorpay
 
@@ -307,6 +326,8 @@ Before going live, check in the MSG91 dashboard that the Flow template is DLT-ap
 | GET | `/api/admin/orders/:id/invoices` · `/api/admin/invoices/:id/pdf` | ADMIN | Invoices of an order; the PDF (audited) |
 | GET | `/api/customer/orders/:id/credit-notes` · `/api/customer/credit-notes/:id/pdf` | CUSTOMER | Own credit notes; the PDF |
 | GET | `/api/admin/orders/:id/credit-notes` · `/api/admin/credit-notes/:id/pdf` | ADMIN | Credit notes of an order; the PDF (audited) |
+| GET | `/api/admin/catalogue` | ADMIN | Every service and plan, also the ones switched off |
+| PATCH | `/api/admin/catalogue/services/:id` · `/api/admin/catalogue/services/:id/plans/:code` | ADMIN | Edit a service or a plan (audited with before/after) |
 | GET | `/api/admin/reconciliation?limit=` | ADMIN | Latest daily payment checks with their findings |
 | POST | `/api/admin/reconciliation/run` | ADMIN | Check one India day now (`{ day }`), audited |
 | GET | `/api/admin/reports/gstr1?from=YYYY-MM&to=YYYY-MM` | ADMIN | GSTR-1 figures for 1 to 3 whole months (audited `GSTR1_VIEWED`) |
@@ -339,4 +360,4 @@ Before going live, check in the MSG91 dashboard that the Flow template is DLT-ap
 - AWS KMS unwrapping of the data key (today the key comes from `.env`); needs the AWS account.
 - A WhatsApp OTP provider (today WhatsApp falls back to SMS).
 - A digital signature (DSC) on the PDFs; the GSTR-1 JSON for direct upload to the GST portal (today: CSV for the Offline Tool).
-- Nomination handling beyond the request itself (who may act for the customer), admin editing of the catalogue, admin users list.
+- Nomination handling beyond the request itself (who may act for the customer), admin users list.

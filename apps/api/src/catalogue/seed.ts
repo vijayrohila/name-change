@@ -3,9 +3,12 @@ import { serviceConfigSchema } from '@naamsaathi/shared';
 import { CATALOGUE, type SeedService } from './catalogue.data.js';
 
 /**
- * Writes the catalogue (insert or update, by id). Every service's config is checked with the
- * shared schema first, so a broken config never reaches the database. Plans missing from the
- * seed are switched off, never deleted (old orders still point at them).
+ * Writes the catalogue (insert or update, by id); it runs on every deploy. Every service's config
+ * is checked with the shared schema first, so a broken config never reaches the database.
+ * A new service or plan gets everything from the code. An existing one only gets its structure
+ * (form, stages, documents, pricing rules, features): names, prices, GST rate, order and on/off
+ * are the admin's (admin panel → Catalogue) and are never overwritten by a deploy.
+ * Plans missing from the seed are switched off, never deleted (old orders still point at them).
  */
 export async function seedCatalogue(db: PrismaClient, services: readonly SeedService[] = CATALOGUE): Promise<number> {
   const checked = services.map((s) => {
@@ -19,39 +22,35 @@ export async function seedCatalogue(db: PrismaClient, services: readonly SeedSer
 
   await db.$transaction(async (tx) => {
     for (const [i, s] of checked.entries()) {
-      const data = {
+      // the workflow belongs to the code: refreshed on every deploy
+      const structure = {
         group: s.group,
-        nameEn: s.name.en,
-        nameHi: s.name.hi,
-        descriptionEn: s.description.en,
-        descriptionHi: s.description.hi,
-        basePricePaise: s.basePricePaise,
         formSchema: s.config.formSchema,
         stages: s.config.stages,
         documents: s.config.documents,
         pricingRules: s.config.pricingRules ?? undefined,
         needsDelivery: s.needsDelivery,
         allowsPartialPayment: s.plans.some((p) => p.allowsPartialPayment),
+      };
+      // names, prices, GST rate, order and on/off belong to the admin once the service exists
+      const firstValues = {
+        nameEn: s.name.en,
+        nameHi: s.name.hi,
+        descriptionEn: s.description.en,
+        descriptionHi: s.description.hi,
+        basePricePaise: s.basePricePaise,
         sortOrder: i,
         isActive: true,
       };
-      await tx.service.upsert({ where: { id: s.id }, create: { id: s.id, ...data }, update: data, select: { id: true } });
+      await tx.service.upsert({ where: { id: s.id }, create: { id: s.id, ...structure, ...firstValues }, update: structure, select: { id: true } });
 
       for (const [j, p] of s.plans.entries()) {
-        const plan = {
-          nameEn: p.name.en,
-          nameHi: p.name.hi,
-          pricePaise: p.pricePaise,
-          allowsPartialPayment: p.allowsPartialPayment,
-          features: p.features,
-          timeline: p.timeline,
-          sortOrder: j,
-          isActive: true,
-        };
+        const planStructure = { allowsPartialPayment: p.allowsPartialPayment, features: p.features };
+        const planFirst = { nameEn: p.name.en, nameHi: p.name.hi, pricePaise: p.pricePaise, timeline: p.timeline, sortOrder: j, isActive: true };
         await tx.servicePlan.upsert({
           where: { serviceId_code: { serviceId: s.id, code: p.code } },
-          create: { serviceId: s.id, code: p.code, ...plan },
-          update: plan,
+          create: { serviceId: s.id, code: p.code, ...planStructure, ...planFirst },
+          update: planStructure,
           select: { id: true },
         });
       }

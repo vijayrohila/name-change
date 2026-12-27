@@ -10,6 +10,7 @@ const NAV = [
   ['/orders/', 'Orders'],
   ['/documents/', 'Document review'],
   ['/lawyers/', 'Lawyers'],
+  ['/catalogue/', 'Catalogue'],
   ['/payouts/', 'Payouts'],
   ['/gst-report/', 'GST report'],
   ['/reconciliation/', 'Payment check'],

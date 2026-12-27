@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AdminCatalogueController, CatalogueAdminService } from '../catalogue/catalogue-admin.js';
 import { CatalogueController } from '../catalogue/catalogue.controller.js';
 import { CatalogueService } from '../catalogue/catalogue.service.js';
 import { UploadFlow } from '../storage/upload-flow.js';
@@ -10,8 +11,8 @@ import { OrdersService } from './orders.service.js';
 
 /** Service catalogue, orders, documents, drafts and the team's order actions. */
 @Module({
-  controllers: [CatalogueController, CustomerOrdersController, AdminOrdersController],
-  providers: [CatalogueService, OrdersService, DocumentsService, DraftsService, OrderActionsService, UploadFlow],
+  controllers: [CatalogueController, AdminCatalogueController, CustomerOrdersController, AdminOrdersController],
+  providers: [CatalogueService, CatalogueAdminService, OrdersService, DocumentsService, DraftsService, OrderActionsService, UploadFlow],
   exports: [CatalogueService, OrdersService, UploadFlow],
 })
 export class OrdersModule {}

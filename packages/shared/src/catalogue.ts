@@ -262,3 +262,41 @@ export function computePrice(args: {
   }
   return { unitPricePaise, units, servicePaise, gstPaise, govtFeePaise, totalPaise: servicePaise + gstPaise + (govtFeePaise ?? 0) };
 }
+
+// ───────────── admin: editing the catalogue ─────────────
+
+/** GST rates a service can carry, in basis points (0, 5, 12, 18, 28, 40 %). */
+export const GST_BPS_ALLOWED = [0, 500, 1200, 1800, 2800, 4000] as const;
+const pricePaise = z.number().int().min(100, 'At least ₹1').max(10_00_000_00, 'At most ₹10,00,000');
+const text = (max: number) => z.string().trim().min(2).max(max);
+
+/** What the admin may change on a service (the workflow itself stays in the code). */
+export const updateServiceSchema = z
+  .strictObject({
+    nameEn: text(80),
+    nameHi: text(80),
+    descriptionEn: text(300),
+    descriptionHi: text(300),
+    basePricePaise: pricePaise,
+    gstBps: z.number().int().refine((v) => (GST_BPS_ALLOWED as readonly number[]).includes(v), 'Not a GST rate'),
+    isActive: z.boolean(),
+    sortOrder: z.number().int().min(0).max(999),
+  })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, 'Nothing to change');
+export type UpdateService = z.infer<typeof updateServiceSchema>;
+
+/** What the admin may change on a plan. */
+export const updatePlanSchema = z
+  .strictObject({
+    nameEn: text(40),
+    nameHi: text(40),
+    pricePaise,
+    timelineEn: text(120),
+    timelineHi: text(120),
+    isActive: z.boolean(),
+    sortOrder: z.number().int().min(0).max(99),
+  })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, 'Nothing to change');
+export type UpdatePlan = z.infer<typeof updatePlanSchema>;
