@@ -214,6 +214,8 @@ model User {
   passwordHash String?    @map("password_hash")
   failedLogins Int        @default(0) @map("failed_logins")
   lockedUntil  DateTime?  @map("locked_until") @db.Timestamptz(6)
+  /// staff given a password by someone else (a lawyer added by the admin) must set their own first
+  passwordChangeRequired Boolean @default(false) @map("password_change_required")
   language     Language   @default(EN)
   lastLoginAt  DateTime?  @map("last_login_at") @db.Timestamptz(6)
   /// Set when personal data is erased under DPDP; the *_enc fields are nulled at the same time

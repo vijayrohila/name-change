@@ -1,4 +1,5 @@
 import { Body, Controller, HttpCode, Post, Req, Res } from '@nestjs/common';
+import { changePasswordSchema, type ChangePassword } from '@naamsaathi/shared';
 import { Throttle } from '@nestjs/throttler';
 import {
   customerOtpRequestSchema,
@@ -13,7 +14,7 @@ import {
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { AuthService } from './auth.service.js';
 import { clearAuthCookies, REFRESH_COOKIE, setAuthCookies } from './cookies.js';
-import { Public } from './decorators.js';
+import { AllowPendingPasswordChange, CurrentUser, Public, Roles, type AuthUser } from './decorators.js';
 import type { RequestMeta } from './session.service.js';
 
 const TEN_MINUTES = 10 * 60_000;
@@ -94,5 +95,27 @@ export class AuthController {
     await this.auth.logout(req.cookies?.[REFRESH_COOKIE]);
     clearAuthCookies(reply, this.auth.secureCookies);
     return { ok: true };
+  }
+}
+
+/** Both staff roles: change your own password (the only thing open until a first password is replaced). */
+@Roles('ADMIN', 'LAWYER')
+@Controller('staff')
+export class StaffAccountController {
+  constructor(private readonly auth: AuthService) {}
+
+  @Throttle({ default: { limit: 5, ttl: TEN_MINUTES } })
+  @AllowPendingPasswordChange()
+  @Post('password')
+  @HttpCode(200)
+  async changePassword(
+    @CurrentUser() user: AuthUser,
+    @Body({ schema: changePasswordSchema }) body: ChangePassword,
+    @Req() req: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const tokens = await this.auth.changeStaffPassword(user, body, metaOf(req));
+    setAuthCookies(reply, tokens, this.auth.secureCookies);
+    return { changed: true };
   }
 }

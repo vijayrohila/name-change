@@ -46,6 +46,8 @@ export async function createStaffAccount(
         emailBidx,
         nameEnc: crypto.encryptString(s.name, AAD.userName),
         passwordHash,
+        // a password someone else chose (admin panel) must be replaced at the first login
+        passwordChangeRequired: actor.via === 'admin-panel',
       },
       select: { id: true },
     });

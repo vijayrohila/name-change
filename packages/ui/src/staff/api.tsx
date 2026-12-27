@@ -45,11 +45,13 @@ export type ApiResult<T> =
 type Method = 'GET' | 'POST' | 'PATCH';
 export type Call = <T>(path: string, init?: { method?: Method; body?: unknown }) => Promise<ApiResult<T>>;
 
-const Ctx = createContext<{ call: Call; me: Me | null; setMe: (m: Me | null) => void; panel: PanelConfig } | null>(null);
+const Ctx = createContext<{ call: Call; me: Me | null; setMe: React.Dispatch<React.SetStateAction<Me | null>>; panel: PanelConfig } | null>(null);
 
 export interface Me {
   id: string;
   role: 'ADMIN' | 'LAWYER' | 'CUSTOMER';
+  /** a password someone else chose (the admin) must be replaced before anything else */
+  passwordChangeRequired?: boolean;
 }
 
 export function ApiProvider({ children, panel }: { children: React.ReactNode; panel: PanelConfig }) {
@@ -84,6 +86,7 @@ export function ApiProvider({ children, panel }: { children: React.ReactNode; pa
       const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
       if (res.ok) return { ok: true, status: res.status, data: json as never };
       if (res.status === 401 && !path.startsWith('/auth/')) setMe(null);
+      if (res.status === 403 && json?.['code'] === 'PASSWORD_CHANGE_REQUIRED') setMe((m) => (m ? { ...m, passwordChangeRequired: true } : m));
       const message = typeof json?.['message'] === 'string' ? (json['message'] as string) : `Request failed (${res.status})`;
       return { ok: false, status: res.status, code: typeof json?.['code'] === 'string' ? (json['code'] as string) : null, message, extra: json ?? {} };
     },
@@ -125,13 +128,63 @@ export function StaffGate({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void (async () => {
       const r = await call<Me>(panel.meEndpoint);
-      setMe(r.ok ? { id: r.data.id, role: r.data.role } : null);
+      setMe(r.ok ? { id: r.data.id, role: r.data.role, passwordChangeRequired: r.data.passwordChangeRequired ?? false } : null);
       setChecked(true);
     })();
   }, [call, setMe]);
   if (!checked) return <p role="status">Loading…</p>;
   if (!me) return <StaffLogin onDone={(m) => setMe(m)} />;
+  if (me.passwordChangeRequired) return <SetOwnPassword onDone={() => setMe({ ...me, passwordChangeRequired: false })} />;
   return <>{children}</>;
+}
+
+/** First login with a password the admin chose: the panel opens only after the person sets their own. */
+function SetOwnPassword({ onDone }: { onDone: () => void }) {
+  const { call } = useApi();
+  const [form, setForm] = useState({ currentPassword: '', newPassword: '', repeat: '' });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    if (form.newPassword !== form.repeat) return setError('The two new passwords are not the same.');
+    if (form.newPassword === form.currentPassword) return setError('Choose a password different from the one you were given.');
+    setBusy(true);
+    const r = await call('/staff/password', { method: 'POST', body: { currentPassword: form.currentPassword, newPassword: form.newPassword } });
+    setBusy(false);
+    if (r.ok) return onDone();
+    setError(r.code === 'WRONG_PASSWORD' ? 'The password you were given is not correct.' : r.status === 400 ? 'Use at least 12 characters for the new password.' : r.message);
+  }
+
+  return (
+    <div className="card login-card">
+      <h1>Set your own password</h1>
+      <p className="mut">You logged in with a password our team gave you. Choose your own before you continue; only you will know it.</p>
+      <form onSubmit={submit}>
+        <label className="f" htmlFor="pw-current">
+          Password you were given
+        </label>
+        <input id="pw-current" type="password" autoComplete="current-password" value={form.currentPassword} onChange={(e) => setForm({ ...form, currentPassword: e.target.value })} required />
+        <label className="f" htmlFor="pw-new">
+          New password (at least 12 characters)
+        </label>
+        <input id="pw-new" type="password" autoComplete="new-password" minLength={12} maxLength={128} value={form.newPassword} onChange={(e) => setForm({ ...form, newPassword: e.target.value })} required />
+        <label className="f" htmlFor="pw-repeat">
+          New password again
+        </label>
+        <input id="pw-repeat" type="password" autoComplete="new-password" value={form.repeat} onChange={(e) => setForm({ ...form, repeat: e.target.value })} required />
+        <button className="btn" type="submit" disabled={busy}>
+          Save and continue
+        </button>
+      </form>
+      {error ? (
+        <p className="err" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 function StaffLogin({ onDone }: { onDone: (m: Me) => void }) {

@@ -12,6 +12,8 @@ export interface AccessPayload {
   sub: string;
   role: Role;
   sid: string;
+  /** set while the staff member must replace a password someone else chose */
+  pwc?: true;
 }
 
 export interface RequestMeta {
@@ -34,7 +36,7 @@ export class SessionService {
     private readonly jwt: JwtService,
   ) {}
 
-  async issue(user: { id: string; role: Role }, meta: RequestMeta): Promise<IssuedTokens> {
+  async issue(user: { id: string; role: Role; passwordChangeRequired?: boolean }, meta: RequestMeta): Promise<IssuedTokens> {
     const refreshToken = this.crypto.newToken();
     const refreshExpiresAt = new Date(Date.now() + (user.role === 'CUSTOMER' ? CUSTOMER_SESSION_MS : STAFF_SESSION_MS));
     const session = await this.prisma.db.session.create({
@@ -47,7 +49,7 @@ export class SessionService {
       },
       select: { id: true },
     });
-    const accessToken = await this.signAccess({ sub: user.id, role: user.role, sid: session.id });
+    const accessToken = await this.signAccess({ sub: user.id, role: user.role, sid: session.id, ...(user.passwordChangeRequired && { pwc: true as const }) });
     return { accessToken, refreshToken, refreshExpiresAt };
   }
 
@@ -55,7 +57,7 @@ export class SessionService {
     if (!refreshToken) throw new UnauthorizedException();
     const current = await this.prisma.db.session.findUnique({
       where: { tokenHash: this.crypto.hashToken(refreshToken) },
-      select: { id: true, userId: true, expiresAt: true, revokedAt: true, user: { select: { role: true, status: true } } },
+      select: { id: true, userId: true, expiresAt: true, revokedAt: true, user: { select: { role: true, status: true, passwordChangeRequired: true } } },
     });
     if (!current) throw new UnauthorizedException();
     if (current.revokedAt) {
@@ -70,7 +72,7 @@ export class SessionService {
       data: { revokedAt: new Date() },
     });
     if (revoked.count !== 1) throw new UnauthorizedException(); // lost a race with another refresh
-    return this.issue({ id: current.userId, role: current.user.role }, meta);
+    return this.issue({ id: current.userId, role: current.user.role, passwordChangeRequired: current.user.passwordChangeRequired }, meta);
   }
 
   async revoke(refreshToken: string | undefined): Promise<void> {

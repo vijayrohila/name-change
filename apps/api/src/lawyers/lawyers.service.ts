@@ -1,7 +1,6 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@naamsaathi/db';
-import type { BankDetails, ChangePassword, LawyerListQuery, NewLawyer } from '@naamsaathi/shared';
-import { hashPassword, verifyPassword } from '../auth/password.js';
+import type { BankDetails, LawyerListQuery, NewLawyer } from '@naamsaathi/shared';
 import { AAD, CryptoService } from '../core/crypto.service.js';
 import { PrismaService } from '../core/prisma.service.js';
 import { decodeCursor, encodeCursor } from '../portals/cursor.js';
@@ -131,22 +130,5 @@ export class LawyersService {
       await tx.auditLog.create({ data: { actorId: admin.id, actorRole: 'ADMIN', action: active ? 'LAWYER_ACTIVATED' : 'LAWYER_DEACTIVATED', entity: 'user', entityId: lawyerId }, select: { id: true } });
     });
     return { id: lawyerId, status: active ? 'ACTIVE' : 'INACTIVE' };
-  }
-
-  /** Any staff member changes their own password; every other session is signed out. */
-  async changePassword(user: { id: string; role: 'ADMIN' | 'LAWYER'; sessionId: string }, body: ChangePassword) {
-    const db = this.prisma.db;
-    const row = await db.user.findUniqueOrThrow({ where: { id: user.id }, select: { passwordHash: true } });
-    if (!(await verifyPassword(row.passwordHash, body.currentPassword))) {
-      throw new UnauthorizedException({ code: 'WRONG_PASSWORD', message: 'The current password is not correct.' });
-    }
-    if (body.newPassword.length > 128) throw new BadRequestException();
-    const passwordHash = await hashPassword(body.newPassword);
-    await db.$transaction(async (tx) => {
-      await tx.user.update({ where: { id: user.id }, data: { passwordHash, failedLogins: 0 }, select: { id: true } });
-      await tx.session.updateMany({ where: { userId: user.id, revokedAt: null, id: { not: user.sessionId } }, data: { revokedAt: new Date() } });
-      await tx.auditLog.create({ data: { actorId: user.id, actorRole: user.role, action: 'PASSWORD_CHANGED', entity: 'user', entityId: user.id }, select: { id: true } });
-    });
-    return { changed: true };
   }
 }

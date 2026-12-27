@@ -133,7 +133,7 @@ plain paper), in English and Hindi:
 
 ## Lawyers, tasks and payouts
 
-- **Only the admin adds lawyers.** Account (email + Argon2id password the lawyer changes after the
+- **Only the admin adds lawyers.** Account (email + Argon2id password the lawyer must replace at the
   first login), profile (city, Bar Council no., notary no. required for NOTARY work, work types,
   per-task rate) and bank details (encrypted; viewing them is audited) are written in **one
   transaction**. Switching a lawyer off ends their sessions.
@@ -279,7 +279,7 @@ Before going live, check in the MSG91 dashboard that the Flow template is DLT-ap
 | POST | `/api/lawyer/tasks/:id/accept` · `/decline` | LAWYER | Take the work, or decline with a reason code |
 | POST | `/api/lawyer/tasks/:id/result/upload-url` · `/result` | LAWYER | Upload the finished work (same checked S3 flow as documents) |
 | GET | `/api/lawyer/payouts` · `/api/lawyer/earnings` | LAWYER | Own payouts and totals |
-| POST | `/api/staff/password` | ADMIN, LAWYER | Change own password; other sessions end |
+| POST | `/api/staff/password` | ADMIN, LAWYER | Change own password; every session ends and a fresh one is issued (open even before the first password is replaced) |
 | GET | `/api/customer/privacy` | CUSTOMER | Consents (active / history) and own data requests with answers |
 | POST | `/api/customer/privacy/consents/marketing` | CUSTOMER | Give or withdraw marketing consent `{ give }` |
 | POST | `/api/customer/privacy/consents/processing` · `/withdraw` | CUSTOMER | Give again / withdraw processing consent (work stops) |
@@ -310,7 +310,7 @@ Before going live, check in the MSG91 dashboard that the Flow template is DLT-ap
 ## Security in place
 
 - **Encryption:** `CryptoService` = AES-256-GCM with a key-version byte (rotation) and per-column AAD. Blind indexes (HMAC-SHA256 with HKDF sub-keys) for mobile, email and IP. OTPs and refresh tokens are stored only as hashes.
-- **Login:** customers use mobile OTP (6 digits, 5 min, 5 tries, 30 s resend, 3 per 10 min). Staff use Argon2id passwords + email OTP, a 5-strike lock for 15 minutes, and timing-safe answers that don't reveal which emails exist.
+- **Login:** customers use mobile OTP (6 digits, 5 min, 5 tries, 30 s resend, 3 per 10 min). Staff use Argon2id passwords + email OTP, a 5-strike lock for 15 minutes, and timing-safe answers that don't reveal which emails exist. A lawyer added by the admin must set their own password at the first login: until then the access token carries a `pwc` mark and every route except `me` and `/staff/password` answers 403 `PASSWORD_CHANGE_REQUIRED` (the panels show a "Set your own password" screen).
 - **Sessions:** 15-minute JWT access cookie + rotating refresh cookie, both `httpOnly`, `Secure` in production, `SameSite=Strict`; the refresh cookie is scoped to `/api/auth`.
 - **Access control:** a global guard, **deny by default**: every route needs `@Public()` or `@Roles(...)`. Ownership filters live inside the queries.
 - **Input:** Zod schemas from `@naamsaathi/shared` (strict: unknown fields → 400), 1 MB body limit.
@@ -324,4 +324,3 @@ Before going live, check in the MSG91 dashboard that the Flow template is DLT-ap
 - A digital signature (DSC) on the PDFs; the GSTR-1 JSON for direct upload to the GST portal (today: CSV for the Offline Tool).
 - A daily check that matches our payments with Razorpay's settlement report.
 - Nomination handling beyond the request itself (who may act for the customer), admin editing of the catalogue, admin users list.
-- A forced password change on a lawyer's first login (today it is asked for, not enforced).

@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { ENV, type Env } from '../config/env.js';
-import { AuthController } from './auth.controller.js';
+import { AuthController, StaffAccountController } from './auth.controller.js';
 import { AuthGuard } from './auth.guard.js';
 import { AuthService } from './auth.service.js';
 import { OtpService } from './otp.service.js';
@@ -20,7 +20,7 @@ import { UserAwareThrottlerGuard } from './throttler.guard.js';
       }),
     }),
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, StaffAccountController],
   // Order matters: AuthGuard sets req.user, then the throttler counts per user.
   providers: [
     AuthService,

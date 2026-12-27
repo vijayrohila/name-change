@@ -5,7 +5,7 @@
 import { seedCatalogue } from '../src/catalogue/seed.js';
 import { AAD } from '../src/core/crypto.service.js';
 import type { PresignedUpload } from '../src/storage/object-storage.js';
-import { adminLogin, customerLogin, staffLogin, startHarness, type Harness } from './harness.js';
+import { adminLogin, cookiesOf, customerLogin, jar, staffLogin, startHarness, type Harness } from './harness.js';
 
 let h: Harness;
 let admin = { cookie: '', id: '' };
@@ -94,18 +94,40 @@ describe('adding lawyers (admin only)', () => {
 });
 
 describe('staff password', () => {
-  it('the lawyer replaces the first password; other sessions are signed out', async () => {
+  it('a lawyer added by the admin must replace the first password before anything else', async () => {
     const first = await staffLogin(h, rakeshBody.email, PASSWORD);
+    const blocked = await h.call('GET', '/api/lawyer/tasks', { cookie: first.cookie });
+    expect(blocked.statusCode).toBe(403);
+    expect(blocked.json().code).toBe('PASSWORD_CHANGE_REQUIRED');
+    expect((await h.call('GET', '/api/lawyer/me', { cookie: first.cookie })).json()).toMatchObject({ passwordChangeRequired: true });
+    // a refreshed session still carries the mark
+    const refreshed = await h.call('POST', '/api/auth/refresh', { cookie: first.refresh });
+    expect((await h.call('GET', '/api/lawyer/tasks', { cookie: jar({ ns_at: cookiesOf(refreshed).ns_at! }) })).statusCode).toBe(403);
+
     const second = await staffLogin(h, rakeshBody.email, PASSWORD);
     expect((await h.call('POST', '/api/staff/password', { cookie: second.cookie, body: { currentPassword: 'wrong one here', newPassword: 'a brand new secret 99' } })).json().code).toBe('WRONG_PASSWORD');
     expect((await h.call('POST', '/api/staff/password', { cookie: second.cookie, body: { currentPassword: PASSWORD, newPassword: 'short' } })).statusCode).toBe(400);
+    expect((await h.call('POST', '/api/staff/password', { cookie: second.cookie, body: { currentPassword: PASSWORD, newPassword: PASSWORD } })).statusCode).toBe(400);
     const ok = await h.call('POST', '/api/staff/password', { cookie: second.cookie, body: { currentPassword: PASSWORD, newPassword: 'a brand new secret 99' } });
     expect(ok.json()).toEqual({ changed: true });
-    expect((await h.call('POST', '/api/auth/refresh', { cookie: first.refresh })).statusCode).toBe(401); // other session ended
+    // a fresh session comes back with the answer; every earlier one has ended
+    const fresh = jar({ ns_at: cookiesOf(ok).ns_at! });
+    expect((await h.call('GET', '/api/lawyer/tasks', { cookie: fresh })).statusCode).toBe(200);
+    expect((await h.call('GET', '/api/lawyer/me', { cookie: fresh })).json()).toMatchObject({ passwordChangeRequired: false });
+    expect((await h.call('POST', '/api/auth/refresh', { cookie: second.refresh })).statusCode).toBe(401);
+    expect((await h.call('POST', '/api/auth/refresh', { cookie: jar({ ns_rt: cookiesOf(refreshed).ns_rt! }) })).statusCode).toBe(401);
     expect((await staffLogin(h, rakeshBody.email, PASSWORD)).status).toBe(401);
+    expect(await h.db.user.findUniqueOrThrow({ where: { id: rakesh.id }, select: { passwordChangeRequired: true } })).toEqual({ passwordChangeRequired: false });
     rakesh.cookie = (await staffLogin(h, rakeshBody.email, 'a brand new secret 99')).cookie;
-    sunita.cookie = (await staffLogin(h, 'sunita@law.example', PASSWORD)).cookie;
-    expect(rakesh.cookie && sunita.cookie).toBeTruthy();
+    expect((await h.call('GET', '/api/lawyer/tasks', { cookie: rakesh.cookie })).statusCode).toBe(200);
+
+    const s1 = await staffLogin(h, 'sunita@law.example', PASSWORD);
+    sunita.cookie = jar({ ns_at: cookiesOf(await h.call('POST', '/api/staff/password', { cookie: s1.cookie, body: { currentPassword: PASSWORD, newPassword: 'sunita own secret 77' } })).ns_at! });
+    expect((await h.call('GET', '/api/lawyer/tasks', { cookie: sunita.cookie })).statusCode).toBe(200);
+  });
+
+  it('an admin who chose their own password (setup script) is not asked', async () => {
+    expect((await h.call('GET', '/api/admin/me', { cookie: admin.cookie })).json()).toMatchObject({ role: 'ADMIN', passwordChangeRequired: false });
   });
 });
 

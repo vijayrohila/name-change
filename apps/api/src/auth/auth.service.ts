@@ -14,7 +14,7 @@ import { NotificationService } from '../messaging/notification.service.js';
 import { PrismaService } from '../core/prisma.service.js';
 import type { IssuedTokens } from './cookies.js';
 import { OTP_RESEND_SECONDS, OtpService } from './otp.service.js';
-import { verifyPassword } from './password.js';
+import { hashPassword, verifyPassword } from './password.js';
 import { SessionService, type RequestMeta } from './session.service.js';
 
 const MAX_FAILED_LOGINS = 5;
@@ -23,7 +23,7 @@ const STAFF_ROLES: DbRole[] = ['ADMIN', 'LAWYER'];
 const loginFailed = () => new UnauthorizedException('Invalid email or password');
 
 export interface LoginResult {
-  user: { id: string; role: Role };
+  user: { id: string; role: Role; passwordChangeRequired?: boolean };
   isNewAccount: boolean;
   tokens: IssuedTokens;
 }
@@ -160,7 +160,7 @@ export class AuthService {
     const user = await this.prisma.db.user.findUnique({
       // the code was sent to this email (its blind index is stored on the challenge)
       where: { emailBidx: toBytes(otp.targetBidx) },
-      select: { id: true, role: true, status: true },
+      select: { id: true, role: true, status: true, passwordChangeRequired: true },
     });
     if (!user || !STAFF_ROLES.includes(user.role) || user.status !== 'ACTIVE') throw new UnauthorizedException('Invalid or expired code');
 
@@ -177,8 +177,8 @@ export class AuthService {
       }),
     ]);
     const role = user.role as Role;
-    const tokens = await this.sessions.issue({ id: user.id, role }, meta);
-    return { user: { id: user.id, role }, isNewAccount: false, tokens };
+    const tokens = await this.sessions.issue({ id: user.id, role, passwordChangeRequired: user.passwordChangeRequired }, meta);
+    return { user: { id: user.id, role, passwordChangeRequired: user.passwordChangeRequired }, isNewAccount: false, tokens };
   }
 
   // ───────────── Sessions ─────────────
@@ -189,6 +189,26 @@ export class AuthService {
 
   logout(refreshToken: string | undefined): Promise<void> {
     return this.sessions.revoke(refreshToken);
+  }
+
+  /**
+   * A staff member changes their own password. Every session (this one too) ends and a fresh one
+   * is issued, so the new access token no longer carries the "must change password" mark.
+   */
+  async changeStaffPassword(user: { id: string; role: Role }, body: { currentPassword: string; newPassword: string }, meta: RequestMeta): Promise<IssuedTokens> {
+    const db = this.prisma.db;
+    const row = await db.user.findUniqueOrThrow({ where: { id: user.id }, select: { passwordHash: true } });
+    if (!(await verifyPassword(row.passwordHash, body.currentPassword))) {
+      // 400, not 401: the person is logged in, only the typed password is wrong (a 401 would sign the panel out)
+      throw new BadRequestException({ code: 'WRONG_PASSWORD', message: 'The current password is not correct.' });
+    }
+    const passwordHash = await hashPassword(body.newPassword);
+    await db.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: user.id }, data: { passwordHash, failedLogins: 0, passwordChangeRequired: false }, select: { id: true } });
+      await tx.session.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } });
+      await tx.auditLog.create({ data: { actorId: user.id, actorRole: user.role, action: 'PASSWORD_CHANGED', entity: 'user', entityId: user.id }, select: { id: true } });
+    });
+    return this.sessions.issue({ id: user.id, role: user.role }, meta);
   }
 
   get secureCookies(): boolean {

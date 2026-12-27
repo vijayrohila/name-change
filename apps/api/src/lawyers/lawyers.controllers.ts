@@ -6,7 +6,6 @@ import {
   draftPdfQuerySchema,
   type DraftPdfQuery,
   assignTaskSchema,
-  changePasswordSchema,
   createPayoutSchema,
   declineTaskSchema,
   lawyerListQuerySchema,
@@ -19,7 +18,6 @@ import {
   uploadIntentSchema,
   uuidSchema,
   type AssignTask,
-  type ChangePassword,
   type CreatePayout,
   type DeclineTask,
   type LawyerListQuery,
@@ -197,19 +195,5 @@ export class LawyerPanelController {
   @Get('earnings')
   earnings(@CurrentUser() user: AuthUser) {
     return this.payouts.earnings(user.id);
-  }
-}
-
-/** Both staff roles: change your own password. */
-@Roles('ADMIN', 'LAWYER')
-@Controller('staff')
-export class StaffAccountController {
-  constructor(private readonly lawyers: LawyersService) {}
-
-  @Throttle({ default: { limit: 5, ttl: TEN_MINUTES } })
-  @Post('password')
-  @HttpCode(200)
-  changePassword(@CurrentUser() user: AuthUser, @Body({ schema: changePasswordSchema }) body: ChangePassword) {
-    return this.lawyers.changePassword(user as AuthUser & { role: 'ADMIN' | 'LAWYER' }, body);
   }
 }
