@@ -269,6 +269,7 @@ model OtpChallenge {
   @@index([targetBidx, purpose, createdAt(sort: Desc)])
   @@index([ipBidx, createdAt])
   @@index([expiresAt])
+  @@index([createdAt])
   @@map("otp_challenges")
 }
 
@@ -356,6 +357,8 @@ model Order {
   formDataEnc        Bytes         @map("form_data_enc")
   deliveryMode       DeliveryMode? @map("delivery_mode")
   deliveryAddressEnc Bytes?        @map("delivery_address_enc")
+  /// GST rate (basis points) in force when the order was placed: printed on its invoices
+  gstBps             Int           @default(1800) @map("gst_bps")
   totalPaise         Int           @map("total_paise")
   gstPaise           Int           @map("gst_paise")
   govtFeePaise       Int?          @map("govt_fee_paise")
@@ -590,6 +593,7 @@ model Refund {
   payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
 
   @@index([paymentId])
+  @@index([status, createdAt])
   @@map("refunds")
 }
 
@@ -645,6 +649,7 @@ model WebhookEvent {
 
   @@unique([provider, eventId])
   @@index([processedAt])
+  @@index([provider, payloadHash])
   @@map("webhook_events")
 }
 

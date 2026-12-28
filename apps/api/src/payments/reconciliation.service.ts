@@ -114,6 +114,32 @@ export class ReconciliationService implements OnApplicationBootstrap {
         }
       }
 
+      // 5. refunds: Razorpay's refunds of the day we do not know (made in its dashboard), and ours
+      //    still waiting for an answer after 2 days (the refund may never have reached Razorpay)
+      const theirRefunds: { id: string; payment_id: string; amount: number }[] = [];
+      for (let page = 0; page < MAX_PAGES; page++) {
+        const items = await rzp.listRefunds(start.getTime() / 1000, end.getTime() / 1000 - 1, page * PAGE, PAGE);
+        theirRefunds.push(...items);
+        if (items.length < PAGE) break;
+      }
+      if (theirRefunds.length) {
+        const known = new Set((await db.refund.findMany({ where: { razorpayRefundId: { in: theirRefunds.map((r) => r.id) } }, select: { razorpayRefundId: true } })).map((r) => r.razorpayRefundId));
+        const payRows = await db.payment.findMany({ where: { razorpayPaymentId: { in: theirRefunds.map((r) => r.payment_id) } }, select: { id: true, orderId: true, razorpayPaymentId: true, razorpayOrderId: true } });
+        const byPay = new Map(payRows.map((p) => [p.razorpayPaymentId, p]));
+        for (const r of theirRefunds.filter((x) => !known.has(x.id))) {
+          const p = byPay.get(r.payment_id);
+          issues.push({ kind: 'REFUND_UNKNOWN', razorpayPaymentId: r.payment_id, razorpayOrderId: p?.razorpayOrderId ?? null, paymentId: p?.id, orderId: p?.orderId, theirAmountPaise: r.amount });
+        }
+      }
+      const stuck = await db.refund.findMany({
+        where: { status: 'PENDING', createdAt: { lt: new Date(Date.now() - 2 * 86_400_000) } },
+        take: 100,
+        select: { amountPaise: true, payment: { select: { id: true, orderId: true, razorpayPaymentId: true, razorpayOrderId: true } } },
+      });
+      for (const r of stuck) {
+        issues.push({ kind: 'REFUND_STUCK', razorpayPaymentId: r.payment.razorpayPaymentId ?? '', razorpayOrderId: r.payment.razorpayOrderId, paymentId: r.payment.id, orderId: r.payment.orderId, amountPaise: r.amountPaise });
+      }
+
       const open = issues.filter((i) => !(i.kind === 'MISSED_CAPTURE' && i.resolved));
       const status = open.length ? 'ISSUES' : 'OK';
       const saved = await db.reconciliationRun.update({

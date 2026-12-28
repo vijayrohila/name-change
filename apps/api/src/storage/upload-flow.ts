@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { DOCUMENT_MIME_TYPES, MAX_DOCUMENT_BYTES, type DocumentMimeType } from '@naamsaathi/shared';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -7,7 +7,7 @@ import { AAD, CryptoService } from '../core/crypto.service.js';
 import { ClamAvScanner, ScannerUnavailableError } from './clamav.js';
 import { stripImageMetadata } from './metadata.js';
 import { sniffDocumentType } from './file-type.js';
-import { ObjectStorage, ObjectTooLargeError } from './object-storage.js';
+import { ObjectStorage, ObjectTooLargeError, ObjectExistsError } from './object-storage.js';
 
 /** The browser has this long to start the S3 upload ... */
 const UPLOAD_POLICY_SECONDS = 300;
@@ -48,8 +48,9 @@ const bad = (code: string, message: string) => new BadRequestException({ code, m
  *     type) plus an encrypted token tying it to one user and one order/task;
  *  2. the browser posts the file to S3;
  *  3. receive(): read it back, check its REAL type from its first bytes, scan it for viruses (when
- *     clamd is set up), strip personal metadata from photos, hash what is kept and store it in its
- *     final place. A wrong or unsafe file is deleted at once; incoming/ is emptied by S3 after a day.
+ *     clamd is set up), strip personal metadata from photos, hash what is kept and write those
+ *     exact bytes to the final place, once (a second use of the token is refused). A wrong or
+ *     unsafe file is deleted at once; incoming/ is emptied by S3 after a day.
  */
 @Injectable()
 export class UploadFlow {
@@ -63,6 +64,9 @@ export class UploadFlow {
     @Inject(ENV) env: Env,
   ) {
     this.scanner = env.CLAMAV_HOST ? new ClamAvScanner(env.CLAMAV_HOST, env.CLAMAV_PORT) : null;
+    if (!this.scanner && env.NODE_ENV === 'production') {
+      this.log.warn('Virus scan is OFF: uploads are type-checked but not scanned. Set CLAMAV_HOST to switch it on.');
+    }
   }
 
   async begin(a: { scope: UploadScope; refId: string; userId: string; key: string; mimeType: DocumentMimeType; fileName: string }) {
@@ -138,12 +142,16 @@ export class UploadFlow {
     // Personal metadata out (photo location, comments); the cleaned file is what we keep.
     const cleaned = stripImageMetadata(bytes, realType);
     const key = `${FINAL_PREFIX[t.s]}/${t.o}/${t.r}`;
-    if (cleaned.changed) {
-      await this.storage.put(key, cleaned.bytes, realType);
-      await this.storage.delete(incoming);
-    } else {
-      await this.storage.move(incoming, key);
+    // Store exactly the bytes that were checked (never copy incoming/, which the browser could
+    // replace after the checks), and only if this key is new: an upload token works once, and a
+    // saved file is never overwritten.
+    try {
+      await this.storage.put(key, cleaned.bytes, realType, { onlyIfNew: true });
+    } catch (e) {
+      if (e instanceof ObjectExistsError) throw new ConflictException({ code: 'UPLOAD_ALREADY_USED', message: 'This upload was already saved. To send another file, upload it again.' });
+      throw e;
     }
+    await this.storage.delete(incoming);
     const kept = cleaned.bytes;
     return { key, mimeType: realType, sizeBytes: kept.byteLength, sha256: new Uint8Array(createHash('sha256').update(kept).digest()), fileName: t.n };
   }

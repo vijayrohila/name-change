@@ -61,6 +61,8 @@ export class SessionService {
     });
     if (!current) throw new UnauthorizedException();
     if (current.revokedAt) {
+      // Two tabs refreshing at the same moment: the second one simply logs in again later.
+      if (Date.now() - current.revokedAt.getTime() < 10_000) throw new UnauthorizedException();
       // Reuse of a rotated token: treat as theft.
       await this.revokeAllForUser(current.userId);
       throw new UnauthorizedException();

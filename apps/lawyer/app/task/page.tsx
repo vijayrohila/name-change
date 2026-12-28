@@ -14,7 +14,8 @@ interface Task {
   caseType: string | null;
   workType: string;
   status: string;
-  brief: string;
+  /** null once the task is declined, cancelled or finished */
+  brief: string | null;
   dueAt: string;
   payoutPaise: number;
   declineReason: string | null;
@@ -104,7 +105,7 @@ function TaskScreen() {
       <div className="grid2">
         <div>
           <Section title="What to do">
-            <p style={{ whiteSpace: 'pre-wrap' }}>{d.brief}</p>
+            {d.brief !== null ? <p style={{ whiteSpace: 'pre-wrap' }}>{d.brief}</p> : <p className="mut">This task is closed, so its details are no longer shown.</p>}
           </Section>
           {d.drafts.length ? (
             <Section title="Approved text">

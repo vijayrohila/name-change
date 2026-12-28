@@ -169,9 +169,11 @@ describe('erasure by the team', () => {
     const held = await h.db.order.findFirstOrThrow({ where: { customerId: priyaId, state: 'ON_HOLD' }, select: { id: true } });
     await uploadPhoto(held.id); // a document on the open order too
     await h.call('POST', `/api/admin/orders/${held.id}/cancel`, { cookie: admin.cookie, body: { reason: 'CONSENT_WITHDRAWN' } });
+    await h.db.notificationLog.create({ data: { userId: priyaId, channel: 'EMAIL', template: 'ORDER_COMPLETED', status: 'FAILED', error: 'MessageRejected' } });
 
     const res = await h.call('POST', `/api/admin/customers/${priyaId}/erase`, { cookie: admin.cookie });
     expect(res.json()).toMatchObject({ id: priyaId, erased: true });
+    expect(await h.db.notificationLog.count({ where: { userId: priyaId } })).toBe(0); // delivery logs go too
 
     const u = await h.db.user.findUniqueOrThrow({ where: { id: priyaId }, select: { nameEnc: true, mobileEnc: true, mobileBidx: true, emailEnc: true, status: true, erasedAt: true } });
     expect(u).toMatchObject({ nameEnc: null, mobileEnc: null, mobileBidx: null, emailEnc: null, status: 'INACTIVE' });

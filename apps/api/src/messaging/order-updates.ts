@@ -183,8 +183,10 @@ export async function deliverOrderUpdate(job: OrderUpdateJob, deps: OrderUpdateD
     }
     await deps.markSent(job.logId, ref);
   } catch (e) {
-    const reason = e instanceof Error ? `${e.name}: ${e.message}` : 'unknown error';
+    // only the error type and HTTP status: a provider's message can contain the address
+    const status = (e as { status?: unknown; $metadata?: { httpStatusCode?: unknown } } | null)?.status ?? (e as { $metadata?: { httpStatusCode?: unknown } } | null)?.$metadata?.httpStatusCode;
+    const reason = `${e instanceof Error ? e.name : 'Error'}${typeof status === 'number' ? ` (HTTP ${status})` : ''}`;
     await deps.markFailed(job.logId, reason.slice(0, 200));
-    throw e;
+    throw new Error(`Delivery failed: ${reason}`);
   }
 }

@@ -44,7 +44,8 @@ export class AppModule {
 /** Builds the app (used by main.ts and by the end-to-end tests). */
 export async function createApp(env: Env, overrides: CoreOverrides = {}): Promise<NestFastifyApplication> {
   const adapter = new FastifyAdapter({
-    trustProxy: true, // behind Caddy: req.ip is the real client
+    // only Caddy (same server) may tell us the client address; anyone else's X-Forwarded-For is ignored
+    trustProxy: ['127.0.0.1', '::1'],
     bodyLimit: 1_048_576, // 1 MB JSON; file uploads go straight to S3 with pre-signed URLs
     requestIdHeader: false, // never trust a client-chosen request ID
     genReqId: () => randomUUID(),
@@ -55,6 +56,10 @@ export async function createApp(env: Env, overrides: CoreOverrides = {}): Promis
             redact: {
               paths: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'],
               censor: '[redacted]',
+            },
+            // no client IP and no query string in the logs (personal data stays in the database, encrypted)
+            serializers: {
+              req: (req: { method?: string; url?: string; id?: string }) => ({ method: req.method, url: (req.url ?? '').split('?')[0], id: req.id }),
             },
           }
         : false,

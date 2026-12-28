@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 export class FakeRazorpay {
   readonly orders = new Map<string, { id: string; amount: number; currency: string; receipt: string; notes: Record<string, string>; payment_capture: boolean }>();
   readonly payments = new Map<string, { id: string; order_id: string; amount: number; currency: string; status: string; method: string; amount_refunded: number; created_at: number }>();
-  readonly refunds: { id: string; payment_id: string; amount: number; notes: Record<string, string>; status: string }[] = [];
+  readonly refunds: { id: string; payment_id: string; amount: number; notes: Record<string, string>; status: string; created_at?: number }[] = [];
   refundMode: 'processed' | 'pending' | 'refuse' = 'processed';
   badAuth = 0;
   private server: Server | null = null;
@@ -37,6 +37,12 @@ export class FakeRazorpay {
           this.orders.set(o.id, o);
           return send(200, o);
         }
+        if (req.method === 'GET' && url.startsWith('/v1/refunds?')) {
+          const q = new URL(url, 'http://x').searchParams;
+          const from = Number(q.get('from')), to = Number(q.get('to')), count = Number(q.get('count')), skip = Number(q.get('skip'));
+          const items = this.refunds.filter((r) => (r.created_at ?? 0) >= from && (r.created_at ?? 0) <= to);
+          return send(200, { entity: 'collection', count: items.slice(skip, skip + count).length, items: items.slice(skip, skip + count) });
+        }
         if (req.method === 'GET' && url.startsWith('/v1/payments?')) {
           const q = new URL(url, 'http://x').searchParams;
           const from = Number(q.get('from')), to = Number(q.get('to')), count = Number(q.get('count')), skip = Number(q.get('skip'));
@@ -54,7 +60,7 @@ export class FakeRazorpay {
         }
         if (req.method === 'POST' && (m = url.match(/^\/v1\/payments\/(pay_\w+)\/refund$/))) {
           if (this.refundMode === 'refuse') return send(400, { error: { code: 'BAD_REQUEST_ERROR' } });
-          const r = { id: `rfnd_${randomBytes(7).toString('hex')}`, payment_id: m[1]!, amount: body.amount, notes: body.notes, status: this.refundMode };
+          const r = { id: `rfnd_${randomBytes(7).toString('hex')}`, payment_id: m[1]!, amount: body.amount, notes: body.notes, status: this.refundMode, created_at: Math.floor(Date.now() / 1000) };
           this.refunds.push(r);
           const paid = this.payments.get(m[1]!);
           if (paid) paid.amount_refunded += body.amount;

@@ -50,7 +50,7 @@ export function buildRawEmail(m: { from: string; to: string; subject: string; te
   return Buffer.from(lines.join('\r\n'), 'utf8');
 }
 
-/** AWS SES v2 (Mumbai). Credentials: the server's IAM role, or the standard AWS_* variables. */
+/** AWS SES v2 (Mumbai). Credentials: the app IAM user's AWS_* variables (Lightsail has no IAM roles). */
 export class SesEmail implements EmailSender {
   constructor(
     private readonly from: string,

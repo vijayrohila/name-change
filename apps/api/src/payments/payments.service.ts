@@ -220,10 +220,19 @@ export class PaymentsService {
 
     const result = await db.$transaction(async (tx): Promise<Exclude<CaptureResult, 'captured'> | { invoiceId: string | null }> => {
       await lockOrder(tx, found.orderId);
-      const p = await tx.payment.findUniqueOrThrow({ where: { id: found.id }, select: { status: true, amountPaise: true, kind: true, signatureVerifiedAt: true } });
+      const p = await tx.payment.findUniqueOrThrow({ where: { id: found.id }, select: { status: true, amountPaise: true, kind: true, signatureVerifiedAt: true, razorpayPaymentId: true } });
       const now = new Date();
 
       if (MONEY_IN.includes(p.status)) {
+        if (p.razorpayPaymentId && p.razorpayPaymentId !== args.razorpayPaymentId) {
+          // a second payment on the same Razorpay order: the money is real, so flag it for refund once
+          const seen = await tx.auditLog.count({ where: { action: 'PAYMENT_SECOND_CAPTURE', entityId: found.id, metadata: { path: ['razorpayPaymentId'], equals: args.razorpayPaymentId } } });
+          if (!seen) {
+            await tx.orderEvent.create({ data: { orderId: found.orderId, type: 'PAYMENT_NEEDS_REFUND', isPublic: false, params: { paymentId: found.id, razorpayPaymentId: args.razorpayPaymentId, amountPaise: args.amountPaise } }, select: { id: true } });
+            await this.audit(tx, null, 'PAYMENT_SECOND_CAPTURE', found.id, { orderId: found.orderId, razorpayPaymentId: args.razorpayPaymentId, amountPaise: args.amountPaise });
+          }
+          return 'already';
+        }
         if (args.signatureVerified && !p.signatureVerifiedAt) {
           await tx.payment.update({ where: { id: found.id }, data: { signatureVerifiedAt: now }, select: { id: true } });
         }
@@ -396,7 +405,8 @@ export class PaymentsService {
     if (!refund) return;
     await db.$transaction(async (tx) => {
       await lockOrder(tx, refund.payment.orderId);
-      const changed = await tx.refund.updateMany({ where: { id: refund.id, status: { not: 'FAILED' } }, data: { status: 'FAILED' } });
+      // only a refund still waiting can fail: a processed one (with its credit note) is never undone
+      const changed = await tx.refund.updateMany({ where: { id: refund.id, status: 'PENDING' }, data: { status: 'FAILED' } });
       if (changed.count === 0) return; // already undone
       await this.shiftRefunded(tx, refund.paymentId, refund.payment.orderId, -refund.amountPaise, refund.payment.appliedToOrder);
       await this.audit(tx, null, 'REFUND_FAILED', refund.id, { paymentId: refund.paymentId });

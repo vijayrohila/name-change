@@ -71,7 +71,13 @@ for (const file of files) {
     "form-action 'none'",
   ].join('; ');
   // first thing in <head>, before any script
-  html = html.replace(/<head>/, `<head><meta http-equiv="Content-Security-Policy" content="${policy}"/>`);
+  const withCsp = html.replace(/<head(\s[^>]*)?>/, (tag) => `${tag}<meta http-equiv="Content-Security-Policy" content="${policy}"/>`);
+  if (withCsp === html) {
+    // never ship a page without its script policy
+    console.error(`CSP: no <head> found in ${file}`);
+    process.exit(1);
+  }
+  html = withCsp;
   writeFileSync(file, html);
   pages++;
 }

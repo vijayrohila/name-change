@@ -40,7 +40,9 @@ export type IssueKind =
   | 'STATUS_MISMATCH' // paid there, not paid here (and not repairable)
   | 'NOT_CAPTURED' // authorized (money held) but never captured
   | 'SECOND_PAYMENT' // another captured payment on an order already paid: refund it
-  | 'NOT_PAID_THERE'; // paid here, not captured at Razorpay
+  | 'NOT_PAID_THERE' // paid here, not captured at Razorpay
+  | 'REFUND_UNKNOWN' // a refund made at Razorpay (e.g. from its dashboard) that we have no record of
+  | 'REFUND_STUCK'; // our refund still waiting for Razorpay's answer after 2 days
 
 export interface Issue {
   kind: IssueKind;
@@ -103,8 +105,11 @@ export function compareDay(theirs: TheirPayment[], ours: OurPayment[]): Comparis
       r.issues.push({ kind: 'UNKNOWN_PAYMENT', razorpayPaymentId: t.id, razorpayOrderId: t.order_id, theirAmountPaise: t.amount });
     } else if (onOrder.razorpayPaymentId && isPaidHere(onOrder.status)) {
       r.issues.push({ kind: 'SECOND_PAYMENT', razorpayPaymentId: t.id, razorpayOrderId: t.order_id, paymentId: onOrder.id, orderId: onOrder.orderId, theirAmountPaise: t.amount });
+    } else if (t.status === 'captured' && !((t.amount_refunded ?? 0) > 0)) {
+      r.repairs.push(t); // money that is still with us: record it like the webhook would
     } else {
-      r.repairs.push(t);
+      // captured and (partly) refunded at Razorpay before we ever recorded it: a person decides
+      r.issues.push({ kind: 'STATUS_MISMATCH', razorpayPaymentId: t.id, razorpayOrderId: t.order_id, paymentId: onOrder.id, orderId: onOrder.orderId, amountPaise: onOrder.amountPaise, theirAmountPaise: t.amount });
     }
   }
 

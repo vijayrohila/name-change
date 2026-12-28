@@ -9,4 +9,5 @@ loadDotenv({ path: fileURLToPath(new URL('../../../.env', import.meta.url)), qui
 
 const env = loadEnv();
 const app = await createApp(env);
-await app.listen({ port: env.PORT, host: '0.0.0.0' });
+// Caddy on the same server is the only client: the port is never reachable from outside.
+await app.listen({ port: env.PORT, host: env.API_HOST });

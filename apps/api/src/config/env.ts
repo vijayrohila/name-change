@@ -32,6 +32,10 @@ export const envSchema = z
     OTP_TTL_SECONDS: z.coerce.number().int().min(60).max(900).default(300),
     /** Development only: print OTP codes to the console instead of sending them. */
     OTP_DEV_ECHO: z.stringbool().default(false),
+    /** most login codes the whole system sends in an hour (SMS bill protection) */
+    OTP_GLOBAL_HOURLY_MAX: z.coerce.number().int().min(10).max(100_000).default(500),
+    /** address the API listens on: Caddy on the same server is the only client */
+    API_HOST: z.string().default('127.0.0.1'),
 
     /** Background queue (pg-boss, on the same PostgreSQL). Tests turn it off. */
     QUEUE_ENABLED: z.stringbool().default(true),
@@ -109,6 +113,9 @@ export const envSchema = z
       }
       if (e.S3_ENDPOINT) ctx.addIssue({ code: 'custom', path: ['S3_ENDPOINT'], message: 'must be empty in production (AWS S3 only)' });
       if (!e.QUEUE_ENABLED) ctx.addIssue({ code: 'custom', path: ['QUEUE_ENABLED'], message: 'must be true in production' });
+      for (const k of ['WEB_URL', 'ADMIN_URL', 'LAWYER_URL'] as const) {
+        if (!e[k].startsWith('https://')) ctx.addIssue({ code: 'custom', path: [k], message: 'must be an https:// address in production' });
+      }
     }
     if (e.SELLER_GSTIN && e.SELLER_STATE_CODE && GST_STATE_CODES[e.SELLER_STATE_CODE] !== e.SELLER_GSTIN.slice(0, 2)) {
       ctx.addIssue({ code: 'custom', path: ['SELLER_STATE_CODE'], message: 'does not match the first two digits of SELLER_GSTIN' });

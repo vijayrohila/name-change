@@ -20,7 +20,8 @@ const statusOf = (f: Facts) => Object.fromEntries(evaluate(f).map((c) => [c.key,
 
 describe('health checks', () => {
   it('a healthy server is all OK (payment findings are not a system failure)', () => {
-    expect(statusOf(healthy())).toEqual({ database: 'OK', server_errors: 'OK', messages: 'OK', retention: 'OK', reconcile: 'OK', backup: 'OK', disk: 'OK' });
+    expect(statusOf(healthy({ virusScan: true }))).toEqual({ database: 'OK', server_errors: 'OK', messages: 'OK', retention: 'OK', reconcile: 'OK', backup: 'OK', virus_scan: 'OK', disk: 'OK' });
+    expect(statusOf(healthy())['virus_scan']).toBe('SKIPPED'); // off is shown, not alerted
   });
 
   it('each problem fails its own check, with a plain explanation', () => {
@@ -33,7 +34,7 @@ describe('health checks', () => {
       disk: { freeBytes: 5 * 1024 ** 3, totalBytes: 60 * 1024 ** 3 },
     });
     const checks = evaluate(f);
-    expect(checks.every((c) => c.status === 'FAIL')).toBe(true);
+    expect(checks.filter((c) => c.key !== 'virus_scan').every((c) => c.status === 'FAIL')).toBe(true);
     const d = Object.fromEntries(checks.map((c) => [c.key, c.detail]));
     expect(d['database']).toBe('Database: no answer');
     expect(d['retention']).toMatch(/no successful run in 26 h \(last 30 h ago\)/);

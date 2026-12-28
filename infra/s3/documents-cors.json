@@ -1,10 +1,19 @@
 {
   "CORSRules": [
     {
-      "AllowedOrigins": ["https://naamsaathi.com", "https://www.naamsaathi.com"],
-      "AllowedMethods": ["POST"],
-      "AllowedHeaders": ["*"],
-      "ExposeHeaders": ["ETag"],
+      "AllowedOrigins": [
+        "https://naamsaathi.com",
+        "https://lawyer.naamsaathi.com"
+      ],
+      "AllowedMethods": [
+        "POST"
+      ],
+      "AllowedHeaders": [
+        "*"
+      ],
+      "ExposeHeaders": [
+        "ETag"
+      ],
       "MaxAgeSeconds": 600
     }
   ]

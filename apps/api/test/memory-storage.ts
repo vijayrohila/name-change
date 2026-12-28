@@ -1,4 +1,4 @@
-import { ObjectStorage, ObjectTooLargeError, type PresignedUpload } from '../src/storage/object-storage.js';
+import { ObjectExistsError, ObjectStorage, ObjectTooLargeError, type PresignedUpload } from '../src/storage/object-storage.js';
 
 /** S3 stand-in for tests. `browserUpload` plays the part of the browser posting the pre-signed form. */
 export class MemoryStorage extends ObjectStorage {
@@ -27,7 +27,8 @@ export class MemoryStorage extends ObjectStorage {
     return b;
   }
 
-  async put(key: string, bytes: Buffer): Promise<void> {
+  async put(key: string, bytes: Buffer, _contentType?: string, opts: { onlyIfNew?: boolean } = {}): Promise<void> {
+    if (opts.onlyIfNew && this.objects.has(key)) throw new ObjectExistsError();
     this.objects.set(key, Buffer.from(bytes));
   }
 

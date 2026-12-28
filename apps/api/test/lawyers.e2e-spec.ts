@@ -215,6 +215,9 @@ describe('the lawyer panel', () => {
     const news = { workType: 'NEWS', dueAt: inDays(3), brief: 'Book the name change ad in one Hindi daily in Lucknow.' };
     const t = (await adminCall('POST', `orders/${orderId}/tasks`, { ...news, lawyerId: sunita.id })).json();
     expect((await lawyerCall(sunita, 'POST', `tasks/${t.id}/decline`, { reason: 'TOO_BUSY' })).json().status).toBe('DECLINED');
+    // once declined, the lawyer no longer sees the brief or the case texts
+    const closed = (await lawyerCall(sunita, 'GET', `tasks/${t.id}`)).json();
+    expect(closed).toMatchObject({ status: 'DECLINED', brief: null, drafts: [] });
     expect((await adminCall('POST', `orders/${orderId}/tasks`, { ...news, lawyerId: sunita.id })).statusCode).toBe(201);
     const tasks = (await adminCall('GET', `orders/${orderId}/tasks`)).json();
     expect(tasks.map((x: { workType: string; status: string }) => `${x.workType}:${x.status}`)).toEqual(['NOTARY:APPROVED', 'NEWS:DECLINED', 'NEWS:NEW']);

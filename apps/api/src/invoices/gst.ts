@@ -54,12 +54,17 @@ export function invoiceAmounts(a: {
   amountPaise: number;
   order: { totalPaise: number; gstPaise: number; govtFeePaise: number | null };
   intraState: boolean;
+  /** what earlier invoices of the same order already carried (an advance) */
+  invoiced?: { taxPaise: number; reimbursementPaise: number; totalPaise: number };
 }): InvoiceAmounts {
   const { amountPaise: amount, order } = a;
   if (!Number.isInteger(amount) || amount <= 0 || amount > order.totalPaise) throw new Error('Payment does not fit the order');
   const govt = order.govtFeePaise ?? 0;
-  const tax = amount === order.totalPaise ? order.gstPaise : Math.round((order.gstPaise * amount) / order.totalPaise);
-  const reimbursement = amount === order.totalPaise ? govt : Math.round((govt * amount) / order.totalPaise);
+  const before = a.invoiced ?? { taxPaise: 0, reimbursementPaise: 0, totalPaise: 0 };
+  // the payment that completes the order takes exactly what is left, so the parts add up to the order
+  const completes = before.totalPaise + amount === order.totalPaise;
+  const tax = completes ? order.gstPaise - before.taxPaise : Math.round((order.gstPaise * amount) / order.totalPaise);
+  const reimbursement = completes ? govt - before.reimbursementPaise : Math.round((govt * amount) / order.totalPaise);
   const taxable = amount - tax - reimbursement;
   const cgst = a.intraState ? Math.floor(tax / 2) : 0;
   const sgst = a.intraState ? tax - cgst : 0;

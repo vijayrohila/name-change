@@ -308,6 +308,9 @@ export class PrivacyService {
         data: { status: 'CLOSED', closedAt: now, handledById: admin.id, responseEnc: this.crypto.encryptString('Your personal data has been erased.', AAD.dataRequestResponse) },
       });
       await tx.session.deleteMany({ where: { userId: customerId } });
+      // refund reasons are free text the team typed; delivery logs are linked to the person
+      await tx.refund.updateMany({ where: { payment: { order: { customerId } } }, data: { reasonEnc: null } });
+      await tx.notificationLog.deleteMany({ where: { userId: customerId } });
       await tx.user.update({
         where: { id: customerId },
         data: { nameEnc: null, mobileEnc: null, mobileBidx: null, emailEnc: null, emailBidx: null, status: 'INACTIVE', erasedAt: now },

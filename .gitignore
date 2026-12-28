@@ -13,6 +13,14 @@ coverage/
 .env
 .env.*
 !.env.example
+web.env
+# credentials that could land in the server checkout
+.aws/
+.ssh/
+*.pem
+*.key
+.bash_history
+.psql_history
 
 # generated Prisma client (rebuilt by `npm run generate -w @naamsaathi/db`)
 packages/db/src/generated/

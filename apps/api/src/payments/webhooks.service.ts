@@ -75,6 +75,12 @@ export class WebhooksService {
       select: { id: true, processedAt: true },
     });
     if (inserted.count === 0 && row.processedAt) return { status: 'duplicate' };
+    // the event id header is not signed: the same signed body under a new id is a re-delivery too
+    const sameBody = await db.webhookEvent.findFirst({ where: { provider: 'razorpay', payloadHash: toBytes(payloadHash), processedAt: { not: null }, id: { not: row.id } }, select: { id: true } });
+    if (sameBody) {
+      await db.webhookEvent.update({ where: { id: row.id }, data: { processedAt: new Date(), error: 'duplicate body' }, select: { id: true } });
+      return { status: 'duplicate' };
+    }
     // (not processed yet = an earlier delivery failed half-way: handle it again; handlers are idempotent)
     const rowId = row.id;
 

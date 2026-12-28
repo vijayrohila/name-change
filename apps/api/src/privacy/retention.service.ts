@@ -5,10 +5,13 @@ import { QueueService, RETENTION_QUEUE } from '../messaging/queue.service.js';
 import { ObjectStorage } from '../storage/object-storage.js';
 
 const DAY_MS = 86_400_000;
+const ABANDONED_AFTER_MS = 30 * DAY_MS;
 const BATCH = 200;
 const MAX_BATCHES = 50;
 
 export interface RetentionResult {
+  /** unpaid orders untouched for 30 days, closed so their uploaded documents get a deletion date */
+  abandonedOrders: number;
   documents: number;
   taskResults: number;
   otpChallenges: number;
@@ -47,7 +50,7 @@ export class RetentionService implements OnApplicationBootstrap {
   async run(now = new Date()): Promise<RetentionResult> {
     try {
       const r = await this.clean(now);
-      await recordHeartbeat(this.prisma, 'retention', true, `documents ${r.documents}, task files ${r.taskResults}, sessions ${r.sessions}`);
+      await recordHeartbeat(this.prisma, 'retention', true, `unpaid orders closed ${r.abandonedOrders}, documents ${r.documents}, task files ${r.taskResults}, sessions ${r.sessions}`);
       return r;
     } catch (e) {
       await recordHeartbeat(this.prisma, 'retention', false, e instanceof Error ? e.name : 'error');
@@ -57,7 +60,24 @@ export class RetentionService implements OnApplicationBootstrap {
 
   private async clean(now: Date): Promise<RetentionResult> {
     const db = this.prisma.db;
-    const result: RetentionResult = { documents: 0, taskResults: 0, otpChallenges: 0, sessions: 0, webhookEvents: 0, notificationLogs: 0 };
+    const result: RetentionResult = { abandonedOrders: 0, documents: 0, taskResults: 0, otpChallenges: 0, sessions: 0, webhookEvents: 0, notificationLogs: 0 };
+
+    // Unpaid orders nobody touched for 30 days: closed, and their documents dated for deletion
+    // like any closed order's (90 days). Index orders(state, last_activity_at).
+    const abandonedBefore = new Date(now.getTime() - ABANDONED_AFTER_MS);
+    for (let i = 0; i < MAX_BATCHES; i++) {
+      const stale = await db.order.findMany({ where: { state: 'PAYMENT_PENDING', paidPaise: 0, lastActivityAt: { lt: abandonedBefore } }, take: BATCH, select: { id: true } });
+      if (!stale.length) break;
+      for (const o of stale) {
+        await db.$transaction(async (tx) => {
+          const closed = await tx.order.updateMany({ where: { id: o.id, state: 'PAYMENT_PENDING', paidPaise: 0 }, data: { state: 'CANCELLED', cancelledAt: now, lastActivityAt: now } });
+          if (!closed.count) return;
+          await tx.document.updateMany({ where: { orderId: o.id, deleteAfter: null }, data: { deleteAfter: new Date(now.getTime() + 90 * DAY_MS) } });
+          await tx.orderEvent.create({ data: { orderId: o.id, type: 'ORDER_CANCELLED', params: { reason: 'NO_RESPONSE' } }, select: { id: true } });
+          result.abandonedOrders++;
+        });
+      }
+    }
 
     // Documents: index documents(delete_after). An S3 failure leaves the row for the next run.
     for (let i = 0; i < MAX_BATCHES; i++) {

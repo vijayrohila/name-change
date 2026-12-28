@@ -1,15 +1,21 @@
 #!/usr/bin/env sh
 # Daily PostgreSQL backup to S3. Run on the server by cron as the naamsaathi user, for example:
 #   30 3 * * * /srv/naamsaathi/infra/backup-db.sh >> /var/log/naamsaathi/backup.log 2>&1
-# Needs: the AWS CLI (the server's IAM role), and S3_BACKUPS_BUCKET + DATABASE_URL in .env.
+# Needs: the AWS CLI with the naamsaathi-backup profile (write-only IAM user), and
+# S3_BACKUPS_BUCKET + DATABASE_URL in .env.
 # Put a lifecycle rule on the bucket to delete backups older than 30 days.
 set -eu
 
 ENV_FILE="$(dirname "$0")/../.env"
-# shellcheck disable=SC1090
-set -a; . "$ENV_FILE"; set +a
+# read single values; never run the settings file as shell code
+env_value() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1; }
+S3_BACKUPS_BUCKET="$(env_value S3_BACKUPS_BUCKET)"
+DATABASE_URL="$(env_value DATABASE_URL)"
 : "${S3_BACKUPS_BUCKET:?set S3_BACKUPS_BUCKET}"
 : "${DATABASE_URL:?set DATABASE_URL}"
+# the write-only backup user (infra/s3/backup-iam-policy.json), never the app's keys
+unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+export AWS_PROFILE=naamsaathi-backup
 
 DB_URL="${DATABASE_URL%%\?*}" # psql and pg_dump do not understand Prisma's "?schema=public"
 
@@ -20,7 +26,7 @@ heartbeat() { # $1 = ok | fail, $2 = short note
   printf '%s\n' "INSERT INTO system_heartbeats (key, $col, detail) VALUES ('backup', now(), :'note') ON CONFLICT (key) DO UPDATE SET $col = now(), detail = EXCLUDED.detail;" |
     psql "$DB_URL" -q -X -v ON_ERROR_STOP=1 -v note="$2" >/dev/null 2>&1 || true
 }
-trap 'heartbeat fail "backup script stopped with an error"' EXIT
+trap 'heartbeat fail "backup script stopped with an error"; [ -n "${DIR:-}" ] && rm -rf "$DIR"' EXIT
 
 STAMP=$(date -u +%Y-%m-%dT%H%M%SZ)
 DIR="$(mktemp -d)"

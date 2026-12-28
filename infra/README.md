@@ -99,24 +99,41 @@ aws s3api put-bucket-lifecycle-configuration --bucket $B --lifecycle-configurati
 ## Server setup (once, no Docker)
 
 Ubuntu 24.04 LTS on Lightsail (Mumbai), 2 GB RAM. Everything runs as the `naamsaathi` user from
-`/srv/naamsaathi`; secrets live only in `/srv/naamsaathi/.env` (mode 600).
+`/srv/naamsaathi`; its home folder is separate (`/home/naamsaathi`), so credentials never land in
+the code folder. Secrets live only in `/srv/naamsaathi/.env` (API, mode 600); the website gets its
+own `/srv/naamsaathi/web.env` with public settings only.
+
+Lightsail servers cannot have an IAM role, so AWS access uses two IAM users with access keys:
+
+| IAM user | Policy | Keys go in |
+|---|---|---|
+| `naamsaathi-app` | `infra/s3/app-iam-policy.json` (documents bucket, its KMS key, SES from our address only) | `.env`: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
+| `naamsaathi-backup` | `infra/s3/backup-iam-policy.json` (write-only to `backups/db/`) | `/home/naamsaathi/.aws/credentials`, profile `naamsaathi-backup` |
+
+Turn on versioning and Object Lock (30 days) on the backups bucket, so even stolen keys cannot
+delete or overwrite a backup.
 
 ```bash
 # packages: Node.js 24, PostgreSQL 16, Caddy, AWS CLI
 sudo apt update && sudo apt install -y postgresql-16 postgresql-contrib caddy git awscli
 curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash - && sudo apt install -y nodejs
 
-# app user and code
-sudo useradd --system --create-home --home-dir /srv/naamsaathi --shell /bin/bash naamsaathi
+# app user (home outside the code folder) and code
+sudo useradd --system --create-home --home-dir /home/naamsaathi --shell /bin/bash naamsaathi
+sudo mkdir -p /srv/naamsaathi && sudo chown naamsaathi:naamsaathi /srv/naamsaathi
 sudo -u naamsaathi git clone https://github.com/vijayrohila/name-change.git /srv/naamsaathi
-sudo -u naamsaathi cp /srv/naamsaathi/.env.example /srv/naamsaathi/.env   # then fill it in
-sudo chmod 600 /srv/naamsaathi/.env
+sudo -u naamsaathi cp /srv/naamsaathi/.env.example /srv/naamsaathi/.env          # then fill it in
+sudo -u naamsaathi cp /srv/naamsaathi/infra/web.env.example /srv/naamsaathi/web.env   # then fill it in
+sudo chmod 600 /srv/naamsaathi/.env /srv/naamsaathi/web.env
+# backup keys (profile naamsaathi-backup), outside the code folder
+sudo -u naamsaathi aws configure --profile naamsaathi-backup
 
-# database (UTF-8, needed for Hindi text)
+# database (UTF-8, needed for Hindi text) with two roles: owner (migrations) and app (rows only)
 sudo cp /srv/naamsaathi/infra/postgres/naamsaathi.conf /etc/postgresql/16/main/conf.d/
 sudo systemctl restart postgresql
-sudo -u postgres createuser --pwprompt naamsaathi
-sudo -u postgres createdb --owner naamsaathi --encoding UTF8 --template template0 naamsaathi
+sudo -u postgres createdb --encoding UTF8 --template template0 naamsaathi
+# edit the two passwords in roles.sql first, then put them in .env (DATABASE_URL, MIGRATE_DATABASE_URL)
+sudo -u postgres psql -v ON_ERROR_STOP=1 -f /srv/naamsaathi/infra/postgres/roles.sql
 
 # services, HTTPS, first deploy, first admin
 sudo cp /srv/naamsaathi/infra/systemd/*.service /etc/systemd/system/ && sudo systemctl daemon-reload
@@ -131,6 +148,11 @@ sudo -u naamsaathi crontab -l 2>/dev/null; echo '30 3 * * * /srv/naamsaathi/infr
 ```
 
 Updates later: `sudo -u naamsaathi /srv/naamsaathi/infra/deploy.sh`. Logs: `journalctl -u naamsaathi-api -f`.
+
+Check after the first start that settings arrive clean (no comment text inside a value):
+`sudo systemctl show naamsaathi-api -p Environment`. Keep the firewall to ports 22, 80 and 443 in
+both the IPv4 and IPv6 rules: the API (4000) and website (3000) listen on 127.0.0.1 only.
+Protect the `main` branch on GitHub (deploy.sh deploys whatever is on it).
 
 **Virus scan of uploads (optional, needs about 1 GB extra RAM, so a 4 GB plan):**
 

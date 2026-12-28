@@ -163,10 +163,16 @@ describe('customer sign-up and login (mobile OTP)', () => {
     const rotated = cookiesOf(first);
     expect(rotated.ns_rt!.value).not.toBe(session.ns_rt!.value);
 
-    const reuse = await call('POST', '/api/auth/refresh', { cookie: jar({ ns_rt: session.ns_rt! }) });
-    expect(reuse.statusCode).toBe(401);
-    const after = await call('POST', '/api/auth/refresh', { cookie: jar({ ns_rt: rotated.ns_rt! }) });
-    expect(after.statusCode).toBe(401);
+    // a second tab refreshing with the same token a moment later: refused, but nobody is logged out
+    expect((await call('POST', '/api/auth/refresh', { cookie: jar({ ns_rt: session.ns_rt! }) })).statusCode).toBe(401);
+    const stillOk = await call('POST', '/api/auth/refresh', { cookie: jar({ ns_rt: rotated.ns_rt! }) });
+    expect(stillOk.statusCode).toBe(200);
+    const latest = cookiesOf(stillOk);
+
+    // the old token used again later (10 s on): treated as stolen, every session ends
+    await h.db.session.updateMany({ where: { revokedAt: { not: null } }, data: { revokedAt: new Date(Date.now() - 60_000) } });
+    expect((await call('POST', '/api/auth/refresh', { cookie: jar({ ns_rt: session.ns_rt! }) })).statusCode).toBe(401);
+    expect((await call('POST', '/api/auth/refresh', { cookie: jar({ ns_rt: latest.ns_rt! }) })).statusCode).toBe(401);
   });
 });
 

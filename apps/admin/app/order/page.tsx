@@ -410,8 +410,8 @@ function Payments({ o, call, reload, invoices }: { o: Order; call: Call; reload:
                   <input id={`a-${p.id}`} inputMode="decimal" placeholder={(left / 100).toFixed(2)} value={amount[p.id] ?? ''} onChange={(e) => setAmount({ ...amount, [p.id]: e.target.value })} />
                 </div>
                 <div>
-                  <label htmlFor={`r-${p.id}`}>Reason</label>
-                  <input id={`r-${p.id}`} value={reason[p.id] ?? ''} onChange={(e) => setReason({ ...reason, [p.id]: e.target.value })} />
+                  <label htmlFor={`r-${p.id}`}>Reason (printed on the customer&apos;s credit note)</label>
+                  <input id={`r-${p.id}`} maxLength={300} placeholder="e.g. Order cancelled before work started" value={reason[p.id] ?? ''} onChange={(e) => setReason({ ...reason, [p.id]: e.target.value })} />
                 </div>
                 <ActionButton
                   label="Refund"

@@ -30,6 +30,8 @@ export interface Facts {
   heartbeats: Record<string, Heartbeat | undefined>;
   lastReconcile: { finishedAt: Date | null; status: string } | null;
   disk: { freeBytes: number; totalBytes: number } | null;
+  /** ClamAV set up (CLAMAV_HOST) */
+  virusScan?: boolean;
 }
 
 export const LIMITS = {
@@ -91,6 +93,13 @@ export function evaluate(f: Facts): Check[] {
 
   if (!f.production) out.push({ key: 'backup', label: 'Database backup', status: 'SKIPPED', detail: 'only checked on the server' });
   else out.push(job('backup', 'Database backup', f, f.heartbeats['backup']));
+
+  // Not an alert (switching it on needs a bigger server), but always visible to the team.
+  out.push(
+    f.virusScan
+      ? { key: 'virus_scan', label: 'Virus scan of uploads', status: 'OK', detail: 'on (ClamAV)' }
+      : { key: 'virus_scan', label: 'Virus scan of uploads', status: 'SKIPPED', detail: 'off: uploads are type-checked but not scanned (set CLAMAV_HOST)' },
+  );
 
   if (!f.disk || f.disk.totalBytes <= 0) out.push({ key: 'disk', label: 'Disk space', status: 'SKIPPED', detail: 'not measurable here' });
   else {

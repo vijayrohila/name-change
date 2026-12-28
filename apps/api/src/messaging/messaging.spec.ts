@@ -75,7 +75,7 @@ describe('deliverOtp (queue worker)', () => {
   it('records the failure and re-throws so the queue retries', async () => {
     const d = deps(payload({}), { sms: { sendOtp: vi.fn(async () => { throw new SmsSendError('MSG91 rejected the request (HTTP 500)', 500); }) } });
     await expect(deliverOtp({ logId: 'L4', payloadEnc: 'x' }, d)).rejects.toThrow('HTTP 500');
-    expect(d.markFailed).toHaveBeenCalledWith('L4', 'SmsSendError: MSG91 rejected the request (HTTP 500)');
+    expect(d.markFailed).toHaveBeenCalledWith('L4', 'SmsSendError (HTTP 500)'); // the type and status only, never the provider's text
   });
 });
 
@@ -111,8 +111,8 @@ describe('order updates', () => {
     expect(markSent).toHaveBeenCalledWith('l1', 'ref-1');
 
     sendTemplate.mockRejectedValueOnce(new Error('MSG91 down'));
-    await expect(deliverOrderUpdate({ logId: 'l2', payloadEnc: 'x' }, deps)).rejects.toThrow('MSG91 down');
-    expect(markFailed).toHaveBeenCalledWith('l2', 'Error: MSG91 down');
+    await expect(deliverOrderUpdate({ logId: 'l2', payloadEnc: 'x' }, deps)).rejects.toThrow('Delivery failed: Error');
+    expect(markFailed).toHaveBeenCalledWith('l2', 'Error');
   });
 
   it('email with an invoice: the PDF is rendered at send time and attached, the text says so', async () => {

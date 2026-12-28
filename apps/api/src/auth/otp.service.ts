@@ -1,4 +1,4 @@
-import { BadRequestException, HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { OtpChannel, OtpPurpose } from '@naamsaathi/db';
 import { ENV, type Env } from '../config/env.js';
 import { CryptoService } from '../core/crypto.service.js';
@@ -19,6 +19,7 @@ export interface CheckedOtp {
 /** One-time codes: stored as HMACs, expire, limited tries, resend cooldown, per-recipient cap. */
 @Injectable()
 export class OtpService {
+  private readonly log = new Logger('Otp');
   constructor(
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
@@ -43,6 +44,14 @@ export class OtpService {
     }
     if (recent[0] && Date.now() - recent[0].createdAt.getTime() < OTP_RESEND_SECONDS * 1000) {
       throw new HttpException('Please wait a few seconds before asking for a new code.', HttpStatus.TOO_MANY_REQUESTS);
+    }
+
+    // A ceiling for the whole system: many numbers from many addresses cannot run up the SMS bill.
+    // Index otp_challenges(created_at).
+    const lastHour = await this.prisma.db.otpChallenge.count({ where: { createdAt: { gte: new Date(Date.now() - 3_600_000) } } });
+    if (lastHour >= this.env.OTP_GLOBAL_HOURLY_MAX) {
+      this.log.error(`OTP ceiling reached (${lastHour} codes in the last hour): new codes refused`);
+      throw new HttpException('We are receiving too many requests. Please try again in a few minutes.', HttpStatus.TOO_MANY_REQUESTS);
     }
 
     const code = this.crypto.newOtp();
@@ -70,23 +79,21 @@ export class OtpService {
     code: string;
     expectedTargetBidx?: Uint8Array;
   }): Promise<CheckedOtp> {
-    const c = await this.prisma.db.otpChallenge.findUnique({
-      where: { id: args.challengeId },
-      select: { id: true, targetBidx: true, purpose: true, codeHash: true, attempts: true, expiresAt: true, consumedAt: true },
-    });
-    if (!c || c.purpose !== args.purpose || c.consumedAt || c.expiresAt.getTime() <= Date.now() || c.attempts >= OTP_MAX_ATTEMPTS) {
-      throw invalid();
-    }
-    if (args.expectedTargetBidx && !this.crypto.equal(c.targetBidx, args.expectedTargetBidx)) throw invalid();
-
-    if (!this.crypto.equal(this.crypto.hashOtp(c.targetBidx, args.code), c.codeHash)) {
-      await this.prisma.db.otpChallenge.updateMany({
-        where: { id: c.id, attempts: { lt: OTP_MAX_ATTEMPTS } },
-        data: { attempts: { increment: 1 } },
-      });
-      throw invalid();
-    }
-    return { id: c.id, targetBidx: c.targetBidx };
+    // Take one attempt FIRST, in a single statement: many guesses sent at the same moment cannot
+    // all see "attempts < 5" (each one either gets an attempt or is refused). The code is compared
+    // only after its attempt is booked.
+    const db = this.prisma.db;
+    const [c] = await db.$queryRaw<{ id: string; target_bidx: Uint8Array; purpose: string; code_hash: Uint8Array }[]>`
+      UPDATE "otp_challenges" SET "attempts" = "attempts" + 1
+      WHERE "id" = ${args.challengeId}::uuid AND "attempts" < ${OTP_MAX_ATTEMPTS} AND "consumed_at" IS NULL AND "expires_at" > now()
+      RETURNING "id", "target_bidx", "purpose", "code_hash"`;
+    if (!c || c.purpose !== args.purpose) throw invalid();
+    const targetBidx = new Uint8Array(c.target_bidx);
+    if (args.expectedTargetBidx && !this.crypto.equal(targetBidx, args.expectedTargetBidx)) throw invalid();
+    if (!this.crypto.equal(this.crypto.hashOtp(targetBidx, args.code), new Uint8Array(c.code_hash))) throw invalid();
+    // the right code gives its attempt back (the customer may still be asked for consent and retry)
+    await db.otpChallenge.updateMany({ where: { id: c.id, attempts: { gt: 0 } }, data: { attempts: { decrement: 1 } } });
+    return { id: c.id, targetBidx };
   }
 
   /** Marks the code as used. Safe against two requests racing with the same code. */

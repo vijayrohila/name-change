@@ -23,6 +23,20 @@
         "kms:Decrypt"
       ],
       "Resource": "arn:aws:kms:ap-south-1:ACCOUNT_ID:key/DOCUMENTS_KEY_ID"
+    },
+    {
+      "Sid": "SendEmailFromOurAddressOnly",
+      "Effect": "Allow",
+      "Action": [
+        "ses:SendEmail",
+        "ses:SendRawEmail"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "ses:FromAddress": "no-reply@naamsaathi.com"
+        }
+      }
     }
   ]
 }

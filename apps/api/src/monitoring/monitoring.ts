@@ -69,6 +69,7 @@ export class MonitoringService implements OnApplicationBootstrap {
       heartbeats: Object.fromEntries(heartbeats.map((h) => [h.key, h])),
       lastReconcile,
       disk,
+      virusScan: !!this.env.CLAMAV_HOST,
     };
   }
 

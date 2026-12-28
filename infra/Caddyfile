@@ -1,9 +1,14 @@
 # Caddy gets and renews HTTPS certificates automatically.
 # Point these DNS A records at the Lightsail static IP first.
 
-naamsaathi.com, www.naamsaathi.com {
+naamsaathi.com {
 	encode gzip
 	reverse_proxy 127.0.0.1:3000
+}
+
+# one address for the site (search engines, and the API only allows naamsaathi.com)
+www.naamsaathi.com {
+	redir https://naamsaathi.com{uri} permanent
 }
 
 api.naamsaathi.com {

@@ -16,7 +16,8 @@ import PDFDocument from 'pdfkit';
 
 const FONT_DIR = new URL('../../assets/fonts/', import.meta.url);
 let fonts: { regular: Buffer; bold: Buffer } | null = null;
-const loadFonts = () => (fonts ??= { regular: readFileSync(new URL('Mukta-Regular.ttf', FONT_DIR)), bold: readFileSync(new URL('Mukta-Bold.ttf', FONT_DIR)) });
+/** Mukta regular and bold (Latin + Devanagari), read once. Also used by the GST invoice PDF. */
+export const loadFonts = () => (fonts ??= { regular: readFileSync(new URL('Mukta-Regular.ttf', FONT_DIR)), bold: readFileSync(new URL('Mukta-Bold.ttf', FONT_DIR)) });
 
 const MM = 72 / 25.4;
 export const MAX_TOP_SPACE_MM = 200;

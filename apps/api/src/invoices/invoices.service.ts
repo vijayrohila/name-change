@@ -1,3 +1,4 @@
+import { loadFonts } from '../orders/draft-pdf.js';
 import { ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { Prisma, Role } from '@naamsaathi/db';
 import { formatCaseNo, INDIAN_STATES, type DeliveryAddress } from '@naamsaathi/shared';
@@ -51,11 +52,18 @@ export class InvoicesService {
     const e = this.env;
     const o = await tx.order.findUniqueOrThrow({
       where: { id: a.orderId },
-      select: { caseNumber: true, stateCode: true, totalPaise: true, gstPaise: true, govtFeePaise: true, deliveryAddressEnc: true, plan: { select: { nameEn: true } }, customer: { select: { nameEnc: true } } },
+      select: { caseNumber: true, stateCode: true, gstBps: true, totalPaise: true, gstPaise: true, govtFeePaise: true, deliveryAddressEnc: true, plan: { select: { nameEn: true } }, customer: { select: { nameEnc: true } } },
     });
     const pos = placeOfSupply(o.stateCode, e.SELLER_STATE_CODE!);
     const sellerCode = GST_STATE_CODES[e.SELLER_STATE_CODE!]!;
-    const amounts = invoiceAmounts({ amountPaise: a.amountPaise, order: o, intraState: pos === sellerCode });
+    // earlier invoices of this order (an advance): the payment that completes it takes the exact remainder
+    const before = await tx.invoice.aggregate({ where: { orderId: a.orderId }, _sum: { cgstPaise: true, sgstPaise: true, igstPaise: true, reimbursementPaise: true, totalPaise: true } });
+    const invoiced = {
+      taxPaise: (before._sum.cgstPaise ?? 0) + (before._sum.sgstPaise ?? 0) + (before._sum.igstPaise ?? 0),
+      reimbursementPaise: before._sum.reimbursementPaise ?? 0,
+      totalPaise: before._sum.totalPaise ?? 0,
+    };
+    const amounts = invoiceAmounts({ amountPaise: a.amountPaise, order: o, intraState: pos === sellerCode, invoiced });
 
     const now = new Date();
     const fy = financialYear(now);
@@ -76,7 +84,7 @@ export class InvoicesService {
       line: {
         description: `${a.service?.name.en ?? 'Service'}${o.plan ? ` (${o.plan.nameEn} plan)` : ''} for case ${formatCaseNo(o.caseNumber)}${a.kind === 'FULL' ? '' : `, ${a.kind.toLowerCase()} payment`}`,
         sac: e.INVOICE_SAC,
-        ratePct: (a.service?.gstBps ?? 1800) / 100,
+        ratePct: o.gstBps / 100, // the rate the order was priced at, not today's
       },
       reimbursementText: amounts.reimbursementPaise ? 'Government fee (e.g. stamp value) paid on your behalf as a pure agent; not part of the taxable value' : null,
       payment: { kind: a.kind, reference: a.razorpayPaymentId, method: a.method },
@@ -339,6 +347,11 @@ export function renderInvoicePdf(
   return new Promise((resolve, reject) => {
     const title = credit ? 'CREDIT NOTE' : 'TAX INVOICE';
     const doc = new PDFDocument({ size: 'A4', margin: 48, info: { Title: `${credit ? 'Credit note' : 'Tax invoice'} ${inv.invoiceNo}`, Author: s.seller.legalName } });
+    // Mukta (Latin + Devanagari): a buyer name or address in Hindi prints correctly
+    const fonts = loadFonts();
+    doc.registerFont('ns', fonts.regular);
+    doc.registerFont('ns-bold', fonts.bold);
+    doc.font('ns');
     const chunks: Buffer[] = [];
     doc.on('data', (c: Buffer) => chunks.push(c));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
@@ -346,13 +359,13 @@ export function renderInvoicePdf(
 
     const W = doc.page.width - 96;
     const date = new Intl.DateTimeFormat('en-IN', { dateStyle: 'long', timeZone: 'Asia/Kolkata' }).format(inv.issuedAt);
-    doc.font('Helvetica-Bold').fontSize(18).text(title, { align: 'center' });
+    doc.font('ns-bold').fontSize(18).text(title, { align: 'center' });
     doc.moveDown(0.8);
 
     const top = doc.y;
-    doc.font('Helvetica-Bold').fontSize(11).text(s.seller.legalName, 48, top, { width: W / 2 });
-    doc.font('Helvetica').fontSize(9).text(s.seller.address, { width: W / 2 }).text(`GSTIN: ${s.seller.gstin}`).text(`State: ${s.seller.state} (${s.seller.stateCode})`);
-    doc.font('Helvetica').fontSize(9).text(`${credit ? 'Credit note' : 'Invoice'} no.: ${inv.invoiceNo}`, 48 + W / 2, top, { width: W / 2, align: 'right' }).text(`Date: ${date}`, { align: 'right' }).text(`Case: ${s.caseNo}`, { align: 'right' });
+    doc.font('ns-bold').fontSize(11).text(s.seller.legalName, 48, top, { width: W / 2 });
+    doc.font('ns').fontSize(9).text(s.seller.address, { width: W / 2 }).text(`GSTIN: ${s.seller.gstin}`).text(`State: ${s.seller.state} (${s.seller.stateCode})`);
+    doc.font('ns').fontSize(9).text(`${credit ? 'Credit note' : 'Invoice'} no.: ${inv.invoiceNo}`, 48 + W / 2, top, { width: W / 2, align: 'right' }).text(`Date: ${date}`, { align: 'right' }).text(`Case: ${s.caseNo}`, { align: 'right' });
     if (credit) {
       const d = new Intl.DateTimeFormat('en-IN', { dateStyle: 'long', timeZone: 'Asia/Kolkata' }).format(credit.againstDate);
       doc.text(`Against invoice ${credit.againstNo} dated ${d}`, { align: 'right' });
@@ -360,8 +373,8 @@ export function renderInvoicePdf(
     doc.moveDown(2);
 
     doc.x = 48;
-    doc.font('Helvetica-Bold').fontSize(10).text('Bill to');
-    doc.font('Helvetica').fontSize(9).text(s.buyer.name);
+    doc.font('ns-bold').fontSize(10).text('Bill to');
+    doc.font('ns').fontSize(9).text(s.buyer.name);
     if (s.buyer.address) doc.text(s.buyer.address, { width: W });
     doc.text(`State: ${s.buyer.state} (${s.buyer.stateCode}) · Unregistered person`);
     doc.text(`Place of supply: ${s.buyer.state} (${inv.placeOfSupply})`);
@@ -378,7 +391,7 @@ export function renderInvoicePdf(
     const row = (cells: string[], bold = false) => {
       const y = doc.y;
       let x = 48;
-      doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(9);
+      doc.font(bold ? 'ns-bold' : 'ns').fontSize(9);
       const heights = cells.map((c, i) => doc.heightOfString(c, { width: cols[i]!.w - 6 }));
       cells.forEach((c, i) => {
         doc.text(c, x + 3, y + 4, { width: cols[i]!.w - 6, align: i >= 2 ? 'right' : 'left' });
@@ -395,7 +408,7 @@ export function renderInvoicePdf(
     doc.moveDown(0.8);
 
     const line = (label: string, value: string, bold = false) => {
-      doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(bold ? 11 : 9);
+      doc.font(bold ? 'ns-bold' : 'ns').fontSize(bold ? 11 : 9);
       const y = doc.y;
       doc.text(label, 48 + W * 0.5, y, { width: W * 0.3 });
       doc.text(value, 48 + W * 0.8, y, { width: W * 0.2, align: 'right' });
@@ -411,15 +424,15 @@ export function renderInvoicePdf(
     line(credit ? 'Total credited' : 'Total', money(inv.totalPaise), true);
     doc.moveDown(1);
     doc.x = 48;
-    doc.font('Helvetica').fontSize(9).text(`Amount in words: ${amountInWords(inv.totalPaise)}`, { width: W });
+    doc.font('ns').fontSize(9).text(`Amount in words: ${amountInWords(inv.totalPaise)}`, { width: W });
     doc.text('Tax payable on reverse charge: No');
     if (credit) doc.text(`Reason: refund. ${credit.reason}`, { width: W });
     doc.moveDown(0.6);
     doc.text(`Paid online${s.payment.method ? ` (${s.payment.method})` : ''}${s.payment.reference ? `, payment reference ${s.payment.reference}` : ''}.`, { width: W });
     doc.moveDown(2);
-    doc.font('Helvetica-Bold').text(`For ${s.seller.legalName}`, { align: 'right' });
+    doc.font('ns-bold').text(`For ${s.seller.legalName}`, { align: 'right' });
     doc.moveDown(2);
-    doc.font('Helvetica').text('Authorised signatory', { align: 'right' });
+    doc.font('ns').text('Authorised signatory', { align: 'right' });
     doc.end();
   });
 }

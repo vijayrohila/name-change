@@ -85,6 +85,13 @@ export class RazorpayClient {
     return Array.isArray(r.items) ? r.items : [];
   }
 
+  /** Refunds created in [from, to] (unix seconds), up to 100 per page. */
+  async listRefunds(fromSec: number, toSec: number, skip: number, count = 100): Promise<RzpRefund[]> {
+    const q = new URLSearchParams({ from: String(Math.floor(fromSec)), to: String(Math.floor(toSec)), count: String(count), skip: String(skip) });
+    const r = await this.request<{ items?: RzpRefund[] }>('GET', `/v1/refunds?${q}`);
+    return Array.isArray(r.items) ? r.items : [];
+  }
+
   /** Only needed if a payment stops at "authorized" (auto-capture is requested on every order). */
   async capture(paymentId: string, amountPaise: number): Promise<RzpPayment> {
     return this.request('POST', `/v1/payments/${this.paymentId(paymentId)}/capture`, { amount: amountPaise, currency: 'INR' });

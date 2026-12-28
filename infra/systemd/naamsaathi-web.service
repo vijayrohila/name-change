@@ -10,7 +10,8 @@ Type=simple
 User=naamsaathi
 Group=naamsaathi
 WorkingDirectory=/srv/naamsaathi/apps/web/.next/standalone/apps/web
-EnvironmentFile=/srv/naamsaathi/.env
+# Only the website's own settings (no database, keys or payment secrets): infra/web.env.example
+EnvironmentFile=/srv/naamsaathi/web.env
 Environment=NODE_ENV=production
 Environment=PORT=3000
 Environment=HOSTNAME=127.0.0.1

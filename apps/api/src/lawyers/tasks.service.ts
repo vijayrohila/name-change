@@ -166,6 +166,7 @@ export class TasksService {
     });
     if (!t) throw notFound();
     const kinds = DRAFTS_FOR[t.workType];
+    const open = OPEN.includes(t.status);
     return {
       id: t.id,
       caseNo: formatCaseNo(t.order.caseNumber),
@@ -174,14 +175,15 @@ export class TasksService {
       caseType: t.order.caseType,
       workType: t.workType,
       status: t.status,
-      brief: this.crypto.decryptString(t.briefEnc, AAD.taskBrief),
+      // the brief and texts only while the work is open; a declined, cancelled or finished task keeps its outline
+      brief: open ? this.crypto.decryptString(t.briefEnc, AAD.taskBrief) : null,
       dueAt: t.dueAt,
       payoutPaise: t.payoutPaise,
       declineReason: t.declineReason,
       returnReason: t.returnReason,
       result: t.resultS3Key ? { mimeType: t.resultMimeType, submittedAt: t.submittedAt } : null,
       approvedAt: t.approvedAt,
-      drafts: kinds
+      drafts: kinds && open
         ? t.order.drafts
             .filter((d) => kinds.includes(d.kind))
             .map((d) => ({ id: d.id, kind: d.kind, version: d.version, body: d.bodyEnc ? this.crypto.decryptString(d.bodyEnc, AAD.draftBody) : null }))

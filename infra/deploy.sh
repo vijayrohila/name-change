@@ -7,9 +7,13 @@ cd /srv/naamsaathi
 
 git fetch --quiet origin main
 git reset --hard origin/main
-# settings for the builds too (the admin and lawyer panels bake in API_URL)
-set -a; . ./.env; set +a
+# Install first, with no secrets in the environment: no dependency's install script can read them.
 npm ci --no-audit --no-fund
+
+# The builds need only the public addresses (the panels bake in API_URL and S3_UPLOAD_ORIGIN).
+# Read single values from web.env (never run a settings file as shell code).
+setting() { sed -n "s/^$1=//p" web.env | tail -n 1; }
+export API_URL="$(setting API_URL)" S3_UPLOAD_ORIGIN="$(setting S3_UPLOAD_ORIGIN)" WEB_URL="$(setting WEB_URL)"
 
 npm run build -w @naamsaathi/shared -w @naamsaathi/db
 npm run build -w @naamsaathi/api
@@ -20,9 +24,12 @@ cp -r apps/web/public apps/web/.next/standalone/apps/web/public
 npm run build -w @naamsaathi/admin
 npm run build -w @naamsaathi/lawyer
 
-# database changes, then the catalogue (both safe to repeat)
-npm run deploy -w @naamsaathi/db
-npm run catalogue:seed -w @naamsaathi/api
+# database changes with the owner role (the running app's role cannot change tables), then the
+# catalogue (both safe to repeat). Values read from .env without running it as shell code.
+env_value() { sed -n "s/^$1=//p" .env | tail -n 1; }
+DATABASE_URL="$(env_value MIGRATE_DATABASE_URL)" npm run deploy -w @naamsaathi/db
+psql "$(env_value MIGRATE_DATABASE_URL | sed 's/?.*//')" -q -X -v ON_ERROR_STOP=1 -f infra/postgres/grants.sql
+DATABASE_URL="$(env_value DATABASE_URL)" npm run catalogue:seed -w @naamsaathi/api
 
 sudo systemctl restart naamsaathi-api naamsaathi-web
 sleep 3

@@ -65,7 +65,9 @@ describe('the admin team', () => {
       h.call('POST', `/api/admin/admins/${second.id}/deactivate`, { cookie: first.cookie }),
       h.call('POST', `/api/admin/admins/${first.id}/deactivate`, { cookie: second.cookie }),
     ]);
-    expect([a.statusCode, b.statusCode].sort()).toEqual([200, 403]);
+    // the loser is refused: 401 when its session was already closed, 403 when it got in just before
+    expect([a.statusCode, b.statusCode].sort()[0]).toBe(200);
+    expect([401, 403]).toContain([a.statusCode, b.statusCode].sort()[1]);
     expect(await h.db.user.count({ where: { role: 'ADMIN', status: 'ACTIVE' } })).toBe(1);
   });
 });

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { fieldKeySchema, itemKeySchema, SERVICE_ID_RX } from './catalogue.js';
 import { pincodeSchema, stateCodeSchema } from './fields.js';
+import { containsContactDetails } from './lawyers.js';
 
 export const ORDER_STATES = ['PAYMENT_PENDING', 'IN_PROGRESS', 'ON_HOLD', 'COMPLETED', 'CANCELLED', 'REFUNDED'] as const;
 export type OrderStateName = (typeof ORDER_STATES)[number];
@@ -70,8 +71,14 @@ export type UploadComplete = z.infer<typeof uploadCompleteSchema>;
 
 export const createDraftSchema = z.strictObject({
   kind: itemKeySchema,
-  /** the full text the customer reads (affidavit, newspaper ad, agreement, notice) */
-  body: z.string().trim().min(20).max(20_000),
+  /** the full text the customer reads (affidavit, newspaper ad, agreement, notice). Lawyers print
+   *  approved drafts, so a draft never carries a mobile number or an email address. */
+  body: z
+    .string()
+    .trim()
+    .min(20)
+    .max(20_000)
+    .refine((v) => !containsContactDetails(v), 'Remove mobile numbers and email addresses: lawyers see this text'),
 });
 export type CreateDraft = z.infer<typeof createDraftSchema>;
 

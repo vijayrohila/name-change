@@ -157,6 +157,7 @@ export class OrdersService {
           formDataEnc: this.crypto.encryptJson(stored, AAD.orderForm),
           deliveryMode: service.needsDelivery ? 'COURIER' : null,
           deliveryAddressEnc: body.delivery ? this.crypto.encryptJson(body.delivery, AAD.orderAddress) : null,
+          gstBps: service.gstBps,
           totalPaise: price.totalPaise,
           gstPaise: price.gstPaise,
           govtFeePaise: price.govtFeePaise,

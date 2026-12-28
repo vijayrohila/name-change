@@ -17,6 +17,8 @@ const KIND: Record<string, { label: string; todo: string }> = {
   STATUS_MISMATCH: { label: 'Paid at Razorpay, not paid here', todo: 'Open the order and check the payment; contact support if it does not update.' },
   NOT_CAPTURED: { label: 'Money held, not captured', todo: 'Razorpay returns it to the customer by itself after a few days, or capture it in the Razorpay dashboard.' },
   SECOND_PAYMENT: { label: 'Second payment on a paid order', todo: 'The customer paid twice: refund the extra payment from the order page.' },
+  REFUND_UNKNOWN: { label: 'Refund made at Razorpay, not recorded here', todo: 'Someone refunded this in the Razorpay dashboard. Record it on the order so the books and the GST credit note match.' },
+  REFUND_STUCK: { label: 'Refund waiting for 2 days', todo: 'Check the refund in the Razorpay dashboard. If it never reached Razorpay, mark it failed and refund again from the order page.' },
   NOT_PAID_THERE: { label: 'Paid here, not captured at Razorpay', todo: 'Serious: check the payment in Razorpay at once and put the order on hold if it was not paid.' },
 };
 

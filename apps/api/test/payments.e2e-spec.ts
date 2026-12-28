@@ -584,3 +584,52 @@ describe('daily check against Razorpay (admin)', () => {
   });
 });
 
+describe('payment hardening (security review)', () => {
+  it('the daily check never repairs a payment Razorpay has already refunded: a person decides', async () => {
+    const { compareDay } = await import('../src/payments/reconciliation.js');
+    const ours = [{ id: 'p1', orderId: 'o1', razorpayOrderId: 'order_1', razorpayPaymentId: null, status: 'CREATED' as const, amountPaise: 100, refundedPaise: 0 }];
+    const refunded = compareDay([{ id: 'pay_1', order_id: 'order_1', amount: 100, currency: 'INR', status: 'refunded', method: 'upi', amount_refunded: 100 }], ours);
+    expect(refunded.repairs).toEqual([]);
+    expect(refunded.issues.map((i) => i.kind)).toEqual(['STATUS_MISMATCH']);
+    const partly = compareDay([{ id: 'pay_1', order_id: 'order_1', amount: 100, currency: 'INR', status: 'captured', method: 'upi', amount_refunded: 40 }], ours);
+    expect(partly.repairs).toEqual([]);
+  });
+
+  it('the invoice prints the GST rate the order was priced at, even after the admin changes it', async () => {
+    const buyer = other;
+    const o = (await h.call('POST', '/api/customer/orders', { cookie: buyer, body: { serviceId: 'gazette', planCode: 'basic', caseType: 'adult', stateCode: 'DL', answers: { oldName: 'Priya Kumari', newName: 'Priya Sharma' } } })).json();
+    await h.db.service.update({ where: { id: 'gazette' }, data: { gstBps: 500 } });
+    try {
+      await verify(o.id, customerPays((await checkout(o.id, 'FULL', randomUUID(), buyer)).json().razorpayOrderId), buyer);
+      const inv = await h.db.invoice.findFirstOrThrow({ where: { orderId: o.id }, select: { snapshotEnc: true, cgstPaise: true, sgstPaise: true, taxablePaise: true } });
+      const snap = h.crypto.decryptJson<{ line: { ratePct: number } }>(inv.snapshotEnc, AAD.invoiceSnapshot);
+      expect(snap.line.ratePct).toBe(18);
+      expect(inv.cgstPaise + inv.sgstPaise).toBe(Math.round(inv.taxablePaise * 0.18));
+    } finally {
+      await h.db.service.update({ where: { id: 'gazette' }, data: { gstBps: 1800 } });
+    }
+  });
+
+  it('advance + balance invoices add up exactly to the order (no paisa lost to rounding)', async () => {
+    const { invoiceAmounts } = await import('../src/invoices/gst.js');
+    const order = { totalPaise: 1_000_001, gstPaise: 152_543, govtFeePaise: 333 };
+    const adv = invoiceAmounts({ amountPaise: 333_333, order, intraState: true });
+    const bal = invoiceAmounts({ amountPaise: 666_668, order, intraState: true, invoiced: { taxPaise: adv.cgstPaise + adv.sgstPaise, reimbursementPaise: adv.reimbursementPaise, totalPaise: adv.totalPaise } });
+    expect(adv.cgstPaise + adv.sgstPaise + bal.cgstPaise + bal.sgstPaise).toBe(order.gstPaise);
+    expect(adv.reimbursementPaise + bal.reimbursementPaise).toBe(order.govtFeePaise);
+  });
+
+  it('a processed refund is never turned back by a later "failed" event', async () => {
+    const r = await h.db.refund.findFirstOrThrow({ where: { status: 'PROCESSED', razorpayRefundId: { not: null } }, select: { id: true, razorpayRefundId: true, payment: { select: { refundedPaise: true } } } });
+    await webhook('refund.failed', { refund: { entity: { id: r.razorpayRefundId, payment_id: 'pay_x', amount: 1, status: 'failed' } } });
+    const after = await h.db.refund.findUniqueOrThrow({ where: { id: r.id }, select: { status: true, payment: { select: { refundedPaise: true } } } });
+    expect(after.status).toBe('PROCESSED');
+    expect(after.payment.refundedPaise).toBe(r.payment.refundedPaise);
+  });
+
+  it('the same signed webhook body sent again under a new event id is a duplicate', async () => {
+    const payload = { payment: { entity: { id: 'pay_dupbody1234', order_id: 'order_dupbody1234', amount: 100, currency: 'INR', status: 'failed', method: 'upi', error_code: 'BAD_REQUEST_ERROR' } } };
+    expect((await webhook('payment.failed', payload, { eventId: 'evt_first_one' })).json()).toEqual({ status: 'ok' });
+    expect((await webhook('payment.failed', payload, { eventId: 'evt_second_one' })).json()).toEqual({ status: 'duplicate' });
+  });
+});
