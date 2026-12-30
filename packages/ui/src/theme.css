@@ -517,3 +517,27 @@ footer.site-foot .flinks{flex:1}
 html{scroll-behavior:smooth}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 @media(max-width:900px){footer.site-foot .fbot{flex-direction:column;align-items:flex-start;gap:10px}footer.site-foot .flinks{flex:none;width:100%;gap:4px 18px}.ftop{margin-left:0}}
+
+/* SweetAlert-like popup (packages/ui/src/staff/confirm.tsx): staff panels and the website */
+.swal{border:0;padding:0;background:transparent;max-width:min(440px,calc(100vw - 32px));width:100%;overflow:visible}
+.swal::backdrop{background:rgba(16,13,44,.55);animation:swal-fade .18s ease-out}
+.swal-box{background:var(--card);color:var(--ink);border-radius:22px;padding:30px 28px 24px;text-align:center;box-shadow:0 30px 80px -20px rgba(16,13,44,.55);animation:swal-pop .22s cubic-bezier(.2,.9,.3,1.25)}
+.swal-icon{display:grid;place-items:center;width:76px;height:76px;margin:0 auto 16px;border-radius:50%;border:4px solid;font-family:var(--font-head);font-weight:800;font-size:40px;line-height:1}
+.swal-warning .swal-icon{border-color:#f5b041;color:#d68910;background:#fef5e7}
+.swal-danger .swal-icon{border-color:#f1948a;color:#c0392b;background:#fdedec}
+.swal-question .swal-icon{border-color:#85c1e9;color:#2471a3;background:#ebf5fb}
+.swal-title{font-size:23px;line-height:1.25;margin:0 0 8px}
+.swal-text{font-size:15.5px;color:var(--mut);line-height:1.5;margin:0 0 22px}
+.swal-text p{margin:0 0 6px}
+.swal-actions{display:flex;justify-content:center;gap:12px;flex-wrap:wrap}
+.swal-actions .btn{min-width:130px;min-height:48px}
+.swal .btn.light{background:var(--card);border:1px solid var(--line);color:var(--ink);box-shadow:none}
+.swal .btn.danger{background:#c0392b;border-color:#c0392b;color:#fff;box-shadow:0 8px 20px -8px rgba(192,57,43,.6)}
+.swal .btn:focus-visible{outline:3px solid color-mix(in srgb,var(--ind) 45%,transparent);outline-offset:2px}
+@keyframes swal-pop{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}
+@keyframes swal-fade{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.swal-box,.swal::backdrop{animation:none}}
+.swal-success .swal-icon{border-color:#82e0aa;color:#1e8449;background:#eafaf1}
+.swal-error .swal-icon{border-color:#f1948a;color:#c0392b;background:#fdedec}
+.swal-info .swal-icon{border-color:#85c1e9;color:#2471a3;background:#ebf5fb}
+.swal .btn{white-space:nowrap}

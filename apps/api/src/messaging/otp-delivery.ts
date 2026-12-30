@@ -1,6 +1,6 @@
 import type { OtpChannelName } from './notification.service.js';
 import type { EmailSender } from './ses.email.js';
-import type { SmsSender } from './msg91.sms.js';
+import { whatsAppElseSms, type MobileSender } from './mobile-sender.js';
 
 /** What sits in the queue: only IDs and an encrypted payload, never a readable mobile, email or code. */
 export interface OtpJob {
@@ -20,10 +20,13 @@ export interface OtpPayload {
 
 export interface OtpDeliveryDeps {
   decrypt: (payloadEnc: string) => OtpPayload;
-  sms: Pick<SmsSender, 'sendOtp'> | null;
+  sms: Pick<MobileSender, 'sendOtp'> | null;
+  whatsapp: Pick<MobileSender, 'sendOtp'> | null;
   email: Pick<EmailSender, 'sendOtp'> | null;
   markSent: (logId: string, providerMsgId: string | null) => Promise<void>;
   markFailed: (logId: string, reason: string) => Promise<void>;
+  /** WhatsApp failed and SMS was used: a safe reason for the log */
+  onFallback?: (reason: string) => void;
   now?: () => number;
 }
 
@@ -43,9 +46,7 @@ export async function deliverOtp(job: OtpJob, deps: OtpDeliveryDeps): Promise<vo
       if (!deps.email) throw new Error('email sender is not configured');
       ref = await deps.email.sendOtp(p.to, p.code, p.purpose ?? 'LOGIN');
     } else {
-      // WhatsApp provider is not chosen yet: WhatsApp requests go out as SMS for now.
-      if (!deps.sms) throw new Error('SMS sender is not configured');
-      ref = await deps.sms.sendOtp(p.to, p.code);
+      ref = await whatsAppElseSms(p.channel === 'WHATSAPP' ? deps.whatsapp : null, deps.sms, (s) => s.sendOtp(p.to, p.code), deps.onFallback);
     }
     await deps.markSent(job.logId, ref);
   } catch (e) {

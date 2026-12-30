@@ -1,27 +1,81 @@
-import { Msg91Sms, SmsSendError } from './msg91.sms.js';
+import { MessageSendError } from './mobile-sender.js';
 import { deliverOtp, type OtpDeliveryDeps, type OtpPayload } from './otp-delivery.js';
 import { buildRawEmail, SesEmail } from './ses.email.js';
+import { SnsSms } from './sns.sms.js';
+import { WhatsAppCloud } from './whatsapp.cloud.js';
 
-const cfg = { authKey: 'test-auth-key', otpTemplateId: 'tmpl-123', otpVar: 'otp', baseUrl: 'https://control.msg91.com' };
+const snsCfg = {
+  senderId: 'NAAMST',
+  entityId: '1101234567890123456',
+  otpTemplateId: '1107000000000000001',
+  otpText: '{code} is your NaamSaathi login code.',
+  updateTemplateId: '1107000000000000002',
+  updateText: 'Case {case}: {update}.',
+};
 
-describe('Msg91Sms', () => {
-  it('posts the DLT template with the code, mobile without +, and the auth key header', async () => {
-    const fetchFn = vi.fn(async () => new Response(JSON.stringify({ type: 'success', message: 'req-42' }), { status: 200 }));
-    const ref = await new Msg91Sms(cfg, fetchFn as unknown as typeof fetch).sendOtp('+919876543210', '123456');
-    expect(ref).toBe('req-42');
-    const [url, init] = fetchFn.mock.calls[0] as unknown as [URL, RequestInit];
-    expect(String(url)).toBe('https://control.msg91.com/api/v5/flow');
-    expect((init.headers as Record<string, string>).authkey).toBe('test-auth-key');
-    expect(JSON.parse(String(init.body))).toEqual({ template_id: 'tmpl-123', short_url: '0', recipients: [{ mobiles: '919876543210', otp: '123456' }] });
-    expect(init.signal).toBeInstanceOf(AbortSignal);
+describe('SnsSms (AWS SNS)', () => {
+  it('sends the code as a transactional SMS with the sender ID and DLT ids', async () => {
+    const send = vi.fn(async () => ({ MessageId: 'sns-1' }));
+    expect(await new SnsSms(snsCfg, { send } as never).sendOtp('+919876543210', '123456')).toBe('sns-1');
+    const input = (send.mock.calls[0] as unknown as [{ input: any }])[0].input;
+    expect(input.PhoneNumber).toBe('+919876543210');
+    expect(input.Message).toBe('123456 is your NaamSaathi login code.');
+    expect(Object.fromEntries(Object.entries(input.MessageAttributes).map(([k, v]) => [k, (v as { StringValue: string }).StringValue]))).toEqual({
+      'AWS.SNS.SMS.SMSType': 'Transactional',
+      'AWS.SNS.SMS.SenderID': 'NAAMST',
+      'AWS.MM.SMS.EntityId': '1101234567890123456',
+      'AWS.MM.SMS.TemplateId': '1107000000000000001',
+    });
   });
 
-  it('fails on an HTTP error or an error body, without putting the number or code in the message', async () => {
-    for (const res of [new Response('{}', { status: 401 }), new Response(JSON.stringify({ type: 'error', message: 'bad' }), { status: 200 })]) {
-      const err = await new Msg91Sms(cfg, (async () => res) as unknown as typeof fetch).sendOtp('+919876543210', '123456').catch((e) => e);
-      expect(err).toBeInstanceOf(SmsSendError);
-      expect(String(err.message)).not.toMatch(/9876543210|123456/);
-    }
+  it('an order update uses its own template', async () => {
+    const send = vi.fn(async () => ({ MessageId: 'sns-2' }));
+    await new SnsSms(snsCfg, { send } as never).sendUpdate('+919876543210', { caseNo: 'NS-1001', update: 'completed' });
+    const input = (send.mock.calls[0] as unknown as [{ input: any }])[0].input;
+    expect(input.Message).toBe('Case NS-1001: completed.');
+    expect(input.MessageAttributes['AWS.MM.SMS.TemplateId'].StringValue).toBe('1107000000000000002');
+  });
+});
+
+describe('WhatsAppCloud (Meta)', () => {
+  const cfg = { phoneNumberId: '1234567890', accessToken: 'test-token', otpTemplate: 'login_code', updateTemplate: 'order_update', language: 'en', apiUrl: 'https://graph.facebook.com/v26.0' };
+  const okFetch = () => vi.fn(async () => new Response(JSON.stringify({ messages: [{ id: 'wamid.1' }] }), { status: 200 }));
+
+  it('login code: authentication template, the code in the body and the copy button', async () => {
+    const f = okFetch();
+    expect(await new WhatsAppCloud(cfg, f as unknown as typeof fetch).sendOtp('+919876543210', '123456')).toBe('wamid.1');
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://graph.facebook.com/v26.0/1234567890/messages');
+    expect((init.headers as Record<string, string>).authorization).toBe('Bearer test-token');
+    expect(JSON.parse(String(init.body))).toEqual({
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: '919876543210',
+      type: 'template',
+      template: {
+        name: 'login_code',
+        language: { code: 'en' },
+        components: [
+          { type: 'body', parameters: [{ type: 'text', text: '123456' }] },
+          { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: '123456' }] },
+        ],
+      },
+    });
+  });
+
+  it('order update: case number and update fill the body', async () => {
+    const f = okFetch();
+    await new WhatsAppCloud(cfg, f as unknown as typeof fetch).sendUpdate('+919876543210', { caseNo: 'NS-1001', update: 'completed' });
+    const body = JSON.parse(String((f.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+    expect(body.template.name).toBe('order_update');
+    expect(body.template.components).toEqual([{ type: 'body', parameters: [{ type: 'text', text: 'NS-1001' }, { type: 'text', text: 'completed' }] }]);
+  });
+
+  it('a refusal gives the status and Meta code only, never the number, code, token or provider text', async () => {
+    const f = async () => new Response(JSON.stringify({ error: { code: 131030, message: 'Recipient 919876543210 not in allowed list' } }), { status: 400 });
+    const err = await new WhatsAppCloud(cfg, f as unknown as typeof fetch).sendOtp('+919876543210', '123456').catch((e: unknown) => e as Error);
+    expect(err).toBeInstanceOf(MessageSendError);
+    expect(String((err as Error).message)).toBe('WhatsApp refused the message (HTTP 400, code 131030)');
   });
 });
 
@@ -52,6 +106,7 @@ describe('deliverOtp (queue worker)', () => {
     const d = {
       decrypt: vi.fn(() => p),
       sms: { sendOtp: vi.fn(async () => 'sms-ref') },
+      whatsapp: { sendOtp: vi.fn(async () => 'wa-ref') },
       email: { sendOtp: vi.fn(async () => 'mail-ref') },
       markSent: vi.fn(async () => {}),
       markFailed: vi.fn(async () => {}),
@@ -60,13 +115,28 @@ describe('deliverOtp (queue worker)', () => {
     return d;
   };
 
-  it('sends SMS and WhatsApp requests by SMS, email by email, and marks them sent', async () => {
-    for (const channel of ['SMS', 'WHATSAPP'] as const) {
-      const d = deps(payload({ channel }));
-      await deliverOtp({ logId: 'L1', payloadEnc: 'x' }, d);
-      expect(d.sms!.sendOtp).toHaveBeenCalledWith('+919876543210', '111222');
-      expect(d.markSent).toHaveBeenCalledWith('L1', 'sms-ref');
+  it('WhatsApp refuses or is not set up: the code goes by SMS; without SMS the job fails', async () => {
+    const refuse = { sendOtp: vi.fn(async () => { throw new MessageSendError('refused', 400); }) };
+    for (const whatsapp of [refuse, null]) {
+      const onFallback = vi.fn();
+      const d = deps(payload({ channel: 'WHATSAPP' }), { whatsapp, onFallback });
+      await deliverOtp({ logId: 'L0', payloadEnc: 'x' }, d);
+      expect(d.markSent).toHaveBeenCalledWith('L0', 'sms-ref');
+      expect(onFallback.mock.calls).toEqual(whatsapp ? [['refused']] : []);
     }
+    const none = deps(payload({ channel: 'WHATSAPP' }), { whatsapp: refuse, sms: null });
+    await expect(deliverOtp({ logId: 'L0', payloadEnc: 'x' }, none)).rejects.toThrow('HTTP 400');
+  });
+
+  it('sends each channel its own way and marks it sent', async () => {
+    const w = deps(payload({ channel: 'WHATSAPP' }));
+    await deliverOtp({ logId: 'L1', payloadEnc: 'x' }, w);
+    expect(w.markSent).toHaveBeenCalledWith('L1', 'wa-ref');
+    expect(w.sms!.sendOtp).not.toHaveBeenCalled();
+    const m = deps(payload({ channel: 'SMS' }));
+    await deliverOtp({ logId: 'L1', payloadEnc: 'x' }, m);
+    expect(m.sms!.sendOtp).toHaveBeenCalledWith('+919876543210', '111222');
+    expect(m.whatsapp!.sendOtp).not.toHaveBeenCalled();
     const d = deps(payload({ channel: 'EMAIL', to: 'a@b.com' }));
     await deliverOtp({ logId: 'L2', payloadEnc: 'x' }, d);
     expect(d.email!.sendOtp).toHaveBeenCalledWith('a@b.com', '111222', 'LOGIN');
@@ -84,9 +154,20 @@ describe('deliverOtp (queue worker)', () => {
   });
 
   it('records the failure and re-throws so the queue retries', async () => {
-    const d = deps(payload({}), { sms: { sendOtp: vi.fn(async () => { throw new SmsSendError('MSG91 rejected the request (HTTP 500)', 500); }) } });
+    const d = deps(payload({}), { sms: { sendOtp: vi.fn(async () => { throw new MessageSendError('refused (HTTP 500)', 500); }) } });
     await expect(deliverOtp({ logId: 'L4', payloadEnc: 'x' }, d)).rejects.toThrow('HTTP 500');
-    expect(d.markFailed).toHaveBeenCalledWith('L4', 'SmsSendError (HTTP 500)'); // the type and status only, never the provider's text
+    expect(d.markFailed).toHaveBeenCalledWith('L4', 'MessageSendError (HTTP 500)'); // the type and status only, never the provider's text
+  });
+});
+
+describe('which way a login code goes', () => {
+  it('WhatsApp first when both are set up, what the customer asked for wins, only a ready channel is used', async () => {
+    const { pickOtpChannel } = await import('./notification.service.js');
+    const both = { whatsapp: true, sms: true };
+    expect(pickOtpChannel(both)).toEqual({ channel: 'WHATSAPP', other: 'SMS' });
+    expect(pickOtpChannel(both, 'SMS')).toEqual({ channel: 'SMS', other: 'WHATSAPP' });
+    expect(pickOtpChannel({ whatsapp: false, sms: true }, 'WHATSAPP')).toEqual({ channel: 'SMS', other: null });
+    expect(pickOtpChannel({ whatsapp: true, sms: false }, 'SMS')).toEqual({ channel: 'WHATSAPP', other: null });
   });
 });
 
@@ -110,18 +191,23 @@ describe('order updates', () => {
     expect(en.text.indexOf('Your draft')).toBeLessThan(en.text.indexOf('ड्राफ्ट'));
   });
 
-  it('SMS goes through the DLT template with case and update; a failure is retried', async () => {
+  it('SMS and WhatsApp get the case number and the short update; a failure is retried', async () => {
     const { deliverOrderUpdate } = await import('./order-updates.js');
-    const sendTemplate = vi.fn(async () => 'ref-1');
+    const sendUpdate = vi.fn(async () => 'ref-1');
     const markSent = vi.fn(async () => undefined);
     const markFailed = vi.fn(async () => undefined);
     const payload = { channel: 'SMS' as const, to: '+919876543210', caseNo: 'NS-1001', update: 'COMPLETED' as const, language: 'EN' as const };
-    const deps = { decrypt: () => payload, sms: { sendOtp: vi.fn(), sendTemplate }, smsTemplateId: 'tmpl-upd', email: null, attachment: vi.fn(), markSent, markFailed };
+    const deps = { decrypt: () => payload, sms: { sendUpdate }, whatsapp: null, email: null, attachment: vi.fn(), markSent, markFailed };
     await deliverOrderUpdate({ logId: 'l1', payloadEnc: 'x' }, deps);
-    expect(sendTemplate).toHaveBeenCalledWith('+919876543210', 'tmpl-upd', { case: 'NS-1001', update: 'completed' });
+    expect(sendUpdate).toHaveBeenCalledWith('+919876543210', { caseNo: 'NS-1001', update: 'completed' });
     expect(markSent).toHaveBeenCalledWith('l1', 'ref-1');
 
-    sendTemplate.mockRejectedValueOnce(new Error('MSG91 down'));
+    const wa = vi.fn(async () => 'wa-1');
+    await deliverOrderUpdate({ logId: 'l1b', payloadEnc: 'x' }, { ...deps, decrypt: () => ({ ...payload, channel: 'WHATSAPP' as const }), whatsapp: { sendUpdate: wa } });
+    expect(markSent).toHaveBeenCalledWith('l1b', 'wa-1');
+    expect(sendUpdate).toHaveBeenCalledTimes(1);
+
+    sendUpdate.mockRejectedValueOnce(new Error('SNS down'));
     await expect(deliverOrderUpdate({ logId: 'l2', payloadEnc: 'x' }, deps)).rejects.toThrow('Delivery failed: Error');
     expect(markFailed).toHaveBeenCalledWith('l2', 'Error');
   });
@@ -132,7 +218,7 @@ describe('order updates', () => {
     const pdf = Buffer.from('%PDF-1.7 invoice');
     const attachment = vi.fn(async () => ({ fileName: 'NS-26-27-000001.pdf', pdf }));
     const payload = { channel: 'EMAIL' as const, to: 'a@b.com', caseNo: 'NS-1001', update: 'PAYMENT_RECEIVED' as const, language: 'EN' as const, attach: { kind: 'INVOICE' as const, id: 'inv-1' } };
-    const deps = { decrypt: () => payload, sms: null, smsTemplateId: null, email: { sendOtp: vi.fn(), sendText }, attachment, markSent: vi.fn(async () => {}), markFailed: vi.fn(async () => {}) };
+    const deps = { decrypt: () => payload, sms: null, whatsapp: null, email: { sendOtp: vi.fn(), sendText }, attachment, markSent: vi.fn(async () => {}), markFailed: vi.fn(async () => {}) };
     await deliverOrderUpdate({ logId: 'l3', payloadEnc: 'x' }, deps);
     expect(attachment).toHaveBeenCalledWith({ kind: 'INVOICE', id: 'inv-1' });
     const [to, , text, files] = sendText.mock.calls[0] as unknown as [string, string, string, { fileName: string; content: Buffer }[]];

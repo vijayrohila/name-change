@@ -17,6 +17,14 @@ afterAll(async () => {
   await h?.close();
 });
 
+describe('database sessions', () => {
+  it('every pooled connection runs in UTC (set before its first query)', async () => {
+    // several at once, so the pool opens new connections
+    const zones = await Promise.all(Array.from({ length: 5 }, () => h.db.$queryRaw<{ tz: string }[]>`SELECT current_setting('TimeZone') AS tz`));
+    expect(zones.map((r) => r[0]?.tz)).toEqual(Array(5).fill('UTC'));
+  });
+});
+
 describe('system health', () => {
   it('admin only; the checks show without sending anything', async () => {
     const priya = await customerLogin(h, '9876543210');

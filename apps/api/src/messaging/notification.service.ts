@@ -3,14 +3,33 @@ import { ENV, type Env } from '../config/env.js';
 import { AAD, AAD_ROW, CryptoService } from '../core/crypto.service.js';
 import { PrismaService } from '../core/prisma.service.js';
 import { formatCaseNo } from '@naamsaathi/shared';
-import { Msg91Sms, type SmsSender } from './msg91.sms.js';
+import type { MobileSender } from './mobile-sender.js';
 import { deliverOtp, type OtpJob, type OtpPayload } from './otp-delivery.js';
 import { documentPdfForEmail } from '../invoices/invoices.service.js';
 import { deliverOrderUpdate, type AccountUpdate, type AttachmentRef, type OrderUpdate, type OrderUpdateJob, type OrderUpdatePayload } from './order-updates.js';
 import { ORDER_UPDATE_QUEUE, OTP_QUEUE, QueueService } from './queue.service.js';
 import { SesEmail, type EmailSender } from './ses.email.js';
+import { SnsSms } from './sns.sms.js';
+import { WhatsAppCloud } from './whatsapp.cloud.js';
 
 export type OtpChannelName = 'SMS' | 'WHATSAPP' | 'EMAIL';
+
+export type PhoneChannel = 'SMS' | 'WHATSAPP';
+export interface OtpRoute {
+  channel: PhoneChannel;
+  other: PhoneChannel | null;
+}
+
+/** See NotificationService.otpChannel. */
+export function pickOtpChannel(ready: { whatsapp: boolean; sms: boolean }, wanted?: PhoneChannel): OtpRoute {
+  if (ready.whatsapp && ready.sms) {
+    const channel = wanted ?? 'WHATSAPP';
+    return { channel, other: channel === 'SMS' ? 'WHATSAPP' : 'SMS' };
+  }
+  if (ready.whatsapp) return { channel: 'WHATSAPP', other: null };
+  if (ready.sms) return { channel: 'SMS', other: null };
+  return { channel: wanted ?? 'SMS', other: null }; // nothing set up: development prints the code, production refuses to start
+}
 
 /** Shows only the last 2 characters, so logs never contain a full mobile or email. */
 export const maskDestination = (to: string): string => `***${to.slice(-2)}`;
@@ -24,7 +43,8 @@ const OTP_DELIVERY_WINDOW_MS = 5 * 60_000;
 @Injectable()
 export class NotificationService implements OnApplicationBootstrap {
   private readonly log = new Logger('Notifications');
-  private readonly sms: SmsSender | null;
+  private readonly sms: MobileSender | null;
+  private readonly whatsapp: WhatsAppCloud | null;
   private readonly email: EmailSender | null;
 
   constructor(
@@ -34,8 +54,29 @@ export class NotificationService implements OnApplicationBootstrap {
     private readonly queue: QueueService,
   ) {
     this.sms =
-      env.MSG91_AUTH_KEY && env.MSG91_OTP_TEMPLATE_ID
-        ? new Msg91Sms({ authKey: env.MSG91_AUTH_KEY, otpTemplateId: env.MSG91_OTP_TEMPLATE_ID, otpVar: env.MSG91_OTP_VAR, baseUrl: env.MSG91_BASE_URL })
+      env.SNS_SENDER_ID && env.SNS_DLT_ENTITY_ID && env.SNS_OTP_TEMPLATE_ID
+        ? SnsSms.create(
+            {
+              senderId: env.SNS_SENDER_ID,
+              entityId: env.SNS_DLT_ENTITY_ID,
+              otpTemplateId: env.SNS_OTP_TEMPLATE_ID,
+              otpText: env.SNS_OTP_TEXT,
+              updateTemplateId: env.SNS_UPDATE_TEMPLATE_ID ?? null,
+              updateText: env.SNS_UPDATE_TEXT,
+            },
+            env.AWS_REGION,
+          )
+        : null;
+    this.whatsapp =
+      env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID
+        ? new WhatsAppCloud({
+            phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID,
+            accessToken: env.WHATSAPP_ACCESS_TOKEN,
+            otpTemplate: env.WHATSAPP_OTP_TEMPLATE ?? null,
+            updateTemplate: env.WHATSAPP_UPDATE_TEMPLATE ?? null,
+            language: env.WHATSAPP_TEMPLATE_LANG,
+            apiUrl: env.WHATSAPP_API_URL,
+          })
         : null;
     this.email = env.SES_FROM_EMAIL ? SesEmail.create(env.SES_FROM_EMAIL, env.AWS_REGION) : null;
   }
@@ -48,23 +89,42 @@ export class NotificationService implements OnApplicationBootstrap {
       await deliverOtp(job.data, {
         decrypt: (enc) => this.crypto.decryptJson<OtpPayload>(Buffer.from(enc, 'base64'), AAD.queuePayload),
         sms: this.sms,
+        whatsapp: this.whatsapp?.canSendOtp ? this.whatsapp : null,
         email: this.email,
         markSent: (id, ref) => this.markSent(id, ref),
         markFailed: (id, reason) => this.markFailed(id, reason),
+        onFallback: (reason) => this.log.warn(`WhatsApp failed, sent by SMS instead: ${reason}`),
       });
     });
     await this.queue.instance.work<OrderUpdateJob>(ORDER_UPDATE_QUEUE, { batchSize: 1, pollingIntervalSeconds: 5 }, async ([job]) => {
       if (!job) return;
       await deliverOrderUpdate(job.data, {
         decrypt: (enc) => this.crypto.decryptJson<OrderUpdatePayload>(Buffer.from(enc, 'base64'), AAD.queuePayload),
-        sms: this.sms,
-        smsTemplateId: this.env.MSG91_UPDATE_TEMPLATE_ID ?? null,
+        sms: this.smsUpdates,
+        whatsapp: this.whatsappUpdates,
         email: this.email,
         attachment: (ref) => documentPdfForEmail(this.prisma.db, this.crypto, ref),
         markSent: (id, ref) => this.markSent(id, ref),
         markFailed: (id, reason) => this.markFailed(id, reason),
+        onFallback: (reason) => this.log.warn(`WhatsApp failed, sent by SMS instead: ${reason}`),
       });
     });
+  }
+
+  private get smsUpdates(): MobileSender | null {
+    return this.sms && this.env.SNS_UPDATE_TEMPLATE_ID ? this.sms : null;
+  }
+
+  private get whatsappUpdates(): MobileSender | null {
+    return this.whatsapp?.canSendUpdates ? this.whatsapp : null;
+  }
+
+  /**
+   * How a customer's login code goes: what they asked for if it is set up, else WhatsApp (cheaper,
+   * most customers have it), else SMS. `other` is the second way they can ask for it, if any.
+   */
+  otpChannel(wanted?: PhoneChannel): OtpRoute {
+    return pickOtpChannel({ whatsapp: Boolean(this.whatsapp?.canSendOtp), sms: Boolean(this.sms) }, wanted);
   }
 
   private async markSent(id: string, ref: string | null): Promise<void> {
@@ -76,8 +136,8 @@ export class NotificationService implements OnApplicationBootstrap {
   }
 
   /**
-   * Tells the customer something changed on their order (SMS if the DLT template is set up, and
-   * email if they gave one). Called after the change is committed; it never fails the change
+   * Tells the customer something changed on their order: on WhatsApp if that is set up, else by
+   * SMS (its DLT template), and by email if they gave one. Called after the change is committed; it never fails the change
    * itself: a problem here is logged and the update is simply not sent.
    */
   /** Email about an account: a lawyer's tasks or payouts, a customer's privacy request. Never throws. */
@@ -113,8 +173,9 @@ export class NotificationService implements OnApplicationBootstrap {
       });
       if (!order || order.customer.erasedAt) return;
       const c = order.customer;
-      const targets: { channel: 'SMS' | 'EMAIL'; to: string }[] = [];
-      if (this.sms && this.env.MSG91_UPDATE_TEMPLATE_ID && c.mobileEnc) targets.push({ channel: 'SMS', to: this.crypto.decryptString(c.mobileEnc, AAD_ROW.userMobile(order.customerId)) });
+      const targets: { channel: 'SMS' | 'WHATSAPP' | 'EMAIL'; to: string }[] = [];
+      const phone = this.whatsappUpdates ? 'WHATSAPP' : this.smsUpdates ? 'SMS' : null;
+      if (phone && c.mobileEnc) targets.push({ channel: phone, to: this.crypto.decryptString(c.mobileEnc, AAD_ROW.userMobile(order.customerId)) });
       if (this.email && c.emailEnc) targets.push({ channel: 'EMAIL', to: this.crypto.decryptString(c.emailEnc, AAD_ROW.userEmail(order.customerId)) });
       for (const t of targets) {
         const logRow = await this.prisma.db.notificationLog.create({
@@ -139,7 +200,7 @@ export class NotificationService implements OnApplicationBootstrap {
       return;
     }
     if (!this.queue.enabled) throw new ServiceUnavailableException('Messaging is not available');
-    if (message.channel === 'EMAIL' ? !this.email : !this.sms) {
+    if (message.channel === 'EMAIL' ? !this.email : !this.sms && !this.whatsapp?.canSendOtp) {
       throw new ServiceUnavailableException('Messaging is not configured');
     }
 

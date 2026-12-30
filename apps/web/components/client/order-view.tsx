@@ -5,7 +5,9 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dictionary } from '@/lib/dictionaries';
 import { formatDate, pick, rupees } from '@/lib/i18n';
+import { useConfirm } from '@naamsaathi/ui/staff/confirm';
 import { useApi, useHref } from './api-context';
+import { failText, useNoticePopup } from './notice-popup';
 import type { Me } from './require-login';
 
 type Bi = { en: string; hi: string };
@@ -56,9 +58,9 @@ export function OrderView({ id, t, me }: { id: string; t: Dictionary; me: Me }) 
   const [invoices, setInvoices] = useState<{ id: string; invoiceNo: string; issuedAt: string; totalPaise: number }[]>([]);
   const [creditNotes, setCreditNotes] = useState<{ id: string; creditNoteNo: string; issuedAt: string; totalPaise: number }[]>([]);
   const [missing, setMissing] = useState(false);
-  const [notice, setNotice] = useState<{ kind: 'ok' | 'bad' | 'warn'; text: string } | null>(null);
+  const setNotice = useNoticePopup(t);
+  const confirm = useConfirm();
   const [busy, setBusy] = useState('');
-  const [confirmCancel, setConfirmCancel] = useState(false);
 
   const load = useCallback(async () => {
     const [r, inv, cn] = await Promise.all([
@@ -81,10 +83,16 @@ export function OrderView({ id, t, me }: { id: string; t: Dictionary; me: Me }) 
     setNotice(null);
     setBusy(kind);
     const started = await call<Checkout>(`/customer/orders/${id}/payments`, { method: 'POST', body: { kind, idempotencyKey: crypto.randomUUID() } });
-    if (!started.ok || !(await loadRazorpay()) || !window.Razorpay) {
+    if (!started.ok) {
+      setBusy('');
+      return setNotice({ kind: 'bad', text: started.code === 'PAYMENTS_UNAVAILABLE' ? t.paymentsOff : t.paymentFailed });
+    }
+    if (!(await loadRazorpay()) || !window.Razorpay) {
       setBusy('');
       return setNotice({ kind: 'bad', text: t.paymentFailed });
     }
+    // Razorpay shows its own "declined, try again" screen; ours comes only once that is closed
+    let failed = false;
     const c = started.data;
     const rzp = new window.Razorpay({
       key: c.keyId,
@@ -95,7 +103,12 @@ export function OrderView({ id, t, me }: { id: string; t: Dictionary; me: Me }) 
       description: c.description,
       prefill: { contact: me.mobile ?? undefined, email: me.email ?? undefined, name: me.name ?? undefined },
       theme: { color: '#2e2a86' },
-      modal: { ondismiss: () => setBusy('') },
+      modal: {
+        ondismiss: () => {
+          setBusy('');
+          if (failed) setNotice({ kind: 'bad', text: t.paymentFailed });
+        },
+      },
       handler: async (resp: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
         const v = await call(`/customer/orders/${id}/payments/verify`, {
           method: 'POST',
@@ -110,7 +123,9 @@ export function OrderView({ id, t, me }: { id: string; t: Dictionary; me: Me }) 
         await load();
       },
     });
-    rzp.on('payment.failed', () => setNotice({ kind: 'bad', text: t.paymentFailed }));
+    rzp.on('payment.failed', () => {
+      failed = true;
+    });
     rzp.open();
   }
 
@@ -127,7 +142,7 @@ export function OrderView({ id, t, me }: { id: string; t: Dictionary; me: Me }) 
     });
     if (!intent.ok) {
       setBusy('');
-      return setNotice({ kind: 'bad', text: intent.code === 'FILE_TYPE_NOT_ALLOWED' ? t.fileType : t.errorP });
+      return setNotice({ kind: 'bad', text: failText(t, intent) });
     }
     // straight to private S3: the policy fields first, the file last
     const form = new FormData();
@@ -140,7 +155,7 @@ export function OrderView({ id, t, me }: { id: string; t: Dictionary; me: Me }) 
     }
     const done = await call(`/customer/orders/${id}/documents`, { method: 'POST', body: { uploadToken: intent.data.uploadToken } });
     setBusy('');
-    setNotice(done.ok ? { kind: 'ok', text: t.uploaded } : { kind: 'bad', text: done.code === 'FILE_TYPE_NOT_ALLOWED' ? t.fileType : done.code === 'FILE_TOO_LARGE' ? t.tBig : t.errorP });
+    setNotice(done.ok ? { kind: 'ok', text: t.uploaded } : { kind: 'bad', text: failText(t, done) });
     await load();
   }
 
@@ -181,7 +196,7 @@ export function OrderView({ id, t, me }: { id: string; t: Dictionary; me: Me }) 
     setBusy(`draft:${draftId}`);
     const r = await call(`/customer/orders/${id}/drafts/${draftId}/approve`, { method: 'POST' });
     setBusy('');
-    if (!r.ok) setNotice({ kind: 'bad', text: t.errorP });
+    if (!r.ok) setNotice({ kind: 'bad', text: failText(t, r) });
     await load();
   }
 
@@ -189,15 +204,15 @@ export function OrderView({ id, t, me }: { id: string; t: Dictionary; me: Me }) 
     setBusy(`draft:${draftId}`);
     const r = await call(`/customer/orders/${id}/drafts/${draftId}/request-changes`, { method: 'POST', body: { message } });
     setBusy('');
-    setNotice(r.ok ? { kind: 'ok', text: t.changeSent } : { kind: 'bad', text: t.errorP });
+    setNotice(r.ok ? { kind: 'ok', text: t.changeSent } : { kind: 'bad', text: failText(t, r) });
     await load();
   }
 
   async function cancel() {
-    if (!confirmCancel) return setConfirmCancel(true);
+    const yes = await confirm({ title: t.cancelAskH, text: t.cancelAskP, confirmLabel: t.cancelYes, cancelLabel: t.cancelKeep, tone: 'danger' });
+    if (!yes) return;
     const r = await call(`/customer/orders/${id}/cancel`, { method: 'POST' });
-    if (!r.ok) setNotice({ kind: 'bad', text: t.errorP });
-    setConfirmCancel(false);
+    if (!r.ok) setNotice({ kind: 'bad', text: failText(t, r) });
     await load();
   }
 
@@ -236,12 +251,6 @@ export function OrderView({ id, t, me }: { id: string; t: Dictionary; me: Me }) 
           </span>
         </div>
       </div>
-
-      {notice ? (
-        <p className={`alert ${notice.kind}`} role="status">
-          {notice.text}
-        </p>
-      ) : null}
 
       <ol className="trk" style={{ '--n': o.stages.length } as React.CSSProperties} aria-label={t.stepsH}>
         {o.stages.map((s, i) => (
@@ -412,7 +421,7 @@ export function OrderView({ id, t, me }: { id: string; t: Dictionary; me: Me }) 
           ) : null}
           {o.state === 'PAYMENT_PENDING' && o.price.paidPaise === 0 ? (
             <button type="button" className="btn ghost sm" style={{ marginTop: 16 }} onClick={cancel}>
-              {confirmCancel ? t.cancelConfirm : t.cancelOrder}
+              {t.cancelOrder}
             </button>
           ) : null}
         </aside>

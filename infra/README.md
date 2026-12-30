@@ -18,7 +18,7 @@ lawyer.naamsaathi.com ─► static files (Next.js static export)
               └──────────┴───────────┘
                          │
         S3 (private): customer documents + daily DB backups
-        SES: emails · MSG91: SMS OTP (DLT) · Razorpay: payments
+        SES: emails · SNS: SMS (DLT) · Meta: WhatsApp · Razorpay: payments
 ```
 
 Why this is cheap:
@@ -26,7 +26,7 @@ Why this is cheap:
 - **Admin and lawyer panels are Next.js static exports**: plain files served by the same Caddy server, so no extra Node process and nothing extra to pay.
 - **The database runs on the same server** for now (no managed-DB bill). It is protected by daily backups to S3 and Lightsail snapshots.
 - **Customer documents are stored in S3**, not on the server disk. Browsers upload straight to S3 with a pre-signed form, so uploads never pass through (or slow down) the server. Documents are deleted 90 days after an order closes (as the privacy notice promises) by an API retention job, since only the database knows when an order closed.
-- **SMS goes through MSG91** rather than AWS SNS: Indian SMS needs DLT-registered templates, which Indian providers handle more easily and cheaply.
+- **WhatsApp first, SMS second**: messages go on WhatsApp (Meta Cloud API) when it is set up, else by SMS through AWS SNS. Indian SMS needs DLT registration (entity ID, sender ID, templates), which is done on an operator's DLT portal.
 
 ### Approximate monthly cost (verify on the AWS pricing pages before buying)
 
@@ -38,7 +38,7 @@ Why this is cheap:
 | Route 53 DNS (optional; the domain registrar's DNS is free) | ~US$0.50 |
 | **Total** | **about US$13–15 (≈ ₹1,100–1,300) a month** |
 
-SMS (MSG91) and Razorpay are paid per use and are not AWS bills.
+SMS (SNS, on the AWS bill), WhatsApp (Meta) and Razorpay are paid per use.
 
 ## Phase 2 (when traffic grows): move one piece at a time
 
@@ -107,7 +107,7 @@ Lightsail servers cannot have an IAM role, so AWS access uses two IAM users with
 
 | IAM user | Policy | Keys go in |
 |---|---|---|
-| `naamsaathi-app` | `infra/s3/app-iam-policy.json` (documents bucket, its KMS key, SES from our address only) | `.env`: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
+| `naamsaathi-app` | `infra/s3/app-iam-policy.json` (documents bucket, its KMS key, SES from our address only, SMS to phone numbers through SNS) | `.env`: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
 | `naamsaathi-backup` | `infra/s3/backup-iam-policy.json` (write-only to `backups/db/`) | `/home/naamsaathi/.aws/credentials`, profile `naamsaathi-backup` |
 
 Turn on versioning and Object Lock (30 days) on the backups bucket, so even stolen keys cannot

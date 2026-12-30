@@ -37,6 +37,18 @@
           "ses:FromAddress": "no-reply@naamsaathi.com"
         }
       }
+    },
+    {
+      "Sid": "SmsToPhoneNumbers",
+      "Effect": "Allow",
+      "Action": "sns:Publish",
+      "Resource": "*"
+    },
+    {
+      "Sid": "NoSnsTopics",
+      "Effect": "Deny",
+      "Action": "sns:Publish",
+      "Resource": "arn:aws:sns:*:*:*"
     }
   ]
 }

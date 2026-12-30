@@ -11,14 +11,15 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
  *   if (!(await confirm({ title: 'Switch off Rakesh Mehta?', text: '…', confirmLabel: 'Yes, switch off', tone: 'danger' }))) return;
  */
 
-export type ConfirmTone = 'danger' | 'warning' | 'question';
+export type ConfirmTone = 'danger' | 'warning' | 'question' | 'success' | 'error' | 'info';
 
 export interface ConfirmOptions {
   title: string;
   text?: React.ReactNode;
   /** the button that goes ahead, e.g. "Yes, switch off" */
   confirmLabel?: string;
-  cancelLabel?: string;
+  /** null: no Cancel button (a plain message, see useAlert) */
+  cancelLabel?: string | null;
   /** danger: red button, the focus starts on Cancel (a stray Enter never destroys anything) */
   tone?: ConfirmTone;
 }
@@ -32,6 +33,29 @@ export function useConfirm(): Ask {
   const ask = useContext(Ctx);
   if (!ask) throw new Error('useConfirm outside ConfirmProvider');
   return ask;
+}
+
+export interface AlertOptions {
+  title: string;
+  text?: React.ReactNode;
+  tone?: 'success' | 'error' | 'info' | 'warning';
+  /** the only button, "OK" by default */
+  okLabel?: string;
+}
+
+/**
+ * A message in the same popup, with one button: the result of something the person did.
+ *   const alert = useAlert();
+ *   void alert({ title: 'Uploaded', text: 'We will check it soon.', tone: 'success' });
+ */
+export function useAlert(): (o: AlertOptions) => Promise<void> {
+  const ask = useConfirm();
+  return useCallback(
+    async (o: AlertOptions) => {
+      await ask({ title: o.title, text: o.text, tone: o.tone ?? 'info', confirmLabel: o.okLabel ?? 'OK', cancelLabel: null });
+    },
+    [ask],
+  );
 }
 
 export function ConfirmProvider({ children }: { children: React.ReactNode }) {
@@ -62,7 +86,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
-const ICON: Record<ConfirmTone, string> = { danger: '!', warning: '!', question: '?' };
+const ICON: Record<ConfirmTone, string> = { danger: '!', warning: '!', question: '?', success: '✓', error: '✕', info: 'i' };
 
 function ConfirmDialog({ o, close }: { o: ConfirmOptions & { tone: ConfirmTone }; close: (ok: boolean) => void }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -75,7 +99,7 @@ function ConfirmDialog({ o, close }: { o: ConfirmOptions & { tone: ConfirmTone }
     if (!d) return;
     const opener = document.activeElement as HTMLElement | null;
     d.showModal();
-    (o.tone === 'danger' ? cancelRef : okRef).current?.focus();
+    (o.tone === 'danger' && cancelRef.current ? cancelRef : okRef).current?.focus();
     return () => {
       if (d.open) d.close();
       opener?.focus?.();
@@ -86,6 +110,7 @@ function ConfirmDialog({ o, close }: { o: ConfirmOptions & { tone: ConfirmTone }
     <dialog
       ref={ref}
       className={`swal swal-${o.tone}`}
+      role={o.tone === 'error' || o.tone === 'danger' ? 'alertdialog' : undefined}
       aria-labelledby="swal-title"
       aria-describedby={o.text ? 'swal-text' : undefined}
       // Esc
@@ -111,9 +136,11 @@ function ConfirmDialog({ o, close }: { o: ConfirmOptions & { tone: ConfirmTone }
           </div>
         ) : null}
         <div className="swal-actions">
-          <button ref={cancelRef} type="button" className="btn light swal-cancel" disabled={busy} onClick={() => close(false)}>
-            {o.cancelLabel ?? 'Cancel'}
-          </button>
+          {o.cancelLabel !== null ? (
+            <button ref={cancelRef} type="button" className="btn light swal-cancel" disabled={busy} onClick={() => close(false)}>
+              {o.cancelLabel ?? 'Cancel'}
+            </button>
+          ) : null}
           <button
             ref={okRef}
             type="button"

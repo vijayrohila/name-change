@@ -1,10 +1,11 @@
 import type { EmailAttachment, EmailSender } from './ses.email.js';
-import type { SmsSender } from './msg91.sms.js';
+import { whatsAppElseSms, type MobileSender } from './mobile-sender.js';
 
 /**
  * Customer-facing order updates. Messages are fixed templates (no free text, no personal data
  * besides the case number); the details stay behind login in "My orders".
- * `sms` fills the ##update## variable of the one DLT template, so keep it short (≤ 30 characters).
+ * `sms` fills the update variable of the one SMS (DLT) and the one WhatsApp template, so keep it
+ * short (≤ 30 characters: the DLT limit for a {#var#}).
  */
 export const ORDER_UPDATES = {
   PAYMENT_RECEIVED: {
@@ -119,7 +120,7 @@ export interface OrderUpdateJob {
 }
 
 export interface OrderUpdatePayload {
-  channel: 'SMS' | 'EMAIL';
+  channel: 'SMS' | 'WHATSAPP' | 'EMAIL';
   to: string;
   caseNo: string;
   update: OrderUpdate | AccountUpdate;
@@ -144,8 +145,11 @@ const isAccountUpdate = (u: OrderUpdate | AccountUpdate): u is AccountUpdate => 
 
 export interface OrderUpdateDeps {
   decrypt: (payloadEnc: string) => OrderUpdatePayload;
-  sms: SmsSender | null;
-  smsTemplateId: string | null;
+  /** null when SMS updates (their DLT template) are not set up */
+  sms: Pick<MobileSender, 'sendUpdate'> | null;
+  whatsapp: Pick<MobileSender, 'sendUpdate'> | null;
+  /** WhatsApp failed and SMS was used: a safe reason for the log */
+  onFallback?: (reason: string) => void;
   email: EmailSender | null;
   /** Renders the attachment; null if the document no longer exists. */
   attachment: (ref: AttachmentRef) => Promise<{ fileName: string; pdf: Buffer } | null>;
@@ -173,9 +177,10 @@ export async function deliverOrderUpdate(job: OrderUpdateJob, deps: OrderUpdateD
   const p = deps.decrypt(job.payloadEnc);
   try {
     let ref: string | null;
-    if (p.channel === 'SMS') {
-      if (!deps.sms || !deps.smsTemplateId || isAccountUpdate(p.update)) throw new Error('SMS updates are not configured');
-      ref = await deps.sms.sendTemplate(p.to, deps.smsTemplateId, { case: p.caseNo, update: ORDER_UPDATES[p.update].sms });
+    if (p.channel !== 'EMAIL') {
+      if (isAccountUpdate(p.update)) throw new Error('account updates go by email only');
+      const update = ORDER_UPDATES[p.update].sms;
+      ref = await whatsAppElseSms(p.channel === 'WHATSAPP' ? deps.whatsapp : null, deps.sms, (s) => s.sendUpdate(p.to, { caseNo: p.caseNo, update }), deps.onFallback);
     } else {
       if (!deps.email) throw new Error('email sender is not configured');
       const files: EmailAttachment[] = [];

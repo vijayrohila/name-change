@@ -27,11 +27,12 @@ export function createPrismaClient(
     // so a session in any other zone would store Prisma's times shifted and read times written by
     // the database itself (now(), column defaults, the backup script) shifted the other way.
     options: '-c TimeZone=UTC',
-  });
-  // Also set it on each new connection (queued before any other query on that connection), for
-  // servers that ignore startup options.
-  pool.on('connect', (client) => {
-    client.query("SET TIME ZONE 'UTC'").catch(() => undefined);
+    // Also set it on each new connection, for servers that ignore startup options. The pool waits
+    // for this before handing the connection out, so it never runs alongside the first real query
+    // (a `connect` event handler would: pg warns about that and pg@9 drops support for it).
+    onConnect: async (client) => {
+      await client.query("SET TIME ZONE 'UTC'");
+    },
   });
   // A dropped idle connection (database restart, network blip) must not crash the process: the
   // pool replaces it on the next query.

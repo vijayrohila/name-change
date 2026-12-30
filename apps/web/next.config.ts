@@ -19,6 +19,8 @@ const config: NextConfig = {
   reactStrictMode: true,
   // the server bundle for Docker (node server.js), no full node_modules needed
   output: 'standalone',
+  // the shared popup (packages/ui/src/staff/confirm.tsx) is TypeScript source
+  transpilePackages: ['@naamsaathi/ui'],
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];
   },

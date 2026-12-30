@@ -212,7 +212,7 @@ Data model impact: `cases` becomes `orders` with a `service_id`. Each service st
 | Need | Phase 1 | Phase 2 |
 |---|---|---|
 | Payment | Razorpay (orders, payment links, refunds, webhooks) | — |
-| OTP + SMS | MSG91 / Fast2SMS (DLT-registered templates) | — |
+| OTP + SMS | WhatsApp (Meta Cloud API), SMS by AWS SNS (DLT-registered templates) | — |
 | Email | Amazon SES / Brevo / SMTP | — |
 | WhatsApp | click-to-chat link | WhatsApp Business API (Interakt / AiSensy / Gupshup) for automatic updates |
 | File storage | S3-compatible (AWS S3 / Cloudflare R2), private, signed URLs | — |

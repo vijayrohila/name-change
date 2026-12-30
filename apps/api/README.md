@@ -87,8 +87,8 @@ payment is exactly what the API charges.
   `refundablePaise`; the refund itself is a separate, deliberate admin action. Completing or
   cancelling starts the 90-day clock (`documents.delete_after`).
 - **Customer updates** (payment received, document to re-upload, draft ready, next step, on hold,
-  restarted, cancelled, refund processed, completed): queued after the change is saved, sent by SMS (DLT template
-  `MSG91_UPDATE_TEMPLATE_ID`) and email (English + Hindi, customer's language first). Messages hold
+  restarted, cancelled, refund processed, completed): queued after the change is saved, sent on WhatsApp (`WHATSAPP_UPDATE_TEMPLATE`),
+  or by SMS when that is not set up (`SNS_UPDATE_TEMPLATE_ID`), and by email (English + Hindi, customer's language first). Messages hold
   the case number only; details stay behind login. A messaging problem never undoes the change.
 - **GST documents by email:** the "payment received" email carries the GST invoice as a PDF, and
   the "refund processed" email (sent once per refund, by whichever path issued the credit note)
@@ -281,16 +281,16 @@ plain paper), in English and Hindi:
 - Checked on real PostgreSQL 16: 5 parallel requests with one key → one checkout; one payment
   reported 3 times at once → counted once; two payments at once → one applied, one flagged.
 
-## OTP sending (SMS + email)
+## OTP sending (WhatsApp, SMS, email)
 
 `POST /auth/customer/otp` and `/auth/staff/login` do not wait for the provider. The flow:
 
 1. A `notification_logs` row is written (`QUEUED`, destination masked to the last 2 characters: `***10`).
 2. A pg-boss job goes on the `otp-send` queue in the same PostgreSQL (schema `pgboss`). The job holds **only an encrypted payload** (AES-256-GCM, AAD `queue.payload`); no plain mobile/email/code is stored in the queue table.
-3. A worker sends it: SMS via **MSG91 Flow API**, email via **AWS SES v2** (English + Hindi). WhatsApp falls back to SMS for now.
+3. A worker sends it: WhatsApp via **Meta WhatsApp Cloud API**, SMS via **AWS SNS**, email via **AWS SES v2** (English + Hindi). A customer's code goes on WhatsApp when it is set up, else by SMS; the login form offers the other way. If Meta refuses a message at once it goes by SMS. (A number without WhatsApp is only reported later by Meta's webhook, which we do not read yet: that customer uses "Send by SMS instead".)
 4. The log row becomes `SENT` (with the provider message id) or `FAILED`. Failures retry 3 times with backoff; a code that has already expired is not retried. Jobs are deleted 60 s after completion.
 
-Before going live, check in the MSG91 dashboard that the Flow template is DLT-approved and that its variable name matches `MSG91_OTP_VAR`. Verify the SES sender domain and move SES out of the sandbox.
+Before going live: `SNS_OTP_TEXT` / `SNS_UPDATE_TEXT` must match the approved DLT templates word for word (operators drop anything else), SNS SMS must be out of its sandbox with a high enough monthly spend limit, the WhatsApp templates must be approved, and the SES domain verified and out of the sandbox. With `OTP_DEV_ECHO=true` codes are only printed, never sent.
 
 ## Endpoints so far
 
@@ -374,7 +374,7 @@ Before going live, check in the MSG91 dashboard that the Flow template is DLT-ap
 
 - **Encryption:** `CryptoService` = AES-256-GCM with a key-version byte (rotation) and per-column AAD. Blind indexes (HMAC-SHA256 with HKDF sub-keys) for mobile, email and IP. OTPs and refresh tokens are stored only as hashes.
 - **Login:** customers use mobile OTP (6 digits, 5 min, 5 tries, 30 s resend, 3 per 10 min). Staff use Argon2id passwords + email OTP. Wrong passwords are counted by email and address: 5 lock that address for 15 minutes, 50 an hour from all addresses lock the account; every failure leaves the same trace, staff email or not, so answers reveal nothing. A customer's new email is used only after the code sent to it is entered (`PATCH /api/customer/me`, then `POST /api/customer/me/email/verify`). Customer name, mobile and email and lawyer bank details are encrypted with their row id in the context (`AAD_ROW`). A lawyer added by the admin must set their own password at the first login: until then the access token carries a `pwc` mark and every route except `me` and `/staff/password` answers 403 `PASSWORD_CHANGE_REQUIRED` (the panels show a "Set your own password" screen).
-- **Sessions:** 15-minute JWT access cookie + rotating refresh cookie, both `httpOnly`, `Secure` in production, `SameSite=Strict`; the refresh cookie is scoped to `/api/auth`.
+- **Sessions:** 15-minute JWT access cookie + rotating refresh cookie, both `httpOnly`, `Secure` in production, `SameSite=Strict`; the refresh cookie is scoped to `/api/auth`. A customer session also sets `ns_li=1` (not `httpOnly`, no token, no personal data, same lifetime as the session, on the website's domain in production): the website asks `/customer/me` only when it is there, so logged-out visitors make no call and see no 401. Logout and a refused refresh clear it; staff sessions never set it.
 - **Access control:** a global guard, **deny by default**: every route needs `@Public()` or `@Roles(...)`. Ownership filters live inside the queries.
 - **Input:** Zod schemas from `@naamsaathi/shared` (strict: unknown fields → 400), 1 MB body limit.
 - **HTTP:** Helmet (strict CSP `default-src 'none'`, HSTS preload, frame-ancestors none), a CORS allow-list of our three domains only, and rate limits (120/min default, stricter on auth).

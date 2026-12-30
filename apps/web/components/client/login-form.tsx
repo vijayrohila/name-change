@@ -6,6 +6,7 @@ import type { Dictionary } from '@/lib/dictionaries';
 import { useApi, useHref } from './api-context';
 
 type Step = 'mobile' | 'code' | 'consent';
+type Channel = 'SMS' | 'WHATSAPP';
 
 /**
  * Mobile OTP login. A new number is asked for DPDP consent after the code is right (the code is
@@ -19,6 +20,8 @@ export function LoginForm({ t, onDone }: { t: Dictionary; onDone: (r: { isNewAcc
   const [code, setCode] = useState('');
   const [challengeId, setChallengeId] = useState('');
   const [wait, setWait] = useState(0);
+  /** how the last code went, and the other way it can be sent (null: only one is set up) */
+  const [sent, setSent] = useState<{ channel: Channel; other: Channel | null } | null>(null);
   const [processing, setProcessing] = useState(false);
   const [marketing, setMarketing] = useState(false);
   const [error, setError] = useState('');
@@ -33,17 +36,19 @@ export function LoginForm({ t, onDone }: { t: Dictionary; onDone: (r: { isNewAcc
   const failure = (code: string | null, status: number) =>
     status === 429 ? t.tooMany : code === 'NOTICE_OUTDATED' ? t.noticeChanged : status === 400 || status === 401 ? t.wrongCode : t.errorP;
 
-  async function sendCode(e?: React.FormEvent) {
+  /** no channel: the API picks (WhatsApp when it is set up, else SMS) */
+  async function sendCode(e?: React.FormEvent, channel?: Channel) {
     e?.preventDefault();
     setError('');
     const m = mobileSchema.safeParse(mobile);
     if (!m.success) return setError(t.eMob);
     setBusy(true);
-    const r = await call<{ challengeId: string; resendAfterSeconds: number }>('/auth/customer/otp', { method: 'POST', body: { mobile: m.data, channel: 'SMS' } });
+    const r = await call<{ challengeId: string; resendAfterSeconds: number; channel: Channel; otherChannel: Channel | null }>('/auth/customer/otp', { method: 'POST', body: { mobile: m.data, ...(channel && { channel }) } });
     setBusy(false);
     if (!r.ok) return setError(r.status === 429 ? t.tooMany : r.status === 400 ? t.eMob : t.errorP);
     setChallengeId(r.data.challengeId);
     setWait(r.data.resendAfterSeconds ?? 30);
+    setSent({ channel: r.data.channel, other: r.data.otherChannel });
     setCode('');
     setStep('code');
   }
@@ -87,7 +92,7 @@ export function LoginForm({ t, onDone }: { t: Dictionary; onDone: (r: { isNewAcc
       {step === 'code' && (
         <form onSubmit={verify} noValidate>
           <p className="mut">
-            {t.codeSentTo} +91 {mobileSchema.parse(mobile).slice(3)} ·{' '}
+            {t.codeSentTo} +91 {mobileSchema.parse(mobile).slice(3)} {sent?.channel === 'WHATSAPP' ? t.viaWA : t.viaSMS} ·{' '}
             <button type="button" className="lnk" onClick={() => setStep('mobile')}>
               {t.changeMobile}
             </button>
@@ -103,9 +108,19 @@ export function LoginForm({ t, onDone }: { t: Dictionary; onDone: (r: { isNewAcc
             {wait > 0 ? (
               `${t.waitResend} ${wait} ${t.seconds}`
             ) : (
-              <button type="button" className="lnk" onClick={() => sendCode()}>
-                {t.resend}
-              </button>
+              <>
+                <button type="button" className="lnk" disabled={busy} onClick={() => sendCode(undefined, sent?.channel)}>
+                  {t.resend}
+                </button>
+                {sent?.other ? (
+                  <>
+                    {' · '}
+                    <button type="button" className="lnk" disabled={busy} onClick={() => sendCode(undefined, sent.other!)}>
+                      {sent.other === 'SMS' ? t.useSMS : t.useWA}
+                    </button>
+                  </>
+                ) : null}
+              </>
             )}
           </p>
         </form>

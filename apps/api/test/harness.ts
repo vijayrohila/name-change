@@ -3,6 +3,7 @@
  * over the Postgres wire protocol) with every migration applied. Messages are captured and
  * files go to memory instead of SMS/email/S3.
  */
+import { pickOtpChannel } from '../src/messaging/notification.service.js';
 import 'reflect-metadata';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
@@ -72,7 +73,7 @@ export async function startHarness(port: number, extraEnv: Record<string, string
   const sent: Harness['sent'] = [];
   const updates: Harness['updates'] = [];
   const storage = new MemoryStorage();
-  const app = await createApp(env, { notifications: { sendOtp: async (m) => void sent.push(m), orderUpdate: async (id, u, attach) => void updates.push(attach ? [id, u, attach] : [id, u]), accountUpdate: async (id, u, _case, detail) => void updates.push(detail ? [id, u, { kind: 'detail', id: detail }] : [id, u]) }, storage });
+  const app = await createApp(env, { notifications: { otpChannel: (wanted) => pickOtpChannel({ whatsapp: false, sms: true }, wanted), sendOtp: async (m) => void sent.push(m), orderUpdate: async (id, u, attach) => void updates.push(attach ? [id, u, attach] : [id, u]), accountUpdate: async (id, u, _case, detail) => void updates.push(detail ? [id, u, { kind: 'detail', id: detail }] : [id, u]) }, storage });
   await app.init();
   await app.getHttpAdapter().getInstance().ready();
 

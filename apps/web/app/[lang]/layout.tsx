@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { Baloo_2, Mukta } from 'next/font/google';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
+import { ConfirmProvider } from '@naamsaathi/ui/staff/confirm';
 import { ApiProvider } from '@/components/client/api-context';
 import { SiteFooter, SiteHeader } from '@/components/site-chrome';
 import { listServices } from '@/lib/catalogue';
@@ -41,9 +42,11 @@ export default async function RootLayout({ children, params }: { children: React
           {t.skip}
         </a>
         <ApiProvider apiBase={process.env['API_URL'] || 'http://localhost:4000'} lang={lang}>
-          <SiteHeader lang={lang} t={t} />
-          {children}
-          <SiteFooter lang={lang} t={t} services={services.map((s) => ({ id: s.id, group: s.group, name: pick(s.name, lang) }))} />
+          <ConfirmProvider>
+            <SiteHeader lang={lang} t={t} />
+            {children}
+            <SiteFooter lang={lang} t={t} services={services.map((s) => ({ id: s.id, group: s.group, name: pick(s.name, lang) }))} />
+          </ConfirmProvider>
         </ApiProvider>
       </body>
     </html>

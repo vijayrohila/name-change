@@ -47,7 +47,7 @@ export class AuthController {
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
     const result = await this.auth.verifyCustomer(body, metaOf(req));
-    setAuthCookies(reply, result.tokens, this.auth.secureCookies);
+    setAuthCookies(reply, result.tokens, this.auth.cookieOptions);
     return { user: result.user, isNewAccount: result.isNewAccount };
   }
 
@@ -69,7 +69,7 @@ export class AuthController {
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
     const result = await this.auth.staffVerify(body, metaOf(req));
-    setAuthCookies(reply, result.tokens, this.auth.secureCookies);
+    setAuthCookies(reply, result.tokens, this.auth.cookieOptions);
     return { user: result.user };
   }
 
@@ -81,10 +81,10 @@ export class AuthController {
   async refresh(@Req() req: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply) {
     try {
       const tokens = await this.auth.refresh(req.cookies?.[REFRESH_COOKIE], metaOf(req));
-      setAuthCookies(reply, tokens, this.auth.secureCookies);
+      setAuthCookies(reply, tokens, this.auth.cookieOptions);
       return { ok: true };
     } catch (e) {
-      clearAuthCookies(reply, this.auth.secureCookies);
+      clearAuthCookies(reply, this.auth.cookieOptions);
       throw e;
     }
   }
@@ -93,7 +93,7 @@ export class AuthController {
   @HttpCode(200)
   async logout(@Req() req: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply) {
     await this.auth.logout(req.cookies?.[REFRESH_COOKIE]);
-    clearAuthCookies(reply, this.auth.secureCookies);
+    clearAuthCookies(reply, this.auth.cookieOptions);
     return { ok: true };
   }
 }
@@ -115,7 +115,7 @@ export class StaffAccountController {
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
     const tokens = await this.auth.changeStaffPassword(user, body, metaOf(req));
-    setAuthCookies(reply, tokens, this.auth.secureCookies);
+    setAuthCookies(reply, tokens, this.auth.cookieOptions);
     return { changed: true };
   }
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { useNoticePopup } from './notice-popup';
 import { DATA_REQUEST_TYPES, PRIVACY_NOTICE_VERSION, type DataRequestTypeName } from '@naamsaathi/shared';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
@@ -21,7 +22,7 @@ export function PrivacyCenter({ t }: { t: Dictionary }) {
   const [confirm, setConfirm] = useState(false);
   const [type, setType] = useState<DataRequestTypeName>('ACCESS');
   const [details, setDetails] = useState('');
-  const [notice, setNotice] = useState<{ kind: 'ok' | 'bad'; text: string } | null>(null);
+  const setNotice = useNoticePopup(t);
   const language = lang === 'hi' ? 'HI' : 'EN';
 
   const load = useCallback(async () => {
@@ -85,12 +86,6 @@ export function PrivacyCenter({ t }: { t: Dictionary }) {
 
   return (
     <div className="stack-sm">
-      {notice ? (
-        <p className={`alert ${notice.kind}`} role="status">
-          {notice.text}
-        </p>
-      ) : null}
-
       <section className="card" style={{ padding: 24 }} aria-labelledby="cons-h">
         <h2 id="cons-h" style={{ fontSize: 24 }}>
           {t.cnH}

@@ -50,7 +50,8 @@ e.g. `http://127.0.0.1:4000` on the server), `S3_UPLOAD_ORIGIN` (the documents b
   browser Zod runs "jitless", so nothing needs `eval`. HSTS, `X-Frame-Options: DENY`, no
   `X-Powered-By`, a strict Permissions-Policy (`next.config.ts`).
 - Login lives in the API's httpOnly cookies; page scripts never see a token. A 401 triggers one
-  refresh, then the call is repeated once.
+  refresh, then the call is repeated once. The login check (`/customer/me`) runs only when the
+  API's hint cookie `ns_li=1` is present (no token in it), so logged-out visitors make no call.
 - Files go from the browser straight to private S3 with the pre-signed form; the API checks them.
 - Forms use the same Zod rules as the API (`@naamsaathi/shared`), and the price shown is computed
   by the same `computePrice()` the API charges.

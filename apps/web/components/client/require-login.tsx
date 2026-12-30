@@ -15,11 +15,22 @@ export interface Me {
   language: 'EN' | 'HI';
 }
 
+/**
+ * The API's hint that a customer session may exist (cookie `ns_li`, no token, no personal data).
+ * Without it the visitor has never logged in here or has logged out: no need to ask the API, so
+ * no 401 in the console. With it, the API still decides (a stale hint just ends in 'anon' and the
+ * failed refresh clears it).
+ */
+function mayBeLoggedIn(): boolean {
+  return document.cookie.split('; ').some((c) => c === 'ns_li=1');
+}
+
 /** Loads the logged-in customer; null while loading, 'anon' when not logged in. */
 export function useMe() {
   const { call } = useApi();
   const [me, setMe] = useState<Me | null | 'anon'>(null);
   const reload = useCallback(async () => {
+    if (!mayBeLoggedIn()) return setMe('anon');
     const r = await call<Me>('/customer/me');
     setMe(r.ok ? r.data : 'anon');
   }, [call]);

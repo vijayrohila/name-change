@@ -35,7 +35,7 @@ Three roles only: **Customer, Admin, Lawyer**. Three frontends, one API, one dat
 | API | Node.js 24 (NestJS framework) |
 | Database | PostgreSQL 16+ with Prisma |
 | Hosting | AWS Lightsail, Mumbai (see [infra/README.md](infra/README.md)) |
-| Files | S3 (private) · Email: SES · SMS: MSG91 · Payments: Razorpay |
+| Files | S3 (private) · Email: SES · SMS: SNS · WhatsApp: Meta Cloud API · Payments: Razorpay |
 
 ## Getting started (local, Windows)
 

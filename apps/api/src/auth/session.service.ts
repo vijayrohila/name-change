@@ -50,7 +50,7 @@ export class SessionService {
       select: { id: true },
     });
     const accessToken = await this.signAccess({ sub: user.id, role: user.role, sid: session.id, ...(user.passwordChangeRequired && { pwc: true as const }) });
-    return { accessToken, refreshToken, refreshExpiresAt };
+    return { accessToken, refreshToken, refreshExpiresAt, role: user.role };
   }
 
   async rotate(refreshToken: string | undefined, meta: RequestMeta): Promise<IssuedTokens> {

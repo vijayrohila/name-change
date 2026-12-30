@@ -51,7 +51,7 @@ describe('basics', () => {
 });
 
 describe('customer sign-up and login (mobile OTP)', () => {
-  let session: Record<string, { value: string; httpOnly?: boolean; sameSite?: string; path?: string }> = {};
+  let session: Record<string, { value: string; httpOnly?: boolean; sameSite?: string; path?: string; domain?: string; expires?: Date | string }> = {};
   let challengeId = '';
 
   it('sends a code', async () => {
@@ -88,6 +88,11 @@ describe('customer sign-up and login (mobile OTP)', () => {
     expect(session.ns_at?.httpOnly).toBe(true);
     expect(session.ns_at?.sameSite).toBe('Strict');
     expect(session.ns_rt?.path).toBe('/api/auth');
+    // the website's hint: readable by the page, "1" only (no token, no personal data), lives as long as the session
+    expect(session.ns_li).toMatchObject({ value: '1', path: '/', sameSite: 'Lax' });
+    expect(session.ns_li?.httpOnly).toBeFalsy();
+    expect(session.ns_li?.domain).toBeUndefined(); // WEB_URL is localhost here: host-only
+    expect(Math.abs(new Date(session.ns_li!.expires!).getTime() - new Date(session.ns_rt!.expires!).getTime())).toBeLessThan(2_000);
   });
 
   it('does not accept the same code twice', async () => {
@@ -186,6 +191,7 @@ describe('customer sign-up and login (mobile OTP)', () => {
     expect(first.statusCode).toBe(200);
     const rotated = cookiesOf(first);
     expect(rotated.ns_rt!.value).not.toBe(session.ns_rt!.value);
+    expect(rotated.ns_li?.value).toBe('1'); // the hint moves on with the session
 
     // a second tab refreshing with the same token a moment later: refused, but nobody is logged out
     expect((await call('POST', '/api/auth/refresh', { cookie: jar({ ns_rt: session.ns_rt! }) })).statusCode).toBe(401);
@@ -196,7 +202,17 @@ describe('customer sign-up and login (mobile OTP)', () => {
     // the old token used again later (10 s on): treated as stolen, every session ends
     await h.db.session.updateMany({ where: { revokedAt: { not: null } }, data: { revokedAt: new Date(Date.now() - 60_000) } });
     expect((await call('POST', '/api/auth/refresh', { cookie: jar({ ns_rt: session.ns_rt! }) })).statusCode).toBe(401);
-    expect((await call('POST', '/api/auth/refresh', { cookie: jar({ ns_rt: latest.ns_rt! }) })).statusCode).toBe(401);
+    const dead = await call('POST', '/api/auth/refresh', { cookie: jar({ ns_rt: latest.ns_rt! }) });
+    expect(dead.statusCode).toBe(401);
+    // a refused refresh clears the hint too, so the website stops asking
+    expect(cookiesOf(dead).ns_li?.value).toBe('');
+  });
+
+  it('logout clears the session cookies and the website hint', async () => {
+    const out = await call('POST', '/api/auth/logout', {});
+    expect(out.statusCode).toBe(200);
+    const c = cookiesOf(out);
+    expect([c.ns_at?.value, c.ns_rt?.value, c.ns_li?.value]).toEqual(['', '', '']);
   });
 });
 
@@ -243,6 +259,8 @@ describe('admin and lawyer login (password + OTP)', () => {
     expect((await call('GET', '/api/admin/me', { cookie: jar({ ns_at: at }) })).json()).toMatchObject({ role: 'ADMIN', name: 'Ananya Sharma' });
     expect((await call('GET', '/api/customer/me', { cookie: jar({ ns_at: at }) })).statusCode).toBe(403);
     expect(await db.auditLog.count({ where: { action: 'STAFF_LOGIN' } })).toBe(1);
+    // staff sessions never set the website's customer hint (and clear a leftover one)
+    expect(cookiesOf(verify).ns_li?.value).toBe('');
   });
 
   it('lets a lawyer into the lawyer panel only', async () => {

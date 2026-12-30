@@ -13,7 +13,7 @@ import { uuidv7 } from '../core/ids.js';
 import { AAD, AAD_ROW, CryptoService, toBytes } from '../core/crypto.service.js';
 import { NotificationService } from '../messaging/notification.service.js';
 import { PrismaService } from '../core/prisma.service.js';
-import type { IssuedTokens } from './cookies.js';
+import { hintDomainFor, type CookieOptions, type IssuedTokens } from './cookies.js';
 import { OTP_RESEND_SECONDS, OtpService } from './otp.service.js';
 import { hashPassword, verifyPassword } from './password.js';
 import { SessionService, type RequestMeta } from './session.service.js';
@@ -46,16 +46,17 @@ export class AuthService {
   // ───────────── Customers: mobile OTP ─────────────
 
   async requestCustomerOtp(body: CustomerOtpRequest, meta: RequestMeta) {
+    const { channel, other } = this.notifications.otpChannel(body.channel);
     const { challengeId, code, expiresAt } = await this.otp.issue({
       targetBidx: this.crypto.blindIndex('mobile', body.mobile),
       purpose: 'CUSTOMER_LOGIN',
-      channel: body.channel,
+      channel,
       ipBidx: this.crypto.blindIndex('ip', meta.ip),
     });
-    await this.notifications.sendOtp({ channel: body.channel, to: body.mobile, code });
+    await this.notifications.sendOtp({ channel, to: body.mobile, code });
     // Same answer whether or not the number already has an account.
     // seconds left as well as the time: a countdown in the browser must not depend on its clock
-    return { challengeId, expiresAt, expiresInSeconds: Math.max(0, Math.round((expiresAt.getTime() - Date.now()) / 1000)), resendAfterSeconds: OTP_RESEND_SECONDS };
+    return { challengeId, expiresAt, expiresInSeconds: Math.max(0, Math.round((expiresAt.getTime() - Date.now()) / 1000)), resendAfterSeconds: OTP_RESEND_SECONDS, channel, otherChannel: other };
   }
 
   async verifyCustomer(body: CustomerOtpVerify, meta: RequestMeta): Promise<LoginResult> {
@@ -222,7 +223,7 @@ export class AuthService {
     return this.sessions.issue({ id: user.id, role: user.role }, meta);
   }
 
-  get secureCookies(): boolean {
-    return this.env.NODE_ENV === 'production';
+  get cookieOptions(): CookieOptions {
+    return { secure: this.env.NODE_ENV === 'production', hintDomain: hintDomainFor(this.env.WEB_URL) };
   }
 }

@@ -40,17 +40,39 @@ export const envSchema = z
     /** Background queue (pg-boss, on the same PostgreSQL). Tests turn it off. */
     QUEUE_ENABLED: z.stringbool().default(true),
 
-    /** SMS via MSG91 flow API with a DLT-approved OTP template. */
-    MSG91_AUTH_KEY: z.string().optional(),
-    MSG91_OTP_TEMPLATE_ID: z.string().optional(),
-    /** Name of the variable in the MSG91 template that holds the code (case-sensitive). */
-    MSG91_OTP_VAR: z.string().default('otp'),
     /**
-     * DLT template for order updates, e.g. "Your NaamSaathi case ##case## has an update: ##update##.
-     * Details: naamsaathi.com/my-orders". Empty = order updates go by email only.
+     * SMS via AWS SNS (same AWS keys and region as SES/S3). Indian SMS needs DLT registration:
+     * the sender ID (header), the principal entity ID and one approved template per message.
+     * The text sent must match the approved template word for word: {code}, {case} and {update}
+     * stand where the template has {#var#}.
      */
-    MSG91_UPDATE_TEMPLATE_ID: z.string().optional(),
-    MSG91_BASE_URL: z.url().default('https://control.msg91.com'),
+    SNS_SENDER_ID: z.string().regex(/^(?=.*[A-Za-z])[A-Za-z0-9-]{3,11}$/, 'must be the DLT header, e.g. NAAMST').optional(),
+    SNS_DLT_ENTITY_ID: z.string().regex(/^\d{10,25}$/, 'must be the DLT principal entity ID (digits)').optional(),
+    SNS_OTP_TEMPLATE_ID: z.string().regex(/^\d{10,25}$/, 'must be the DLT template ID (digits)').optional(),
+    SNS_OTP_TEXT: z
+      .string()
+      .refine((s) => s.includes('{code}'), 'must contain {code}')
+      .default('{code} is your NaamSaathi login code. It is valid for 5 minutes. Do not share it with anyone. - NaamSaathi'),
+    /** Order updates by SMS (when WhatsApp updates are not set up). Empty = no SMS updates. */
+    SNS_UPDATE_TEMPLATE_ID: z.string().regex(/^\d{10,25}$/, 'must be the DLT template ID (digits)').optional(),
+    SNS_UPDATE_TEXT: z
+      .string()
+      .refine((s) => s.includes('{case}') && s.includes('{update}'), 'must contain {case} and {update}')
+      .default('Your NaamSaathi case {case} has an update: {update}. Details: naamsaathi.com/my-orders - NaamSaathi'),
+
+    /**
+     * WhatsApp via Meta's WhatsApp Cloud API. Business messages must use templates approved in
+     * WhatsApp Manager: an Authentication template (copy-code button) for login codes, and a
+     * Utility template with {{1}} = case number and {{2}} = update for order updates.
+     */
+    WHATSAPP_PHONE_NUMBER_ID: z.string().regex(/^\d{5,25}$/, 'must be the Phone number ID from WhatsApp Manager (digits)').optional(),
+    /** a permanent System User token with whatsapp_business_messaging permission */
+    WHATSAPP_ACCESS_TOKEN: z.string().min(20).optional(),
+    WHATSAPP_OTP_TEMPLATE: z.string().regex(/^[a-z0-9_]{1,512}$/, 'must be the template name (lowercase, digits, _)').optional(),
+    WHATSAPP_UPDATE_TEMPLATE: z.string().regex(/^[a-z0-9_]{1,512}$/, 'must be the template name (lowercase, digits, _)').optional(),
+    /** language code the templates were approved in, e.g. en, en_US, hi */
+    WHATSAPP_TEMPLATE_LANG: z.string().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/).default('en'),
+    WHATSAPP_API_URL: z.url().default('https://graph.facebook.com/v26.0'),
 
     /** Email via AWS SES (Mumbai). Credentials come from the server's IAM role or the standard AWS_* variables. */
     AWS_REGION: z.string().default('ap-south-1'),
@@ -91,8 +113,10 @@ export const envSchema = z
     }
     if (e.NODE_ENV === 'production') {
       for (const k of [
-        'MSG91_AUTH_KEY',
-        'MSG91_OTP_TEMPLATE_ID',
+        // login codes always need SMS: not every customer has WhatsApp
+        'SNS_SENDER_ID',
+        'SNS_DLT_ENTITY_ID',
+        'SNS_OTP_TEMPLATE_ID',
         'SES_FROM_EMAIL',
         'S3_DOCUMENTS_BUCKET',
         'RAZORPAY_KEY_ID',
@@ -116,6 +140,26 @@ export const envSchema = z
       for (const k of ['WEB_URL', 'ADMIN_URL', 'LAWYER_URL'] as const) {
         if (!e[k].startsWith('https://')) ctx.addIssue({ code: 'custom', path: [k], message: 'must be an https:// address in production' });
       }
+    }
+    // half a setup is a mistake, not "off": say what is missing
+    const groups: [string, (keyof typeof e)[]][] = [
+      ['SMS', ['SNS_SENDER_ID', 'SNS_DLT_ENTITY_ID', 'SNS_OTP_TEMPLATE_ID']],
+      ['WhatsApp', ['WHATSAPP_PHONE_NUMBER_ID', 'WHATSAPP_ACCESS_TOKEN']],
+    ];
+    for (const [name, keys] of groups) {
+      if (keys.some((k) => e[k]) && !keys.every((k) => e[k])) {
+        for (const k of keys.filter((k) => !e[k])) ctx.addIssue({ code: 'custom', path: [k], message: `is needed for ${name} (the other ${name} settings are set)` });
+      }
+    }
+    if (e.SNS_UPDATE_TEMPLATE_ID && !e.SNS_OTP_TEMPLATE_ID) ctx.addIssue({ code: 'custom', path: ['SNS_OTP_TEMPLATE_ID'], message: 'is needed for SMS updates' });
+    if ((e.WHATSAPP_OTP_TEMPLATE || e.WHATSAPP_UPDATE_TEMPLATE) && !e.WHATSAPP_ACCESS_TOKEN) {
+      ctx.addIssue({ code: 'custom', path: ['WHATSAPP_ACCESS_TOKEN'], message: 'is needed for the WhatsApp templates' });
+    }
+    if (e.WHATSAPP_ACCESS_TOKEN && !e.WHATSAPP_OTP_TEMPLATE && !e.WHATSAPP_UPDATE_TEMPLATE) {
+      ctx.addIssue({ code: 'custom', path: ['WHATSAPP_OTP_TEMPLATE'], message: 'set WHATSAPP_OTP_TEMPLATE and/or WHATSAPP_UPDATE_TEMPLATE' });
+    }
+    if (e.NODE_ENV === 'production' && !e.WHATSAPP_API_URL.startsWith('https://graph.facebook.com/')) {
+      ctx.addIssue({ code: 'custom', path: ['WHATSAPP_API_URL'], message: 'must be https://graph.facebook.com/<version> in production' });
     }
     if (e.SELLER_GSTIN && e.SELLER_STATE_CODE && GST_STATE_CODES[e.SELLER_STATE_CODE] !== e.SELLER_GSTIN.slice(0, 2)) {
       ctx.addIssue({ code: 'custom', path: ['SELLER_STATE_CODE'], message: 'does not match the first two digits of SELLER_GSTIN' });
