@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Baloo_2, Mukta } from 'next/font/google';
-import { LawyerNav } from '@/components/nav';
+import { StaffShell } from '@naamsaathi/ui/staff/shell';
+import { LAWYER_MENU } from '@/components/nav';
 import { ApiProvider, PANEL, StaffGate } from '@/lib/api';
 import '@naamsaathi/ui/theme.css';
 import '@naamsaathi/ui/staff.css';
@@ -19,12 +20,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en-IN" className={`${head.variable} ${body.variable}`}>
       <body>
         <ApiProvider panel={PANEL}>
-          <LawyerNav />
-          <main id="main" className="appv band">
-            <div className="in">
-              <StaffGate>{children}</StaffGate>
-            </div>
-          </main>
+          <StaffShell role="lawyer" home="/overview/" account="/account/" groups={LAWYER_MENU}>
+            <StaffGate>{children}</StaffGate>
+          </StaffShell>
         </ApiProvider>
       </body>
     </html>

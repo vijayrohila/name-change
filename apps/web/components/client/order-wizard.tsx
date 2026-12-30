@@ -15,6 +15,7 @@ import type { Dictionary } from '@/lib/dictionaries';
 import { pick, rupees } from '@/lib/i18n';
 import { useApi, useHref } from './api-context';
 import { LoginForm } from './login-form';
+import { EMAIL_CHALLENGE_KEY } from './email-confirm';
 import { useMe } from './require-login';
 
 type Answers = Record<string, string | string[]>;
@@ -105,12 +106,17 @@ export function OrderWizard({ service, t, initialPlan, initialState = null, init
     if (me === 'anon' || me === null) return;
     if (!me.name && profile.name.trim().length < 2) return setErrors({ pName: t.required });
     setBusy(true);
-    if (!me.name || (!me.email && profile.email)) {
-      const p = await call('/customer/me', { method: 'PATCH', body: { ...(profile.name && { name: profile.name }), ...(profile.email && { email: profile.email }) } });
+    if (!me.name || (!me.email && profile.email && profile.email !== me.pendingEmail)) {
+      const body = { ...(profile.name && { name: profile.name }), ...(profile.email && { email: profile.email }) };
+      let p = await call<{ emailVerification?: { challengeId: string } }>('/customer/me', { method: 'PATCH', body });
+      // too many codes asked for: save the name and go on (the email can be confirmed later)
+      if (!p.ok && p.status === 429 && profile.name) p = await call('/customer/me', { method: 'PATCH', body: { name: profile.name } });
       if (!p.ok) {
         setBusy(false);
         return setErrors({ pEmail: t.eEm });
       }
+      // the code is on its way: My orders asks for it
+      if (p.data.emailVerification) sessionStorage.setItem(EMAIL_CHALLENGE_KEY, p.data.emailVerification.challengeId);
     }
     const r = await call<{ id: string }>('/customer/orders', {
       method: 'POST',

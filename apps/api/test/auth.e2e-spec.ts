@@ -4,7 +4,7 @@
  */
 import type { PrismaClient } from '@naamsaathi/db';
 import { PRIVACY_NOTICE_VERSION } from '@naamsaathi/shared';
-import { AAD, type CryptoService } from '../src/core/crypto.service.js';
+import { AAD, AAD_ROW, type CryptoService } from '../src/core/crypto.service.js';
 import { createStaffAccount, StaffAccountExistsError } from '../src/users/staff-accounts.js';
 import { cookiesOf, jar, startHarness, type Harness } from './harness.js';
 
@@ -98,7 +98,7 @@ describe('customer sign-up and login (mobile OTP)', () => {
   it('stores the mobile encrypted, with a blind index and one consent row', async () => {
     const user = await db.user.findFirstOrThrow({ where: { role: 'CUSTOMER' }, select: { id: true, mobileEnc: true, mobileBidx: true } });
     expect(Buffer.from(user.mobileEnc!).includes(Buffer.from('9876543210'))).toBe(false);
-    expect(crypto.decryptString(user.mobileEnc!, AAD.userMobile)).toBe('+919876543210');
+    expect(crypto.decryptString(user.mobileEnc!, AAD_ROW.userMobile(user.id))).toBe('+919876543210');
     expect(user.mobileBidx).toHaveLength(32);
     const consents = await db.consent.findMany({ where: { userId: user.id }, select: { purpose: true, language: true } });
     expect(consents).toEqual([{ purpose: 'PROCESSING', language: 'HI' }]);
@@ -112,14 +112,38 @@ describe('customer sign-up and login (mobile OTP)', () => {
     expect(res.json()).toMatchObject({ mobile: '+919876543210', language: 'HI' });
   });
 
-  it('saves name and email encrypted; refuses anything else', async () => {
+  it('saves the name at once; a new email is used only after its code', async () => {
     const cookie = jar({ ns_at: session.ns_at! });
     const res = await h.call('PATCH', '/api/customer/me', { cookie, body: { name: ' Priya Sharma ', email: 'Priya@Example.com' } });
-    expect(res.json()).toMatchObject({ name: 'Priya Sharma', email: 'priya@example.com', mobile: '+919876543210' });
-    const row = await db.user.findFirstOrThrow({ where: { role: 'CUSTOMER' }, select: { nameEnc: true, emailEnc: true } });
+    expect(res.json()).toMatchObject({ name: 'Priya Sharma', email: null, pendingEmail: 'priya@example.com', mobile: '+919876543210' });
+    const { challengeId } = res.json().emailVerification;
+    expect(h.sent.at(-1)).toMatchObject({ channel: 'EMAIL', to: 'priya@example.com' });
+    const row = await db.user.findFirstOrThrow({ where: { role: 'CUSTOMER' }, select: { nameEnc: true, emailEnc: true, pendingEmailEnc: true } });
     expect(Buffer.from(row.nameEnc!).includes(Buffer.from('Priya'))).toBe(false);
+    expect(row.emailEnc).toBeNull(); // nothing goes to an unconfirmed address
+
+    const wrong = lastCode() === '000000' ? '111111' : '000000';
+    expect((await h.call('POST', '/api/customer/me/email/verify', { cookie, body: { challengeId, code: wrong } })).statusCode).toBe(400);
+    const ok = await h.call('POST', '/api/customer/me/email/verify', { cookie, body: { challengeId, code: lastCode() } });
+    expect(ok.json()).toMatchObject({ email: 'priya@example.com', pendingEmail: null });
+    expect((await h.call('POST', '/api/customer/me/email/verify', { cookie, body: { challengeId, code: lastCode() } })).json().code).toBe('NO_PENDING_EMAIL');
+    // the confirmed address again: no code, nothing changes
+    expect((await h.call('PATCH', '/api/customer/me', { cookie, body: { email: 'priya@example.com' } })).json().emailVerification).toBeUndefined();
+
     expect((await h.call('PATCH', '/api/customer/me', { cookie, body: { mobile: '9000000000' } })).statusCode).toBe(400);
     expect((await h.call('PATCH', '/api/customer/me', { cookie, body: {} })).statusCode).toBe(400);
+  });
+
+  it("a code sent to one new address cannot confirm a different one", async () => {
+    const cookie = jar({ ns_at: session.ns_at! });
+    await db.otpChallenge.deleteMany({});
+    const first = (await h.call('PATCH', '/api/customer/me', { cookie, body: { email: 'mine@example.com' } })).json();
+    const firstCode = lastCode();
+    await db.otpChallenge.updateMany({ data: { createdAt: new Date(Date.now() - 60_000) } }); // past the resend wait
+    await h.call('PATCH', '/api/customer/me', { cookie, body: { email: 'someone-else@example.com' } });
+    // the first address's code no longer matches the pending (second) address
+    expect((await h.call('POST', '/api/customer/me/email/verify', { cookie, body: { challengeId: first.emailVerification.challengeId, code: firstCode } })).statusCode).toBe(400);
+    expect((await h.call('GET', '/api/customer/me', { cookie })).json()).toMatchObject({ email: 'priya@example.com', pendingEmail: 'someone-else@example.com' });
   });
 
   it('keeps customers out of the admin and lawyer panels', async () => {
@@ -190,9 +214,9 @@ describe('admin and lawyer login (password + OTP)', () => {
   });
 
   it('creates staff accounts with encrypted email and name, and refuses a duplicate email', async () => {
-    const row = await db.user.findFirstOrThrow({ where: { role: 'ADMIN' }, select: { emailEnc: true, nameEnc: true, passwordHash: true } });
-    expect(crypto.decryptString(row.emailEnc!, AAD.userEmail)).toBe(adminEmail);
-    expect(crypto.decryptString(row.nameEnc!, AAD.userName)).toBe('Ananya Sharma');
+    const row = await db.user.findFirstOrThrow({ where: { role: 'ADMIN' }, select: { id: true, emailEnc: true, nameEnc: true, passwordHash: true } });
+    expect(crypto.decryptString(row.emailEnc!, AAD_ROW.userEmail(row.id))).toBe(adminEmail);
+    expect(crypto.decryptString(row.nameEnc!, AAD_ROW.userName(row.id))).toBe('Ananya Sharma');
     expect(row.passwordHash).toMatch(/^\$argon2id\$/);
     await expect(
       createStaffAccount(db, crypto, { role: 'ADMIN', email: 'Admin@NaamSaathi.com', name: 'Another Admin', password }, { id: null, via: 'cli' }),
@@ -216,7 +240,7 @@ describe('admin and lawyer login (password + OTP)', () => {
     expect(verify.statusCode).toBe(200);
     expect(verify.json().user.role).toBe('ADMIN');
     const at = cookiesOf(verify).ns_at!;
-    expect((await call('GET', '/api/admin/me', { cookie: jar({ ns_at: at }) })).json().role).toBe('ADMIN');
+    expect((await call('GET', '/api/admin/me', { cookie: jar({ ns_at: at }) })).json()).toMatchObject({ role: 'ADMIN', name: 'Ananya Sharma' });
     expect((await call('GET', '/api/customer/me', { cookie: jar({ ns_at: at }) })).statusCode).toBe(403);
     expect(await db.auditLog.count({ where: { action: 'STAFF_LOGIN' } })).toBe(1);
   });
@@ -230,11 +254,23 @@ describe('admin and lawyer login (password + OTP)', () => {
     expect((await call('GET', '/api/admin/me', { cookie: jar({ ns_at: at }) })).statusCode).toBe(403);
   });
 
-  it('locks the account after 5 wrong passwords', async () => {
-    for (let i = 0; i < 5; i++) await call('POST', '/api/auth/staff/login', { body: { email: lawyerEmail, password: 'wrong' } });
-    const res = await call('POST', '/api/auth/staff/login', { body: { email: lawyerEmail, password } });
+  it('5 wrong passwords lock that address only; the real owner can still log in from elsewhere', async () => {
+    const from = (ip: string, pw: string) => h.app.inject({ method: 'POST', url: '/api/auth/staff/login', payload: { email: lawyerEmail, password: pw }, remoteAddress: ip });
+    await db.otpChallenge.deleteMany({}); // a code was sent moments ago: skip the 30-second resend wait
+    for (let i = 0; i < 5; i++) expect((await from('203.0.113.7', 'wrong password ' + i)).statusCode).toBe(401);
+    expect((await from('203.0.113.7', password)).statusCode).toBe(401); // this address is locked out
+    expect((await from('198.51.100.20', password)).statusCode).toBe(200); // the owner, elsewhere, is not
+    // unknown emails leave the same trace (no way to tell staff emails by timing or behaviour)
+    const before = await db.staffLoginFailure.count();
+    await h.app.inject({ method: 'POST', url: '/api/auth/staff/login', payload: { email: 'nobody@nowhere.example', password: 'whatever it is' }, remoteAddress: '203.0.113.8' });
+    expect(await db.staffLoginFailure.count()).toBe(before + 1);
+  });
+
+  it('a flood from many addresses (50 an hour) locks the account itself', async () => {
+    await db.otpChallenge.deleteMany({});
+    for (let i = 0; i < 50; i++) await h.app.inject({ method: 'POST', url: '/api/auth/staff/login', payload: { email: lawyerEmail, password: 'flood ' + i }, remoteAddress: `192.0.2.${i + 1}` });
+    const res = await h.app.inject({ method: 'POST', url: '/api/auth/staff/login', payload: { email: lawyerEmail, password }, remoteAddress: '198.51.100.21' });
     expect(res.statusCode).toBe(401);
-    const row = await db.user.findFirstOrThrow({ where: { role: 'LAWYER' }, select: { lockedUntil: true } });
-    expect(row.lockedUntil!.getTime()).toBeGreaterThan(Date.now());
+    await db.staffLoginFailure.deleteMany({});
   });
 });

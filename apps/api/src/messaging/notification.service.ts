@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger, OnApplicationBootstrap, ServiceUnavailableException } from '@nestjs/common';
 import { ENV, type Env } from '../config/env.js';
-import { AAD, CryptoService } from '../core/crypto.service.js';
+import { AAD, AAD_ROW, CryptoService } from '../core/crypto.service.js';
 import { PrismaService } from '../core/prisma.service.js';
 import { formatCaseNo } from '@naamsaathi/shared';
 import { Msg91Sms, type SmsSender } from './msg91.sms.js';
@@ -89,7 +89,7 @@ export class NotificationService implements OnApplicationBootstrap {
       const logRow = await this.prisma.db.notificationLog.create({ data: { userId, channel: 'EMAIL', template: `ACCOUNT_${update}`, status: 'QUEUED' }, select: { id: true } });
       const payload: OrderUpdatePayload = {
         channel: 'EMAIL',
-        to: this.crypto.decryptString(u.emailEnc, AAD.userEmail),
+        to: this.crypto.decryptString(u.emailEnc, AAD_ROW.userEmail(userId)),
         caseNo: caseNumber ? formatCaseNo(caseNumber) : '',
         update,
         language: u.language,
@@ -114,8 +114,8 @@ export class NotificationService implements OnApplicationBootstrap {
       if (!order || order.customer.erasedAt) return;
       const c = order.customer;
       const targets: { channel: 'SMS' | 'EMAIL'; to: string }[] = [];
-      if (this.sms && this.env.MSG91_UPDATE_TEMPLATE_ID && c.mobileEnc) targets.push({ channel: 'SMS', to: this.crypto.decryptString(c.mobileEnc, AAD.userMobile) });
-      if (this.email && c.emailEnc) targets.push({ channel: 'EMAIL', to: this.crypto.decryptString(c.emailEnc, AAD.userEmail) });
+      if (this.sms && this.env.MSG91_UPDATE_TEMPLATE_ID && c.mobileEnc) targets.push({ channel: 'SMS', to: this.crypto.decryptString(c.mobileEnc, AAD_ROW.userMobile(order.customerId)) });
+      if (this.email && c.emailEnc) targets.push({ channel: 'EMAIL', to: this.crypto.decryptString(c.emailEnc, AAD_ROW.userEmail(order.customerId)) });
       for (const t of targets) {
         const logRow = await this.prisma.db.notificationLog.create({
           data: { userId: order.customerId, orderId, channel: t.channel, template: `ORDER_${update}`, status: 'QUEUED' },
@@ -132,7 +132,7 @@ export class NotificationService implements OnApplicationBootstrap {
     }
   }
 
-  async sendOtp(message: { channel: OtpChannelName; to: string; code: string }): Promise<void> {
+  async sendOtp(message: { channel: OtpChannelName; to: string; code: string; purpose?: 'LOGIN' | 'EMAIL_VERIFY' }): Promise<void> {
     if (this.env.OTP_DEV_ECHO) {
       // Development only (forbidden in production by env validation).
       this.log.warn(`[dev] OTP for ${maskDestination(message.to)} via ${message.channel}: ${message.code}`);
@@ -144,7 +144,7 @@ export class NotificationService implements OnApplicationBootstrap {
     }
 
     const logRow = await this.prisma.db.notificationLog.create({
-      data: { channel: message.channel, template: 'OTP_LOGIN', status: 'QUEUED' },
+      data: { channel: message.channel, template: message.purpose === 'EMAIL_VERIFY' ? 'OTP_EMAIL_VERIFY' : 'OTP_LOGIN', status: 'QUEUED' },
       select: { id: true },
     });
     const payload: OtpPayload = { ...message, expiresAt: Date.now() + OTP_DELIVERY_WINDOW_MS };

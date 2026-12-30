@@ -9,7 +9,8 @@ import {
   type StaffVerify,
 } from '@naamsaathi/shared';
 import { ENV, type Env } from '../config/env.js';
-import { AAD, CryptoService, toBytes } from '../core/crypto.service.js';
+import { uuidv7 } from '../core/ids.js';
+import { AAD, AAD_ROW, CryptoService, toBytes } from '../core/crypto.service.js';
 import { NotificationService } from '../messaging/notification.service.js';
 import { PrismaService } from '../core/prisma.service.js';
 import type { IssuedTokens } from './cookies.js';
@@ -17,8 +18,11 @@ import { OTP_RESEND_SECONDS, OtpService } from './otp.service.js';
 import { hashPassword, verifyPassword } from './password.js';
 import { SessionService, type RequestMeta } from './session.service.js';
 
-const MAX_FAILED_LOGINS = 5;
-const LOCK_MS = 15 * 60_000;
+/** wrong passwords from one address before that address is locked out of this account */
+const MAX_FAILED_FROM_ADDRESS = 5;
+const ADDRESS_LOCK_MS = 15 * 60_000;
+/** wrong passwords from all addresses in an hour before the account itself is locked */
+const MAX_FAILED_ACCOUNT_HOUR = 50;
 const STAFF_ROLES: DbRole[] = ['ADMIN', 'LAWYER'];
 const loginFailed = () => new UnauthorizedException('Invalid email or password');
 
@@ -50,7 +54,8 @@ export class AuthService {
     });
     await this.notifications.sendOtp({ channel: body.channel, to: body.mobile, code });
     // Same answer whether or not the number already has an account.
-    return { challengeId, expiresAt, resendAfterSeconds: OTP_RESEND_SECONDS };
+    // seconds left as well as the time: a countdown in the browser must not depend on its clock
+    return { challengeId, expiresAt, expiresInSeconds: Math.max(0, Math.round((expiresAt.getTime() - Date.now()) / 1000)), resendAfterSeconds: OTP_RESEND_SECONDS };
   }
 
   async verifyCustomer(body: CustomerOtpVerify, meta: RequestMeta): Promise<LoginResult> {
@@ -99,10 +104,12 @@ export class AuthService {
       userAgentEnc: this.crypto.encryptString(meta.userAgent, AAD.consentUserAgent),
     });
     try {
+      const id = uuidv7();
       return await this.prisma.db.user.create({
         data: {
+          id,
           role: 'CUSTOMER',
-          mobileEnc: this.crypto.encryptString(mobile, AAD.userMobile),
+          mobileEnc: this.crypto.encryptString(mobile, AAD_ROW.userMobile(id)),
           mobileBidx,
           language: consent.language,
           consents: {
@@ -124,24 +131,25 @@ export class AuthService {
   // ───────────── Admin and lawyers: email + password, then OTP ─────────────
 
   async staffLogin(body: StaffLogin, meta: RequestMeta) {
+    const db = this.prisma.db;
     const emailBidx = this.crypto.blindIndex('email', body.email);
-    const user = await this.prisma.db.user.findUnique({
-      where: { emailBidx },
-      select: { id: true, role: true, status: true, passwordHash: true, failedLogins: true, lockedUntil: true },
-    });
+    const ipBidx = this.crypto.blindIndex('ip', meta.ip);
+    const now = Date.now();
+    // Lockouts count failures by (email, address): a stranger only locks their own address. Only a
+    // flood from many addresses (50 an hour) locks the account itself.
+    const [user, fromHere, lastHour] = await Promise.all([
+      db.user.findUnique({ where: { emailBidx }, select: { id: true, role: true, status: true, passwordHash: true } }),
+      db.staffLoginFailure.count({ where: { emailBidx, ipBidx, createdAt: { gte: new Date(now - ADDRESS_LOCK_MS) } } }),
+      db.staffLoginFailure.count({ where: { emailBidx, createdAt: { gte: new Date(now - 3_600_000) } } }),
+    ]);
     const isStaff = !!user && STAFF_ROLES.includes(user.role);
+    // always one Argon2id check (a dummy hash for unknown emails): the answer time reveals nothing
     const passwordOk = await verifyPassword(isStaff ? user!.passwordHash : null, body.password);
-    const locked = !!user?.lockedUntil && user.lockedUntil.getTime() > Date.now();
+    const locked = fromHere >= MAX_FAILED_FROM_ADDRESS || lastHour >= MAX_FAILED_ACCOUNT_HOUR;
 
     if (!isStaff || !passwordOk || locked || user!.status !== 'ACTIVE') {
-      if (isStaff && !passwordOk) {
-        const failed = user!.failedLogins + 1;
-        await this.prisma.db.user.update({
-          where: { id: user!.id },
-          data: { failedLogins: failed, lockedUntil: failed >= MAX_FAILED_LOGINS ? new Date(Date.now() + LOCK_MS) : undefined },
-          select: { id: true },
-        });
-      }
+      // the same write for every failed attempt, staff email or not
+      if (!passwordOk) await db.staffLoginFailure.create({ data: { emailBidx, ipBidx }, select: { id: true } });
       throw loginFailed();
     }
 
@@ -149,10 +157,11 @@ export class AuthService {
       targetBidx: emailBidx,
       purpose: 'STAFF_2FA',
       channel: 'EMAIL',
-      ipBidx: this.crypto.blindIndex('ip', meta.ip),
+      ipBidx,
     });
     await this.notifications.sendOtp({ channel: 'EMAIL', to: body.email, code });
-    return { challengeId, expiresAt, resendAfterSeconds: OTP_RESEND_SECONDS };
+    // seconds left as well as the time: a countdown in the browser must not depend on its clock
+    return { challengeId, expiresAt, expiresInSeconds: Math.max(0, Math.round((expiresAt.getTime() - Date.now()) / 1000)), resendAfterSeconds: OTP_RESEND_SECONDS };
   }
 
   async staffVerify(body: StaffVerify, meta: RequestMeta): Promise<LoginResult> {
@@ -168,7 +177,7 @@ export class AuthService {
     await this.prisma.db.$transaction([
       this.prisma.db.user.update({
         where: { id: user.id },
-        data: { failedLogins: 0, lockedUntil: null, lastLoginAt: new Date() },
+        data: { lastLoginAt: new Date() },
         select: { id: true },
       }),
       this.prisma.db.auditLog.create({
@@ -176,6 +185,8 @@ export class AuthService {
         select: { id: true },
       }),
     ]);
+    // a successful login clears the wrong passwords typed from this address
+    await this.prisma.db.staffLoginFailure.deleteMany({ where: { emailBidx: toBytes(otp.targetBidx), ipBidx: this.crypto.blindIndex('ip', meta.ip) } });
     const role = user.role as Role;
     const tokens = await this.sessions.issue({ id: user.id, role, passwordChangeRequired: user.passwordChangeRequired }, meta);
     return { user: { id: user.id, role, passwordChangeRequired: user.passwordChangeRequired }, isNewAccount: false, tokens };

@@ -47,7 +47,7 @@ async function main(): Promise<void> {
 
   let password = process.env.ADMIN_PASSWORD;
   if (!password) {
-    password = await askHidden('Password (at least 12 characters): ');
+    password = await askHidden('Password (at least 8 characters): ');
     const again = await askHidden('Repeat password: ');
     if (password !== again) {
       console.error('Passwords do not match.');
@@ -62,7 +62,7 @@ async function main(): Promise<void> {
     console.log(`Admin account created (id ${id}). Log in at the admin panel with this email; a code is sent to it.`);
   } catch (e) {
     if (e instanceof StaffAccountExistsError) console.error(e.message);
-    else if (e instanceof Error && e.name === 'ZodError') console.error('Invalid input: check the email, name and password (min 12 characters).');
+    else if (e instanceof Error && e.name === 'ZodError') console.error('Invalid input: check the email, name and password (min 8 characters).');
     else console.error(`Could not create the admin: ${e instanceof Error ? e.name : 'error'}`);
     process.exitCode = 1;
   } finally {

@@ -5,11 +5,11 @@ import { pick, rupees, type Lang } from '@/lib/i18n';
 import { Icon } from './icons';
 
 /** The plan cards (price, what is included, timeline, order button) used on several pages. */
-export function PlanCards({ plans, lang, t, orderHref }: { plans: PlanInfo[]; lang: Lang; t: Dictionary; orderHref: (planCode: string) => string }) {
+export function PlanCards({ plans, lang, t, orderHref, reveal = false }: { plans: PlanInfo[]; lang: Lang; t: Dictionary; orderHref: (planCode: string) => string; reveal?: boolean }) {
   return (
     <div className="plans">
       {plans.map((p, i) => (
-        <div key={p.code} className={`plan${i === 1 ? ' best' : ''}`}>
+        <div key={p.code} className={`plan${i === 1 ? ' best' : ''}${reveal ? ' rv' : ''}`} style={reveal ? ({ '--d': `${i * 0.1}s` } as React.CSSProperties) : undefined}>
           <h3>{pick(p.name, lang)}</h3>
           <div className="price">{rupees(p.pricePaise, lang)}</div>
           <span className="mut small">{t.plusGst}</span>

@@ -3,7 +3,7 @@
  * their own tasks and never the customer's contact details.
  */
 import { seedCatalogue } from '../src/catalogue/seed.js';
-import { AAD } from '../src/core/crypto.service.js';
+import { AAD, AAD_ROW } from '../src/core/crypto.service.js';
 import type { PresignedUpload } from '../src/storage/object-storage.js';
 import { adminLogin, cookiesOf, customerLogin, jar, staffLogin, startHarness, type Harness } from './harness.js';
 
@@ -15,6 +15,7 @@ let sunita = { id: '', cookie: '' }; // NEWS
 let orderId = '';
 let taskId = '';
 const PASSWORD = 'first password 1234';
+const SUNITA_OWN = 'sunita own secret 77'; // set by Sunita at her first login (below)
 const PDF = Buffer.from('%PDF-1.7 notarised affidavit');
 
 const adminCall = (method: 'GET' | 'POST', url: string, body?: object) => h.call(method, `/api/admin/${url}`, { cookie: admin.cookie, body });
@@ -54,7 +55,9 @@ beforeAll(async () => {
   await h.db.order.update({ where: { id: orderId }, data: { state: 'IN_PROGRESS', stageKey: 'DRAFT_APPROVED', stageIndex: 3 } });
   const draft = (await adminCall('POST', `orders/${orderId}/drafts`, { kind: 'affidavit', body: 'I, PRIYA KUMARI, have changed my name to PRIYA SHARMA. Sworn at Lucknow.' })).json();
   await h.call('POST', `/api/customer/orders/${orderId}/drafts/${draft.id}/approve`, { cookie: priya });
-  await h.db.user.updateMany({ where: { role: 'CUSTOMER' }, data: { emailEnc: h.crypto.encryptString('priya@example.com', AAD.userEmail) } });
+  for (const c of await h.db.user.findMany({ where: { role: 'CUSTOMER' }, select: { id: true } })) {
+    await h.db.user.update({ where: { id: c.id }, data: { emailEnc: h.crypto.encryptString('priya@example.com', AAD_ROW.userEmail(c.id)) } });
+  }
 });
 
 afterAll(async () => {
@@ -69,7 +72,7 @@ describe('adding lawyers (admin only)', () => {
     const p = await h.db.lawyerProfile.findUniqueOrThrow({ where: { userId: rakesh.id }, select: { bankDetailsEnc: true, verifiedById: true } });
     expect(p.verifiedById).toBe(admin.id);
     expect(Buffer.from(p.bankDetailsEnc!).includes(Buffer.from('123456789012'))).toBe(false);
-    expect(h.crypto.decryptJson(p.bankDetailsEnc!, AAD.lawyerBank)).toEqual({ holder: 'Rakesh Mehta', accountNumber: '123456789012', ifsc: 'SBIN0001234' });
+    expect(h.crypto.decryptJson(p.bankDetailsEnc!, AAD_ROW.lawyerBank(rakesh.id))).toEqual({ holder: 'Rakesh Mehta', accountNumber: '123456789012', ifsc: 'SBIN0001234' });
 
     sunita.id = (await adminCall('POST', 'lawyers', { ...rakeshBody, email: 'sunita@law.example', name: 'Sunita Rao', barCouncilNo: 'UP/999/2015', notaryRegNo: undefined, workTypes: ['NEWS'], bank: undefined })).json().id;
     expect(sunita.id).toBeTruthy();
@@ -84,12 +87,58 @@ describe('adding lawyers (admin only)', () => {
 
   it('lists lawyers by work type with their open workload; bank details only on purpose, audited', async () => {
     const notary = (await adminCall('GET', 'lawyers?workType=NOTARY')).json();
-    expect(notary.items).toEqual([expect.objectContaining({ id: rakesh.id, name: 'Rakesh Mehta', city: 'Lucknow', openTasks: 0, status: 'ACTIVE' })]);
+    expect(notary.items).toEqual([expect.objectContaining({ id: rakesh.id, name: 'Rakesh Mehta', email: 'rakesh@law.example', city: 'Lucknow', openTasks: 0, status: 'ACTIVE' })]);
     expect(JSON.stringify(notary)).not.toContain('123456789012');
     expect((await adminCall('GET', 'lawyers?city=lucknow')).json().items).toHaveLength(2);
+    // the admin's list loads up to 200 at once (its table search covers everyone); 201 is refused
+    const all = (await adminCall('GET', 'lawyers?limit=200')).json();
+    expect(all.items.find((l: { id: string }) => l.id === rakesh.id)).toMatchObject({ barCouncilNo: 'UP/1234/2012', notaryRegNo: 'NOT-UP-5678' });
+    expect((await adminCall('GET', 'lawyers?limit=201')).statusCode).toBe(400);
     const d = (await adminCall('GET', `lawyers/${rakesh.id}`)).json();
     expect(d.bank.ifsc).toBe('SBIN0001234');
     expect(await h.db.auditLog.count({ where: { action: 'LAWYER_BANK_VIEWED' } })).toBe(1);
+  });
+
+  it('the admin edits a lawyer: encrypted, unique, audited by field name only', async () => {
+    const { password: _p, ...profile } = rakeshBody;
+    const edit = (body: object, id = rakesh.id) => h.call('PATCH', `/api/admin/lawyers/${id}`, { cookie: admin.cookie, body });
+    const base = { ...profile, bank: { ...profile.bank, ifsc: 'SBIN0001234' } };
+
+    expect((await edit(base)).json()).toEqual({ id: rakesh.id, changed: false });
+    const res = await edit({ ...base, name: 'Rakesh K. Mehta', email: 'rakesh.mehta@law.example', city: 'Kanpur', payoutPerTaskPaise: 35_000, bank: { holder: 'Rakesh K. Mehta', accountNumber: '998877665544', ifsc: 'hdfc0000123' } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().fields.sort()).toEqual(['bank', 'city', 'email', 'name', 'payoutPerTaskPaise']);
+
+    // stored encrypted and bound to the row; the new email is found by its blind index
+    const u = await h.db.user.findUniqueOrThrow({ where: { id: rakesh.id }, select: { nameEnc: true, emailEnc: true, emailBidx: true } });
+    expect(h.crypto.decryptString(u.nameEnc!, AAD_ROW.userName(rakesh.id))).toBe('Rakesh K. Mehta');
+    expect(h.crypto.decryptString(u.emailEnc!, AAD_ROW.userEmail(rakesh.id))).toBe('rakesh.mehta@law.example');
+    expect(Buffer.from(u.emailBidx!).equals(Buffer.from(h.crypto.blindIndex('email', 'rakesh.mehta@law.example')))).toBe(true);
+    const d = (await adminCall('GET', `lawyers/${rakesh.id}`)).json();
+    expect(d).toMatchObject({ name: 'Rakesh K. Mehta', city: 'Kanpur', payoutPerTaskPaise: 35_000, bank: { accountNumber: '998877665544', ifsc: 'HDFC0000123' } });
+
+    // the audit row names the fields, never the personal values
+    const audit = await h.db.auditLog.findFirstOrThrow({ where: { action: 'LAWYER_UPDATED', entityId: rakesh.id }, select: { metadata: true, actorId: true } });
+    expect(audit.actorId).toBe(admin.id);
+    expect(audit.metadata).toMatchObject({ payoutPerTaskPaise: [30_000, 35_000] });
+    expect(JSON.stringify(audit.metadata)).not.toMatch(/Kanpur|rakesh|998877665544|HDFC/i);
+
+    // they log in with the new email
+    expect((await staffLogin(h, 'rakesh.mehta@law.example', PASSWORD)).status).toBe(200);
+
+    // refused: someone else's email or registration number, notary work without a notary number, unknown id, non-admin
+    expect((await edit({ ...base, email: 'sunita@law.example' })).json().code).toBe('EMAIL_TAKEN');
+    expect((await edit({ ...base, barCouncilNo: 'UP/999/2015' })).json().code).toBe('LAWYER_EXISTS');
+    expect((await edit({ ...base, notaryRegNo: null })).statusCode).toBe(400);
+    expect((await edit({ ...base, password: 'sneaky password 1' })).statusCode).toBe(400);
+    expect((await edit(base, '01900000-0000-7000-8000-000000000000')).statusCode).toBe(404);
+    expect((await h.call('PATCH', `/api/admin/lawyers/${rakesh.id}`, { cookie: priya, body: base })).statusCode).toBe(403);
+
+    // back as it was, for the tests below; the bank can also be removed and added again
+    expect((await edit({ ...base, bank: null })).json().fields).toContain('bank');
+    expect((await adminCall('GET', `lawyers/${rakesh.id}`)).json().bank).toBeNull();
+    expect((await edit(base)).statusCode).toBe(200);
+    expect((await adminCall('GET', `lawyers/${rakesh.id}`)).json()).toMatchObject({ name: 'Rakesh Mehta', email: 'rakesh@law.example', city: 'Lucknow', payoutPerTaskPaise: 30_000 });
   });
 });
 
@@ -122,7 +171,7 @@ describe('staff password', () => {
     expect((await h.call('GET', '/api/lawyer/tasks', { cookie: rakesh.cookie })).statusCode).toBe(200);
 
     const s1 = await staffLogin(h, 'sunita@law.example', PASSWORD);
-    sunita.cookie = jar({ ns_at: cookiesOf(await h.call('POST', '/api/staff/password', { cookie: s1.cookie, body: { currentPassword: PASSWORD, newPassword: 'sunita own secret 77' } })).ns_at! });
+    sunita.cookie = jar({ ns_at: cookiesOf(await h.call('POST', '/api/staff/password', { cookie: s1.cookie, body: { currentPassword: PASSWORD, newPassword: SUNITA_OWN } })).ns_at! });
     expect((await h.call('GET', '/api/lawyer/tasks', { cookie: sunita.cookie })).statusCode).toBe(200);
   });
 
@@ -226,6 +275,24 @@ describe('the lawyer panel', () => {
 });
 
 describe('payouts', () => {
+  it('the overview shows only my own cases and earnings, no customer details', async () => {
+    const mine = (await lawyerCall(rakesh, 'GET', 'overview')).json();
+    const db = await h.db.lawyerTask.groupBy({ by: ['status'], where: { lawyerId: rakesh.id }, _count: { _all: true } });
+    const n = (s: string) => db.find((r) => r.status === s)?._count._all ?? 0;
+    expect(mine.counts).toEqual({ toAccept: n('NEW'), inWork: n('ACCEPTED'), returned: n('REJECTED'), withTeam: n('SUBMITTED'), approved: n('APPROVED') });
+    expect(mine.counts.approved).toBeGreaterThan(0);
+    expect(mine.days).toHaveLength(30);
+    const approvedPaise = (await h.db.lawyerTask.aggregate({ where: { lawyerId: rakesh.id, status: 'APPROVED' }, _sum: { payoutPaise: true } }))._sum.payoutPaise;
+    expect(mine.days.at(-1)).toEqual({ day: istToday(), earnedPaise: approvedPaise });
+    expect(mine.earnings.approvedNotInPayoutPaise).toBe(approvedPaise);
+    expect(JSON.stringify(mine)).not.toMatch(/mobile|email|9876543210|priya/i);
+    // another lawyer sees none of Rakesh's work
+    const hers = (await lawyerCall(sunita, 'GET', 'overview')).json();
+    expect(hers.next.map((t: { id: string }) => t.id)).not.toContain(taskId);
+    expect(hers.days.at(-1).earnedPaise).toBe(0);
+    expect((await h.call('GET', '/api/lawyer/overview', { cookie: admin.cookie })).statusCode).toBe(403);
+  });
+
   it('collects approved, unpaid work of the period, once', async () => {
     expect((await lawyerCall(rakesh, 'GET', 'earnings')).json()).toEqual({ approvedNotInPayoutPaise: 30_000, approvedNotInPayoutTasks: 1, payoutPendingPaise: 0, paidPaise: 0 });
     const day = istToday();
@@ -247,12 +314,60 @@ describe('payouts', () => {
 
 describe('switching a lawyer off', () => {
   it('ends their access and they can no longer get work', async () => {
-    const before = await staffLogin(h, 'sunita@law.example', PASSWORD);
+    const before = await staffLogin(h, 'sunita@law.example', SUNITA_OWN);
+    expect(before.status).toBe(200); // a real session, so the refresh below proves something
     expect((await adminCall('POST', `lawyers/${sunita.id}/deactivate`)).json().status).toBe('INACTIVE');
     expect((await h.call('POST', '/api/auth/refresh', { cookie: before.refresh })).statusCode).toBe(401);
-    expect((await staffLogin(h, 'sunita@law.example', PASSWORD)).status).toBe(401);
+    expect((await staffLogin(h, 'sunita@law.example', SUNITA_OWN)).status).toBe(401);
     const res = await adminCall('POST', `orders/${orderId}/tasks`, { lawyerId: sunita.id, workType: 'NEWS', dueAt: inDays(3), brief: 'Book the ad in a Hindi daily.' });
     expect(res.json().code).toBe('LAWYER_NOT_FOUND');
+    // the list filters by status
+    const ids = async (status: string) => (await adminCall('GET', `lawyers?status=${status}`)).json().items.map((l: { id: string }) => l.id);
+    expect(await ids('INACTIVE')).toEqual([sunita.id]);
+    const counts = (await adminCall('GET', 'lawyer-counts')).json();
+    expect(counts.INACTIVE).toBe(1);
+    expect(counts.ACTIVE).toBe(await h.db.user.count({ where: { role: 'LAWYER', status: 'ACTIVE' } }));
+    expect(await ids('ACTIVE')).not.toContain(sunita.id);
+    expect((await adminCall('GET', 'lawyers?status=LOCKED')).statusCode).toBe(400);
     expect((await adminCall('POST', `lawyers/${sunita.id}/activate`)).json().status).toBe('ACTIVE');
+    expect(await ids('INACTIVE')).toEqual([]);
+  });
+
+  it('the admin resets a forgotten password: sessions end, the lawyer must set their own, an email says so', async () => {
+    // staff logins are limited to 10 per 10 minutes per address: this test logs in from its own
+    const IP = '198.51.100.7';
+    const before = await staffLogin(h, 'sunita@law.example', SUNITA_OWN, IP);
+    expect(before.status).toBe(200);
+    const emailBidx = h.crypto.blindIndex('email', 'sunita@law.example');
+    await h.db.staffLoginFailure.create({ data: { emailBidx, ipBidx: h.crypto.blindIndex('ip', '203.0.113.9') } });
+    const reset = (body: object, id = sunita.id, cookie = admin.cookie) => h.call('POST', `/api/admin/lawyers/${id}/password`, { cookie, body });
+
+    expect((await reset({ password: 'short' })).statusCode).toBe(400);
+    expect((await reset({ password: 'temp pass 2026' }, '01900000-0000-7000-8000-000000000000')).statusCode).toBe(404);
+    expect((await reset({ password: 'temp pass 2026' }, sunita.id, priya)).statusCode).toBe(403);
+    expect((await reset({ password: 'temp pass 2026', extra: 1 })).statusCode).toBe(400);
+
+    const res = await reset({ password: 'temp pass 2026' });
+    expect(res.json()).toEqual({ id: sunita.id, passwordChangeRequired: true });
+    const views = await h.db.auditLog.count({ where: { action: 'LAWYER_BANK_VIEWED' } });
+    expect((await adminCall('GET', `lawyers/${sunita.id}/summary`)).json()).toEqual({ id: sunita.id, name: 'Sunita Rao', email: 'sunita@law.example', status: 'ACTIVE' });
+    expect(await h.db.auditLog.count({ where: { action: 'LAWYER_BANK_VIEWED' } })).toBe(views); // not a bank view
+    expect((await h.call('GET', `/api/admin/lawyers/${sunita.id}/summary`, { cookie: priya })).statusCode).toBe(403);
+    // every session ended; failed-login counts for the email cleared
+    expect((await h.call('POST', '/api/auth/refresh', { cookie: before.refresh })).statusCode).toBe(401);
+    expect(await h.db.session.count({ where: { userId: sunita.id, revokedAt: null } })).toBe(0);
+    expect(await h.db.staffLoginFailure.count({ where: { emailBidx } })).toBe(0);
+    // the old password no longer works; the temporary one does, but only to set an own password
+    expect((await staffLogin(h, 'sunita@law.example', SUNITA_OWN, IP)).status).toBe(401);
+    const temp = await staffLogin(h, 'sunita@law.example', 'temp pass 2026', IP);
+    expect(temp.status).toBe(200);
+    expect((await lawyerCall(temp, 'GET', 'tasks')).json().code).toBe('PASSWORD_CHANGE_REQUIRED');
+    // the lawyer is told by email (never the password itself), and it is audited
+    expect(h.updates).toContainEqual([sunita.id, 'PASSWORD_RESET']);
+    expect(JSON.stringify(h.updates)).not.toContain('temp pass 2026');
+    expect(await h.db.auditLog.count({ where: { action: 'LAWYER_PASSWORD_RESET', entityId: sunita.id, actorId: admin.id } })).toBe(1);
+    // they set their own and work again
+    expect((await h.call('POST', '/api/staff/password', { cookie: temp.cookie, body: { currentPassword: 'temp pass 2026', newPassword: 'sunita new secret 88' } })).statusCode).toBe(200);
+    expect((await staffLogin(h, 'sunita@law.example', 'sunita new secret 88', IP)).status).toBe(200);
   });
 });

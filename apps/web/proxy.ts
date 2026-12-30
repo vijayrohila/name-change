@@ -12,9 +12,9 @@ import { NextResponse, type NextRequest } from 'next/server';
 const isDev = process.env.NODE_ENV === 'development';
 
 function csp(nonce: string): string {
-  const api = process.env['API_URL'] ?? 'http://localhost:4000';
+  const api = process.env['API_URL'] || 'http://localhost:4000';
   // where browsers post document uploads (pre-signed S3 forms)
-  const uploads = process.env['S3_UPLOAD_ORIGIN'] ?? 'https://naamsaathi-documents.s3.ap-south-1.amazonaws.com';
+  const uploads = process.env['S3_UPLOAD_ORIGIN'] || 'https://naamsaathi-documents.s3.ap-south-1.amazonaws.com';
   return [
     "default-src 'self'",
     // 'strict-dynamic': scripts loaded by a trusted (nonced) script may run, e.g. Razorpay Checkout

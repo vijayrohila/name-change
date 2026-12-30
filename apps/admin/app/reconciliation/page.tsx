@@ -1,8 +1,10 @@
 'use client';
 
 import Link from 'next/link';
+import { reconcileRunSchema } from '@naamsaathi/shared';
 import { useState } from 'react';
-import { ActionButton, ErrorNote, Loading, Pill, rupees, Section, when } from '@/components/ui';
+import { z } from 'zod';
+import { ErrorNote, FormError, Loading, Pill, rupees, Section, SubmitButton, TextField, useForm, when } from '@/components/ui';
 import { useApi, useLoad } from '@/lib/api';
 
 interface Issue { kind: string; razorpayPaymentId: string; razorpayOrderId: string | null; paymentId?: string; orderId?: string; amountPaise?: number; theirAmountPaise?: number; resolved?: boolean }
@@ -24,10 +26,19 @@ const KIND: Record<string, { label: string; todo: string }> = {
 
 const ist = (offsetDays: number) => new Date(Date.now() + 5.5 * 3_600_000 - offsetDays * 86_400_000).toISOString().slice(0, 10);
 
+const dayForm = z.object({
+  day: z
+    .string()
+    .min(1, 'Choose a day')
+    .pipe(reconcileRunSchema.shape.day)
+    .refine((d) => d <= ist(0), 'The day cannot be in the future'),
+});
+
 export default function Reconciliation() {
   const { call } = useApi();
   const runs = useLoad<Run[]>('/admin/reconciliation?limit=30');
-  const [day, setDay] = useState(ist(1));
+  const f = useForm(dayForm, { day: ist(1) });
+  const [result, setResult] = useState('');
   const [open, setOpen] = useState<string | null>(null);
 
   return (
@@ -39,22 +50,29 @@ export default function Reconciliation() {
       </p>
 
       <Section title="Check a day now">
-        <div className="inline-form">
-          <div>
-            <label htmlFor="r-day">Day</label>
-            <input id="r-day" type="date" max={ist(0)} value={day} onChange={(e) => setDay(e.target.value)} />
-          </div>
-          <ActionButton
-            label="Check this day"
-            disabled={!day}
-            run={async () => {
-              const r = await call<Run>('/admin/reconciliation/run', { method: 'POST', body: { day } });
-              await runs.reload();
-              if (r.ok) setOpen(r.data.day);
-              return { ok: r.ok, message: r.ok ? (r.data.status === 'OK' ? 'Everything matches.' : `${r.data.issues.length} finding(s).`) : r.message };
-            }}
-          />
-        </div>
+        <form
+          className="inline-form"
+          noValidate
+          onSubmit={f.submit(async ({ day }) => {
+            setResult('');
+            const r = await call<Run>('/admin/reconciliation/run', { method: 'POST', body: { day } });
+            if (!r.ok) return f.setError('_form', r.message);
+            await runs.reload();
+            setOpen(r.data.day);
+            setResult(r.data.status === 'OK' ? `${r.data.day}: everything matches.` : `${r.data.day}: ${r.data.issues.length} finding(s), listed below.`);
+          })}
+        >
+          <TextField form={f} name="day" label="Day" type="date" max={ist(0)} />
+          <SubmitButton busy={f.busy} className="btn sm">
+            Check this day
+          </SubmitButton>
+        </form>
+        <FormError form={f} />
+        {result ? (
+          <p className="alert ok" role="status">
+            {result}
+          </p>
+        ) : null}
       </Section>
 
       {runs.error ? <ErrorNote text={runs.error} /> : null}
@@ -63,7 +81,7 @@ export default function Reconciliation() {
       ) : runs.data.length === 0 ? (
         <p className="mut">No checks yet.</p>
       ) : (
-        <div className="card" style={{ padding: 8 }}>
+        <div className="card list-card">
           <table className="stack">
             <thead>
               <tr>

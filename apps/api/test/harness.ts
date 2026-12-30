@@ -21,7 +21,9 @@ import { MemoryStorage } from './memory-storage.js';
 
 export type Res = LightMyRequestResponse;
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
-type CallOpts = { body?: unknown; cookie?: string; headers?: Record<string, string>; raw?: string };
+type CallOpts = {
+  /** the client address the request comes from (Fastify inject); defaults to 127.0.0.1 */
+  ip?: string; body?: unknown; cookie?: string; headers?: Record<string, string>; raw?: string };
 
 const migrationsDir = new URL('../../../packages/db/prisma/migrations/', import.meta.url);
 const migrations = readdirSync(migrationsDir, { withFileTypes: true })
@@ -86,6 +88,7 @@ export async function startHarness(port: number, extraEnv: Record<string, string
       app.getHttpAdapter().getInstance().inject({
         method,
         url,
+        ...(opts.ip && { remoteAddress: opts.ip }),
         payload: opts.raw ?? (opts.body as object | undefined),
         headers: {
           ...(opts.body || opts.raw ? { 'content-type': 'application/json' } : {}),
@@ -125,13 +128,13 @@ export async function adminLogin(h: Harness, email = 'ops@naamsaathi.com'): Prom
 }
 
 /** Logs a staff member in (password + email OTP); returns both cookies. */
-export async function staffLogin(h: Harness, email: string, password: string): Promise<{ cookie: string; refresh: string; status: number }> {
+export async function staffLogin(h: Harness, email: string, password: string, ip?: string): Promise<{ cookie: string; refresh: string; status: number }> {
   // Tests log the same person in several times within seconds: skip the 30-second resend
   // cooldown (and the 3-per-10-minutes cap) by forgetting earlier codes, as if time had passed.
   await h.db.otpChallenge.deleteMany({});
-  const login = await h.call('POST', '/api/auth/staff/login', { body: { email, password } });
+  const login = await h.call('POST', '/api/auth/staff/login', { body: { email, password }, ip });
   if (login.statusCode !== 200) return { cookie: '', refresh: '', status: login.statusCode };
-  const verify = await h.call('POST', '/api/auth/staff/verify', { body: { challengeId: login.json().challengeId, code: h.sent.at(-1)!.code } });
+  const verify = await h.call('POST', '/api/auth/staff/verify', { body: { challengeId: login.json().challengeId, code: h.sent.at(-1)!.code }, ip });
   const c = cookiesOf(verify);
   return { cookie: jar({ ns_at: c.ns_at! }), refresh: jar({ ns_rt: c.ns_rt! }), status: verify.statusCode };
 }

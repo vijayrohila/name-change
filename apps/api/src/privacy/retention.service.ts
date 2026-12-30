@@ -109,6 +109,7 @@ export class RetentionService implements OnApplicationBootstrap {
 
     const ago = (days: number) => new Date(now.getTime() - days * DAY_MS);
     result.otpChallenges = (await db.otpChallenge.deleteMany({ where: { expiresAt: { lt: ago(1) } } })).count; // index otp_challenges(expires_at)
+    await db.staffLoginFailure.deleteMany({ where: { createdAt: { lt: ago(1) } } }); // index staff_login_failures(created_at)
     result.sessions = (await db.session.deleteMany({ where: { OR: [{ expiresAt: { lt: ago(7) } }, { revokedAt: { lt: ago(7) } }] } })).count;
     result.webhookEvents = (await db.webhookEvent.deleteMany({ where: { processedAt: { lt: ago(90) } } })).count;
     result.notificationLogs = (await db.notificationLog.deleteMany({ where: { createdAt: { lt: ago(180) } } })).count;

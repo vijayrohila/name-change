@@ -152,18 +152,25 @@ export class DocumentsService {
     });
     const page = rows.slice(0, q.limit);
     const last = page.at(-1);
+    // names from the catalogue cache (no extra query per row)
+    const services = new Map(await Promise.all([...new Set(page.map((d) => d.order.serviceId))].map(async (id) => [id, await this.catalogue.get(id, { includeInactive: true })] as const)));
     return {
-      items: page.map((d) => ({
+      items: page.map((d) => {
+        const svc = services.get(d.order.serviceId);
+        return {
         id: d.id,
         orderId: d.order.id,
         caseNo: formatCaseNo(d.order.caseNumber),
         serviceId: d.order.serviceId,
+        serviceName: svc?.name.en ?? d.order.serviceId,
         docTypeKey: d.docTypeKey,
+        docLabel: svc?.config.documents.find((x) => x.key === d.docTypeKey)?.label.en ?? null,
         revision: d.revision,
         mimeType: d.mimeType,
         sizeBytes: d.sizeBytes,
         uploadedAt: d.createdAt,
-      })),
+        };
+      }),
       nextCursor: rows.length > q.limit && last ? encodeCursor(last.createdAt, last.id) : null,
     };
   }

@@ -12,6 +12,8 @@ export interface OtpPayload {
   channel: OtpChannelName;
   to: string;
   code: string;
+  /** what the code is for (the email wording differs); login when absent */
+  purpose?: 'LOGIN' | 'EMAIL_VERIFY';
   /** ms epoch; codes older than this are not worth sending */
   expiresAt: number;
 }
@@ -39,7 +41,7 @@ export async function deliverOtp(job: OtpJob, deps: OtpDeliveryDeps): Promise<vo
     let ref: string | null;
     if (p.channel === 'EMAIL') {
       if (!deps.email) throw new Error('email sender is not configured');
-      ref = await deps.email.sendOtp(p.to, p.code);
+      ref = await deps.email.sendOtp(p.to, p.code, p.purpose ?? 'LOGIN');
     } else {
       // WhatsApp provider is not chosen yet: WhatsApp requests go out as SMS for now.
       if (!deps.sms) throw new Error('SMS sender is not configured');

@@ -43,6 +43,9 @@ known vulnerabilities. No critical issue was found.
 | Web / infra | Production allowed `http://` addresses | `https://` required in production |
 | Server | Credentials could be committed from the server checkout; the user's home was the code folder | Separate home folder; `.aws/`, `.ssh/`, keys and histories in `.gitignore` |
 | Server | The backup left its temp file after a failure; ran `.env` as shell code | Cleaned on exit; single values read |
+| Login | Anyone who knew a staff email could keep that account locked (one wrong password every 15 minutes); the extra write for staff emails gave them away by timing | Failures counted by email and address: 5 lock that address for 15 minutes, only 50 an hour from all addresses lock the account; the same write for every failure, staff email or not |
+| Data | A customer's email was used without confirming it (a typo sent invoices to a stranger) | A new email waits encrypted until the 6-digit code sent to it is entered; messages go only to the confirmed address |
+| Encryption | The encryption context named the column, not the row | Customer name, mobile, email (and the pending email) and lawyer bank details are bound to their row: a value copied onto another row no longer decrypts |
 
 ## Open: needs the owner or an account
 
@@ -52,9 +55,7 @@ known vulnerabilities. No critical issue was found.
 | Upload tokens use the same key as personal data | Low | Done together with KMS (a separate derived key) |
 | Virus scan is off by default (clamd needs about 1 GB RAM) | Medium | Decide: 4 GB server, or accept type checks only at launch |
 | A refund on a running order leaves the price due again | Low | Product decision: a discount lowers the order total; a cancellation closes the order |
-| Staff accounts can be kept locked by someone who knows the email | Low | Count failures per email and address (planned) |
-| A customer's email is used without confirming it | Low | Confirm a new email with a code (planned) |
-| Encryption context names the column, not the row | Low | Bind new writes to the row id (planned) |
+| Other columns are bound to their column, not their row (order form, documents, drafts …) | Low | Accepted: the identity and bank columns, where a swap does harm, are row-bound |
 | Photo metadata: maker notes and thumbnails stay; PDF metadata untouched | Low | Accepted for launch |
 | The affidavit address is visible to the notary | By design | Needed to notarise; documented exception to "no contact details for lawyers" |
 

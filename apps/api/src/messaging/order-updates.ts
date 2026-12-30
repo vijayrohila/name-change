@@ -81,6 +81,11 @@ export const ACCOUNT_UPDATES = {
     en: 'Your payout has been transferred. The bank reference is in your panel.',
     hi: 'आपका भुगतान भेज दिया गया है। बैंक रेफ़रेंस पैनल में है।',
   },
+  PASSWORD_RESET: {
+    link: LAWYER_PANEL_LINK,
+    en: 'The NaamSaathi team has reset your password and signed you out. Log in with the temporary password the team gives you, then set your own. If you did not ask for this, contact the team.',
+    hi: 'NaamSaathi टीम ने आपका पासवर्ड रीसेट किया है और आपको साइन आउट कर दिया है। टीम का दिया अस्थायी पासवर्ड से लॉग इन करें, फिर अपना पासवर्ड बनाएं। अगर आपने यह नहीं माँगा था, तो टीम से संपर्क करें।',
+  },
   SYSTEM_ALERT: {
     link: SYSTEM_LINK,
     en: 'A system check needs attention.',

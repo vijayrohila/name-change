@@ -2,7 +2,7 @@ import { Body, ConflictException, Controller, ForbiddenException, Get, HttpCode,
 import { Throttle } from '@nestjs/throttler';
 import { newAdminSchema, uuidSchema, type NewAdmin } from '@naamsaathi/shared';
 import { CurrentUser, Roles, type AuthUser } from '../auth/decorators.js';
-import { AAD, CryptoService } from '../core/crypto.service.js';
+import { AAD, AAD_ROW, CryptoService } from '../core/crypto.service.js';
 import { PrismaService } from '../core/prisma.service.js';
 import { createStaffAccount, StaffAccountExistsError } from './staff-accounts.js';
 
@@ -27,8 +27,8 @@ export class AdminUsersService {
     });
     return rows.map((r) => ({
       id: r.id,
-      name: this.crypto.decryptOptional(r.nameEnc, AAD.userName),
-      email: this.crypto.decryptOptional(r.emailEnc, AAD.userEmail),
+      name: this.crypto.decryptOptional(r.nameEnc, AAD_ROW.userName(r.id)),
+      email: this.crypto.decryptOptional(r.emailEnc, AAD_ROW.userEmail(r.id)),
       status: r.status,
       lastLoginAt: r.lastLoginAt,
       createdAt: r.createdAt,

@@ -9,10 +9,11 @@ import {
   type TASK_RETURN_REASONS,
   type UploadIntent,
 } from '@naamsaathi/shared';
-import { AAD, CryptoService } from '../core/crypto.service.js';
+import { AAD, AAD_ROW, CryptoService } from '../core/crypto.service.js';
 import { PrismaService } from '../core/prisma.service.js';
 import { NotificationService } from '../messaging/notification.service.js';
 import { decodeCursor, encodeCursor } from '../portals/cursor.js';
+import { DASHBOARD_DAYS, istMidnight } from '../portals/dashboard.js';
 import { EXTENSION } from '../storage/file-type.js';
 import { ObjectStorage } from '../storage/object-storage.js';
 import { draftFileName, renderDraftPdf } from '../orders/draft-pdf.js';
@@ -96,6 +97,60 @@ export class TasksService {
   // ───────────── lawyer: my tasks ─────────────
 
   /** Open tasks by due date (soonest first), closed ones latest first. Index lawyer_tasks_open_idx / (lawyer_id, status, due_at). */
+  /**
+   * The lawyer's first screen: their own cases only (lawyer_id in every query, index
+   * lawyer_tasks (lawyer_id, status, due_at)); case number and service, never customer details.
+   */
+  async overviewForLawyer(lawyerId: string) {
+    const db = this.prisma.db;
+    const now = Date.now();
+    const from = new Date(istMidnight(now).getTime() - (DASHBOARD_DAYS - 1) * 86_400_000);
+    const working: TaskStatus[] = ['NEW', 'ACCEPTED', 'REJECTED'];
+    const [byStatus, overdue, dueSoon, next, earnedByDay] = await Promise.all([
+      db.lawyerTask.groupBy({ by: ['status'], where: { lawyerId }, _count: { _all: true } }),
+      db.lawyerTask.count({ where: { lawyerId, status: { in: working }, dueAt: { lt: new Date(now) } } }),
+      db.lawyerTask.count({ where: { lawyerId, status: { in: working }, dueAt: { gte: new Date(now), lt: new Date(now + 2 * 86_400_000) } } }),
+      db.lawyerTask.findMany({
+        where: { lawyerId, status: { in: OPEN } },
+        orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
+        take: 5,
+        select: { id: true, workType: true, status: true, dueAt: true, payoutPaise: true, order: { select: { caseNumber: true, service: { select: { nameEn: true } } } } },
+      }),
+      db.$queryRaw<{ day: string; paise: bigint }[]>`
+        SELECT to_char(("approved_at" AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD') AS "day", sum("payout_paise")::bigint AS "paise"
+        FROM "lawyer_tasks"
+        WHERE "lawyer_id" = ${lawyerId}::uuid AND "status" = 'APPROVED' AND "approved_at" >= ${from}
+        GROUP BY 1`,
+    ]);
+    const count = Object.fromEntries(byStatus.map((r) => [r.status, r._count._all])) as Partial<Record<TaskStatus, number>>;
+    const earned = new Map(earnedByDay.map((r) => [r.day, Number(r.paise)]));
+    return {
+      asOf: new Date(now).toISOString(),
+      counts: {
+        toAccept: count.NEW ?? 0,
+        inWork: count.ACCEPTED ?? 0,
+        returned: count.REJECTED ?? 0,
+        withTeam: count.SUBMITTED ?? 0,
+        approved: count.APPROVED ?? 0,
+      },
+      overdue,
+      dueIn2Days: dueSoon,
+      next: next.map((t) => ({
+        id: t.id,
+        caseNo: formatCaseNo(t.order.caseNumber),
+        service: t.order.service.nameEn,
+        workType: t.workType,
+        status: t.status,
+        dueAt: t.dueAt,
+        payoutPaise: t.payoutPaise,
+      })),
+      days: Array.from({ length: DASHBOARD_DAYS }, (_, i) => {
+        const day = new Date(from.getTime() + i * 86_400_000 + 5.5 * 3_600_000).toISOString().slice(0, 10);
+        return { day, earnedPaise: earned.get(day) ?? 0 };
+      }),
+    };
+  }
+
   async listForLawyer(lawyerId: string, q: LawyerTaskQuery) {
     const after = q.cursor ? decodeCursor(q.cursor) : null;
     const open = q.scope === 'open';
@@ -289,7 +344,7 @@ export class TasksService {
         lawyer: { select: { userId: true, city: true, user: { select: { nameEnc: true } } } },
       },
     });
-    return rows.map(({ lawyer, ...t }) => ({ ...t, lawyer: { id: lawyer.userId, city: lawyer.city, name: this.crypto.decryptOptional(lawyer.user.nameEnc, AAD.userName) } }));
+    return rows.map(({ lawyer, ...t }) => ({ ...t, lawyer: { id: lawyer.userId, city: lawyer.city, name: this.crypto.decryptOptional(lawyer.user.nameEnc, AAD_ROW.userName(lawyer.userId)) } }));
   }
 
   async approve(admin: Admin, taskId: string) {

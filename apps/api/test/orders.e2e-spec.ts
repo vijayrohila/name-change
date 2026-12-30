@@ -312,6 +312,49 @@ describe('review and tracker', () => {
     expect((await h.call('GET', '/api/admin/orders', { cookie: priya })).statusCode).toBe(403);
   });
 
+  it('admin search: case number, or the exact mobile / email by blind index; counts per state', async () => {
+    const ids = async (q: string) => {
+      const r = await h.call('GET', `/api/admin/orders?q=${encodeURIComponent(q)}`, { cookie: admin.cookie });
+      expect(r.statusCode).toBe(200);
+      return r.json().items.map((i: { id: string }) => i.id) as string[];
+    };
+    const mine = await h.db.order.findMany({ where: { customer: { mobileBidx: h.crypto.blindIndex('mobile', '+919876543210') } }, select: { id: true, caseNumber: true } });
+    expect(mine.length).toBeGreaterThan(0);
+    // any way of writing the mobile number finds the same customer's orders, and only theirs
+    for (const m of ['9876543210', '+91 98765 43210', '098765-43210']) expect((await ids(m)).sort()).toEqual(mine.map((o) => o.id).sort());
+    expect(await ids(`NS-${mine[0]!.caseNumber}`)).toEqual([mine[0]!.id]);
+    expect(await ids(`ns ${mine[0]!.caseNumber}`)).toEqual([mine[0]!.id]);
+    expect(await ids('9999999999')).toEqual([]); // nobody
+    expect(await ids('Priya')).toEqual([]); // no partial matching on personal data
+    expect(await ids('ops@naamsaathi.com')).toEqual([]); // staff are not customers
+    expect((await h.call('GET', `/api/admin/orders?q=${'x'.repeat(300)}`, { cookie: admin.cookie })).statusCode).toBe(400);
+    const counts = (await h.call('GET', '/api/admin/order-counts', { cookie: admin.cookie })).json();
+    expect(counts.all).toBe(await h.db.order.count());
+    expect(counts.byState.IN_PROGRESS).toBe(await h.db.order.count({ where: { state: 'IN_PROGRESS' } }));
+    expect((await h.call('GET', '/api/admin/order-counts', { cookie: priya })).statusCode).toBe(403);
+  });
+
+  it('admin dashboard: counts and sums from the database, 30 India-time days, no personal data', async () => {
+    const res = await h.call('GET', '/api/admin/dashboard', { cookie: admin.cookie });
+    expect(res.statusCode).toBe(200);
+    const d = res.json();
+    expect(d.today.inProgress).toBe(await h.db.order.count({ where: { state: 'IN_PROGRESS' } }));
+    expect(d.today.paymentPending).toBe(await h.db.order.count({ where: { state: 'PAYMENT_PENDING' } }));
+    expect(d.attention.documentsToReview).toBe(await h.db.document.count({ where: { status: 'UNDER_REVIEW' } }));
+    expect(d.days).toHaveLength(30);
+    const todayIst = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+    expect(d.days.at(-1).day).toBe(todayIst);
+    // every order in these tests was made today, so the last day holds them all
+    expect(d.days.at(-1).orders).toBe(await h.db.order.count());
+    expect(d.today.newOrders).toBe(await h.db.order.count());
+    expect(d.days.reduce((n: number, x: { orders: number }) => n + x.orders, 0)).toBe(await h.db.order.count());
+    expect(d.recent.length).toBeLessThanOrEqual(5);
+    expect(d.recent[0].caseNo).toMatch(/^NS-\d+$/);
+    expect(JSON.stringify(d)).not.toMatch(/mobile|email|"name"|9876543210/i);
+    expect((await h.call('GET', '/api/admin/dashboard', { cookie: priya })).statusCode).toBe(403);
+    expect((await h.call('GET', '/api/admin/dashboard')).statusCode).toBe(401);
+  });
+
   it('rate limits count per customer, so people sharing one IP do not block each other', async () => {
     const busy = await customerLogin(h, '9000011111');
     const busyOrder = (await h.call('POST', '/api/customer/orders', { cookie: busy, body: gazetteOrder() })).json().id;

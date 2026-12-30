@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { Dictionary } from '@/lib/dictionaries';
 import { useHref } from './api-context';
+import { EmailConfirm } from './email-confirm';
 import { LoginForm } from './login-form';
 import { MyOrders } from './my-orders';
 import { OrderView } from './order-view';
@@ -38,7 +39,7 @@ export function MyOrdersPage({ t }: { t: Dictionary }) {
   const to = useHref();
   return (
     <RequireLogin t={t}>
-      {(me) => (
+      {(me, reload) => (
         <>
           <div className="vhead" style={{ justifyContent: 'space-between' }}>
             <div>
@@ -55,6 +56,7 @@ export function MyOrdersPage({ t }: { t: Dictionary }) {
               <LogoutButton t={t} />
             </div>
           </div>
+          <EmailConfirm t={t} me={me} onDone={reload} />
           <MyOrders t={t} />
         </>
       )}

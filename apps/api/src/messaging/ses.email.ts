@@ -8,7 +8,7 @@ export interface EmailAttachment {
 }
 
 export interface EmailSender {
-  sendOtp(email: string, code: string): Promise<string | null>;
+  sendOtp(email: string, code: string, purpose?: 'LOGIN' | 'EMAIL_VERIFY'): Promise<string | null>;
   /** Plain-text UTF-8 email (English + Hindi in one message), optionally with PDF attachments. */
   sendText(email: string, subject: string, text: string, attachments?: EmailAttachment[]): Promise<string | null>;
 }
@@ -61,7 +61,16 @@ export class SesEmail implements EmailSender {
     return new SesEmail(from, new SESv2Client({ region, maxAttempts: 2 }));
   }
 
-  async sendOtp(email: string, code: string): Promise<string | null> {
+  async sendOtp(email: string, code: string, purpose: 'LOGIN' | 'EMAIL_VERIFY' = 'LOGIN'): Promise<string | null> {
+    if (purpose === 'EMAIL_VERIFY') {
+      const text = [
+        `Your code to confirm this email address for NaamSaathi is ${code}.`,
+        'It expires in 5 minutes. If you did not add this address, ignore this email.',
+        '',
+        `नामसाथी के लिए यह ईमेल पता पक्का करने का आपका कोड ${code} है। यह 5 मिनट में समाप्त हो जाएगा। अगर यह पता आपने नहीं जोड़ा, तो इस ईमेल को अनदेखा करें।`,
+      ].join('\n');
+      return this.sendText(email, `NaamSaathi: confirm your email (${code})`, text);
+    }
     const text = [
       `Your NaamSaathi login code is ${code}.`,
       'It expires in 5 minutes. Do not share it with anyone; NaamSaathi staff will never ask for it.',

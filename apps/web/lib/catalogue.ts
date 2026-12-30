@@ -42,7 +42,7 @@ export interface ServiceDetail {
   plans: PlanInfo[];
 }
 
-const API = (process.env['API_INTERNAL_URL'] ?? process.env['API_URL'] ?? 'http://localhost:4000').replace(/\/$/, '');
+const API = (process.env['API_INTERNAL_URL'] || process.env['API_URL'] || 'http://localhost:4000').replace(/\/$/, '');
 
 async function get<T>(path: string): Promise<T | null> {
   const res = await fetch(`${API}/api${path}`, { next: { revalidate: 60, tags: ['catalogue'] }, signal: AbortSignal.timeout(5_000) });

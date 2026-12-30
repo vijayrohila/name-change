@@ -25,8 +25,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
       return;
     }
 
-    if (exception instanceof StorageNotConfiguredError) {
-      this.log.error(`${req.method} ${req.routeOptions?.url ?? '?'} [${req.id}]: file storage is not configured`);
+    // a bucket set but no AWS keys (e.g. a developer machine): the same clear answer, not a 500
+    const noAwsKeys = exception instanceof Error && exception.name === 'CredentialsProviderError';
+    if (exception instanceof StorageNotConfiguredError || noAwsKeys) {
+      this.log.error(`${req.method} ${req.routeOptions?.url ?? '?'} [${req.id}]: file storage is not configured${noAwsKeys ? ' (no AWS credentials)' : ''}`);
       void reply.status(503).send({ statusCode: 503, code: 'STORAGE_UNAVAILABLE', message: 'File upload is not available right now.', requestId: req.id });
       return;
     }

@@ -2,8 +2,11 @@
 
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
-import { ActionButton, day, ErrorNote, Loading, Pill, Section } from '@/components/ui';
+import { respondDataRequestSchema } from '@naamsaathi/shared';
+import { ActionButton, day, ErrorNote, FormError, Loading, Pill, Section, SubmitButton, TextAreaField, useForm, BackLink } from '@/components/ui';
 import { useApi, useLoad } from '@/lib/api';
+
+const answerSchema = respondDataRequestSchema.pick({ response: true });
 
 interface Req { id: string; userId: string; type: string; status: string; details: string | null; response: string | null; dueAt: string; createdAt: string; closedAt: string | null }
 
@@ -20,20 +23,22 @@ function RequestScreen() {
   const valid = /^[0-9a-f-]{36}$/i.test(id);
   const { call } = useApi();
   const r = useLoad<Req>(valid ? `/admin/data-requests/${id}` : null);
-  const [answer, setAnswer] = useState('');
+  const answer = useForm(answerSchema, { response: '' });
   const [erased, setErased] = useState('');
   if (!valid) return <ErrorNote text="No request selected." />;
   if (r.error) return <ErrorNote text={r.error} />;
   if (!r.data) return <Loading />;
   const d = r.data;
-  const respond = (close: boolean) => async () => {
-    const x = await call(`/admin/data-requests/${id}/respond`, { method: 'POST', body: { response: answer.trim(), close } });
-    if (x.ok) setAnswer('');
-    await r.reload();
-    return { ok: x.ok, message: x.ok ? undefined : x.message };
-  };
+  const respond = (close: boolean) =>
+    answer.submit(async (v) => {
+      const x = await call(`/admin/data-requests/${id}/respond`, { method: 'POST', body: { response: v.response.trim(), close } });
+      if (!x.ok) return answer.setError('_form', x.message);
+      answer.reset({ response: '' });
+      await r.reload();
+    });
   return (
     <>
+      <BackLink href="/requests/" label="Privacy requests" />
       <div className="panel-h">
         <h1 style={{ margin: 0 }}>{d.type.toLowerCase()} request</h1>
         <Pill v={d.status} />
@@ -52,14 +57,18 @@ function RequestScreen() {
       ) : null}
       {d.status !== 'CLOSED' ? (
         <Section title="Answer">
-          <label className="f" htmlFor="ans">
-            Answer (the customer sees this and gets an email)
-          </label>
-          <textarea id="ans" rows={5} value={answer} onChange={(e) => setAnswer(e.target.value)} />
-          <div className="row" style={{ marginTop: 10 }}>
-            <ActionButton label="Answer and close" disabled={answer.trim().length < 10} run={respond(true)} />
-            <ActionButton label="Answer, keep open" className="btn light sm" disabled={answer.trim().length < 10} run={respond(false)} />
-          </div>
+          <form onSubmit={respond(true)} noValidate>
+            <TextAreaField form={answer} name="response" label="Answer" hint="The customer sees this in My orders and gets an email." rows={5} maxLength={4000} />
+            <FormError form={answer} />
+            <div className="form-actions">
+              <SubmitButton busy={answer.busy} className="btn sm">
+                Answer and close
+              </SubmitButton>
+              <button type="button" className="btn light sm" disabled={answer.busy} onClick={() => void respond(false)()}>
+                Answer, keep open
+              </button>
+            </div>
+          </form>
         </Section>
       ) : null}
       {d.type === 'ERASURE' && d.status !== 'CLOSED' ? (
@@ -70,7 +79,7 @@ function RequestScreen() {
           </p>
           <ActionButton
             label="Erase personal data"
-            confirm="Click again: this cannot be undone"
+            confirm={{ title: 'Erase this customer’s personal data?', text: 'Name, mobile, email, answers, addresses, drafts and files are removed for good. Payments and invoices stay (tax law). This cannot be undone.', confirmLabel: 'Yes, erase', tone: 'danger' }}
             className="btn ghost sm"
             run={async () => {
               const x = await call<{ orders: number; documents: number }>(`/admin/customers/${d.userId}/erase`, { method: 'POST' });

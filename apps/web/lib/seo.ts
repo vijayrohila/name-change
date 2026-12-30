@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { href, LANG_TAG, type Lang } from './i18n';
 
 /** The public site address (canonical URLs, sitemap, JSON-LD). */
-export const SITE_URL = (process.env['WEB_URL'] ?? 'http://localhost:3000').replace(/\/$/, '');
+export const SITE_URL = (process.env['WEB_URL'] || 'http://localhost:3000').replace(/\/$/, '');
 export const SITE_NAME = 'NaamSaathi';
 
 export const absolute = (path: string) => `${SITE_URL}${path === '/' ? '' : path}` || SITE_URL;

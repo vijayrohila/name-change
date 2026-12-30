@@ -34,10 +34,35 @@ export const newLawyerSchema = z
   .refine((l) => !l.workTypes.includes('NOTARY') || Boolean(l.notaryRegNo), { path: ['notaryRegNo'], message: 'Notary work needs the notary registration number' });
 export type NewLawyer = z.infer<typeof newLawyerSchema>;
 
+/**
+ * The admin edits a lawyer: the whole profile is sent (no password: the lawyer keeps their own).
+ * `notaryRegNo: null` clears it; `bank: null` removes the bank details.
+ */
+export const updateLawyerSchema = z
+  .strictObject({
+    email: emailSchema,
+    name: z.string().trim().min(2).max(100),
+    city: z.string().trim().min(2).max(60),
+    barCouncilNo: registrationNo,
+    notaryRegNo: registrationNo.nullable(),
+    workTypes: z.array(z.enum(WORK_TYPES)).min(1).max(4).refine((v) => new Set(v).size === v.length, 'Each work type once'),
+    payoutPerTaskPaise: z.number().int().min(0).max(10_000_000),
+    bank: bankDetailsSchema.nullable(),
+  })
+  .refine((l) => !l.workTypes.includes('NOTARY') || Boolean(l.notaryRegNo), { path: ['notaryRegNo'], message: 'Notary work needs the notary registration number' });
+export type UpdateLawyer = z.infer<typeof updateLawyerSchema>;
+
+/** The admin gives a lawyer a temporary password; the lawyer must replace it at the next login. */
+export const resetLawyerPasswordSchema = z.strictObject({ password: passwordSchema });
+export type ResetLawyerPassword = z.infer<typeof resetLawyerPasswordSchema>;
+
 export const lawyerListQuerySchema = z.strictObject({
   ...pageShape,
+  /** the admin's lawyer list loads them all at once (a few hundred at most) so its table search finds anyone */
+  limit: z.coerce.number().int().min(1).max(200).default(20),
   workType: z.enum(WORK_TYPES).optional(),
   city: z.string().trim().min(2).max(60).optional(),
+  status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
 });
 export type LawyerListQuery = z.infer<typeof lawyerListQuerySchema>;
 

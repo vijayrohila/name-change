@@ -2,7 +2,8 @@ import type { Prisma, PrismaClient } from '@naamsaathi/db';
 import { emailSchema, passwordSchema } from '@naamsaathi/shared';
 import { z } from 'zod';
 import { hashPassword } from '../auth/password.js';
-import { AAD, type CryptoService } from '../core/crypto.service.js';
+import { uuidv7 } from '../core/ids.js';
+import { AAD, AAD_ROW, type CryptoService } from '../core/crypto.service.js';
 
 export const newStaffSchema = z.strictObject({
   role: z.enum(['ADMIN', 'LAWYER']),
@@ -39,12 +40,14 @@ export async function createStaffAccount(
 
   const passwordHash = await hashPassword(s.password);
   return db.$transaction(async (tx) => {
+    const id = uuidv7();
     const user = await tx.user.create({
       data: {
+        id,
         role: s.role,
-        emailEnc: crypto.encryptString(s.email, AAD.userEmail),
+        emailEnc: crypto.encryptString(s.email, AAD_ROW.userEmail(id)),
         emailBidx,
-        nameEnc: crypto.encryptString(s.name, AAD.userName),
+        nameEnc: crypto.encryptString(s.name, AAD_ROW.userName(id)),
         passwordHash,
         // a password someone else chose (admin panel) must be replaced at the first login
         passwordChangeRequired: actor.via === 'admin-panel',

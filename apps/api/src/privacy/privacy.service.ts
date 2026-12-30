@@ -12,7 +12,7 @@ import {
   type RespondDataRequest,
 } from '@naamsaathi/shared';
 import type { RequestMeta } from '../auth/session.service.js';
-import { AAD, CryptoService } from '../core/crypto.service.js';
+import { AAD, AAD_ROW, CryptoService, type Aad, type RowAad } from '../core/crypto.service.js';
 import { PrismaService } from '../core/prisma.service.js';
 import { NotificationService } from '../messaging/notification.service.js';
 import { lockOrder } from '../orders/progress.js';
@@ -190,14 +190,14 @@ export class PrivacyService {
     ]);
     await db.auditLog.create({ data: { actorId: customerId, actorRole: 'CUSTOMER', action: 'DATA_EXPORTED', entity: 'user', entityId: customerId }, select: { id: true } });
 
-    const dec = (b: Uint8Array | null, aad: (typeof AAD)[keyof typeof AAD]) => this.crypto.decryptOptional(b, aad);
+    const dec = (b: Uint8Array | null, aad: Aad | RowAad) => this.crypto.decryptOptional(b, aad);
     return {
       exportedAt: new Date(),
       noticeVersion: PRIVACY_NOTICE_VERSION,
       profile: {
-        name: dec(user.nameEnc, AAD.userName),
-        mobile: dec(user.mobileEnc, AAD.userMobile),
-        email: dec(user.emailEnc, AAD.userEmail),
+        name: dec(user.nameEnc, AAD_ROW.userName(customerId)),
+        mobile: dec(user.mobileEnc, AAD_ROW.userMobile(customerId)),
+        email: dec(user.emailEnc, AAD_ROW.userEmail(customerId)),
         language: user.language,
         memberSince: user.createdAt,
         lastLoginAt: user.lastLoginAt,
@@ -313,7 +313,7 @@ export class PrivacyService {
       await tx.notificationLog.deleteMany({ where: { userId: customerId } });
       await tx.user.update({
         where: { id: customerId },
-        data: { nameEnc: null, mobileEnc: null, mobileBidx: null, emailEnc: null, emailBidx: null, status: 'INACTIVE', erasedAt: now },
+        data: { nameEnc: null, mobileEnc: null, mobileBidx: null, emailEnc: null, emailBidx: null, pendingEmailEnc: null, status: 'INACTIVE', erasedAt: now },
         select: { id: true },
       });
       await tx.auditLog.create({

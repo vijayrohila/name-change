@@ -30,6 +30,11 @@ describe('the admin team', () => {
     second.id = res.json().id;
     expect((await h.call('POST', '/api/admin/admins', { cookie: first.cookie, body: SECOND })).json().code).toBe('EMAIL_TAKEN');
     expect((await h.call('POST', '/api/admin/admins', { cookie: first.cookie, body: { ...SECOND, email: 'x@naamsaathi.com', password: 'short' } })).statusCode).toBe(400);
+    // the minimum is 8 characters: 7 is refused, 8 is accepted
+    expect((await h.call('POST', '/api/admin/admins', { cookie: first.cookie, body: { ...SECOND, email: 'x@naamsaathi.com', password: 'abc1234' } })).statusCode).toBe(400);
+    const eight = await h.call('POST', '/api/admin/admins', { cookie: first.cookie, body: { ...SECOND, email: 'eight@naamsaathi.com', name: 'Eight Chars', password: 'abcd1234' } });
+    expect(eight.statusCode).toBe(201);
+    await h.db.user.update({ where: { id: eight.json().id }, data: { status: 'INACTIVE' } });
     expect(await h.db.auditLog.count({ where: { action: 'ADMIN_CREATED', entityId: second.id, actorId: first.id } })).toBe(1);
 
     const login = await staffLogin(h, SECOND.email, SECOND.password);

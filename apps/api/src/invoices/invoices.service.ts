@@ -5,7 +5,7 @@ import { formatCaseNo, INDIAN_STATES, type DeliveryAddress } from '@naamsaathi/s
 import PDFDocument from 'pdfkit';
 import type { ServiceView } from '../catalogue/catalogue.service.js';
 import { ENV, type Env } from '../config/env.js';
-import { AAD, CryptoService } from '../core/crypto.service.js';
+import { AAD, AAD_ROW, CryptoService } from '../core/crypto.service.js';
 import { PrismaService } from '../core/prisma.service.js';
 import { buildGstr1, gstr1Csv, periodRange, type Gstr1CreditNote, type Gstr1Invoice, type Gstr1Report, type Gstr1Section } from './gstr1.js';
 import { creditNoteAmounts, creditNoteNumber, financialYear, GST_STATE_CODES, invoiceAmounts, invoiceNumber, placeOfSupply, ZERO, type InvoiceAmounts } from './gst.js';
@@ -52,7 +52,7 @@ export class InvoicesService {
     const e = this.env;
     const o = await tx.order.findUniqueOrThrow({
       where: { id: a.orderId },
-      select: { caseNumber: true, stateCode: true, gstBps: true, totalPaise: true, gstPaise: true, govtFeePaise: true, deliveryAddressEnc: true, plan: { select: { nameEn: true } }, customer: { select: { nameEnc: true } } },
+      select: { caseNumber: true, stateCode: true, gstBps: true, totalPaise: true, gstPaise: true, govtFeePaise: true, deliveryAddressEnc: true, plan: { select: { nameEn: true } }, customerId: true, customer: { select: { nameEnc: true } } },
     });
     const pos = placeOfSupply(o.stateCode, e.SELLER_STATE_CODE!);
     const sellerCode = GST_STATE_CODES[e.SELLER_STATE_CODE!]!;
@@ -76,7 +76,7 @@ export class InvoicesService {
       caseNo: formatCaseNo(o.caseNumber),
       seller: { legalName: e.SELLER_LEGAL_NAME!, gstin: e.SELLER_GSTIN!, address: e.SELLER_ADDRESS!, state: stateName(e.SELLER_STATE_CODE!), stateCode: sellerCode },
       buyer: {
-        name: this.crypto.decryptOptional(o.customer.nameEnc, AAD.userName) ?? 'Customer',
+        name: this.crypto.decryptOptional(o.customer.nameEnc, AAD_ROW.userName(o.customerId)) ?? 'Customer',
         state: stateName(buyerState),
         stateCode: pos,
         address: address ? [address.line1, address.line2, address.city, `${stateName(address.stateCode)} ${address.pincode}`].filter(Boolean).join(', ') : null,

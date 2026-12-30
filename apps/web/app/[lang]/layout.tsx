@@ -40,7 +40,7 @@ export default async function RootLayout({ children, params }: { children: React
         <a className="skip" href="#main">
           {t.skip}
         </a>
-        <ApiProvider apiBase={process.env['API_URL'] ?? 'http://localhost:4000'} lang={lang}>
+        <ApiProvider apiBase={process.env['API_URL'] || 'http://localhost:4000'} lang={lang}>
           <SiteHeader lang={lang} t={t} />
           {children}
           <SiteFooter lang={lang} t={t} services={services.map((s) => ({ id: s.id, group: s.group, name: pick(s.name, lang) }))} />

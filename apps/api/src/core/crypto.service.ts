@@ -20,9 +20,6 @@ const HEADER_LEN = 1 + IV_LEN + TAG_LEN;
  * copied into another column (or another table) fails to decrypt.
  */
 export const AAD = {
-  userName: 'users.name',
-  userMobile: 'users.mobile',
-  userEmail: 'users.email',
   sessionIp: 'sessions.ip',
   sessionUserAgent: 'sessions.user_agent',
   consentIp: 'consents.ip',
@@ -36,7 +33,6 @@ export const AAD = {
   draftBody: 'drafts.body',
   draftChangeRequest: 'drafts.change_request',
   taskBrief: 'lawyer_tasks.brief',
-  lawyerBank: 'lawyer_profiles.bank_details',
   invoiceSnapshot: 'invoices.snapshot',
   creditNoteSnapshot: 'credit_notes.snapshot',
   dataRequestDetails: 'data_requests.details',
@@ -45,6 +41,27 @@ export const AAD = {
   uploadToken: 'upload.token',
 } as const;
 export type Aad = (typeof AAD)[keyof typeof AAD];
+
+/** A context bound to one row: only made by AAD_ROW, so the row id can never be left out. */
+export type RowAad = string & { readonly __row: unique symbol };
+const row = (column: string) => (rowId: string) => {
+  if (!/^[0-9a-f-]{36}$/.test(rowId)) throw new Error('A row-bound value needs the row id');
+  return `${column}#${rowId}` as RowAad;
+};
+
+/**
+ * The most sensitive columns are bound to their row as well as their column: a value copied onto
+ * another row (someone else's mobile or email onto an account, bank details onto another lawyer)
+ * no longer decrypts. Everything else stays bound to its column.
+ */
+export const AAD_ROW = {
+  userName: row('users.name'),
+  userMobile: row('users.mobile'),
+  userEmail: row('users.email'),
+  userPendingEmail: row('users.pending_email'),
+  /** keyed by the lawyer's user id */
+  lawyerBank: row('lawyer_profiles.bank_details'),
+} as const;
 
 export type BlindIndexKind = 'mobile' | 'email' | 'ip';
 
@@ -82,7 +99,7 @@ export class CryptoService {
 
   // ───────────── encryption ─────────────
 
-  encrypt(plain: string | Uint8Array, aad: Aad): Uint8Array<ArrayBuffer> {
+  encrypt(plain: string | Uint8Array, aad: Aad | RowAad): Uint8Array<ArrayBuffer> {
     const key = this.keys.get(this.currentVersion)!;
     const iv = randomBytes(IV_LEN);
     const cipher = createCipheriv('aes-256-gcm', key, iv);
@@ -92,7 +109,7 @@ export class CryptoService {
     return toBytes(Buffer.concat([Buffer.from([this.currentVersion]), iv, cipher.getAuthTag(), ct]));
   }
 
-  decrypt(blob: Uint8Array, aad: Aad): Buffer {
+  decrypt(blob: Uint8Array, aad: Aad | RowAad): Buffer {
     const b = Buffer.from(blob);
     if (b.length < HEADER_LEN) throw new Error('Ciphertext is too short');
     const key = this.keys.get(b[0]!);
@@ -103,23 +120,23 @@ export class CryptoService {
     return Buffer.concat([decipher.update(b.subarray(HEADER_LEN)), decipher.final()]);
   }
 
-  encryptString(value: string, aad: Aad): Uint8Array<ArrayBuffer> {
+  encryptString(value: string, aad: Aad | RowAad): Uint8Array<ArrayBuffer> {
     return this.encrypt(value, aad);
   }
 
-  decryptString(blob: Uint8Array, aad: Aad): string {
+  decryptString(blob: Uint8Array, aad: Aad | RowAad): string {
     return this.decrypt(blob, aad).toString('utf8');
   }
 
-  decryptOptional(blob: Uint8Array | null | undefined, aad: Aad): string | null {
+  decryptOptional(blob: Uint8Array | null | undefined, aad: Aad | RowAad): string | null {
     return blob ? this.decryptString(blob, aad) : null;
   }
 
-  encryptJson(value: unknown, aad: Aad): Uint8Array<ArrayBuffer> {
+  encryptJson(value: unknown, aad: Aad | RowAad): Uint8Array<ArrayBuffer> {
     return this.encrypt(JSON.stringify(value), aad);
   }
 
-  decryptJson<T>(blob: Uint8Array, aad: Aad): T {
+  decryptJson<T>(blob: Uint8Array, aad: Aad | RowAad): T {
     return JSON.parse(this.decryptString(blob, aad)) as T;
   }
 

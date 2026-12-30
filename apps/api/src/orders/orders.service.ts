@@ -5,7 +5,10 @@ import {
   computePrice,
   documentsForCase,
   draftKindsForPlan,
+  emailSchema,
   formatCaseNo,
+  mobileSchema,
+  parseCaseNo,
   paymentOptions,
   PRIVACY_NOTICE_VERSION,
   type OrderStateName,
@@ -18,7 +21,7 @@ import {
 } from '@naamsaathi/shared';
 import type { RequestMeta } from '../auth/session.service.js';
 import { CatalogueService, type ServiceView } from '../catalogue/catalogue.service.js';
-import { AAD, CryptoService } from '../core/crypto.service.js';
+import { AAD, AAD_ROW, CryptoService } from '../core/crypto.service.js';
 import { PrismaService } from '../core/prisma.service.js';
 import { afterCursor, decodeCursor, encodeCursor } from '../portals/cursor.js';
 
@@ -214,11 +217,58 @@ export class OrdersService {
 
   // ───────────── admin ─────────────
 
+  /**
+   * The admin's search box: an exact mobile or email finds that customer's orders through the
+   * blind index (nothing is decrypted, no partial matching on personal data); otherwise a case
+   * number. `null` means nothing can match; `{}` means no search.
+   * Indexes: users_mobile_bidx_key / users_email_bidx_key, then orders (customer_id, created_at) or the unique case_number.
+   */
+  private async searchFilter(text: string | undefined): Promise<Prisma.OrderWhereInput | null> {
+    if (!text) return {};
+    const mobile = mobileSchema.safeParse(text);
+    const email = mobile.success ? null : emailSchema.safeParse(text);
+    if (mobile.success || email?.success) {
+      const where = mobile.success ? { mobileBidx: this.crypto.blindIndex('mobile', mobile.data) } : { emailBidx: this.crypto.blindIndex('email', email!.data!) };
+      const user = await this.prisma.db.user.findUnique({ where, select: { id: true, role: true } });
+      return user?.role === 'CUSTOMER' ? { customerId: user.id } : null;
+    }
+    const n = parseCaseNo(text);
+    return n ? { caseNumber: n } : null;
+  }
+
+  /**
+   * Names to show in lists instead of codes (service, plan, current step), from the catalogue
+   * cache: no extra query per row.
+   */
+  async listNames(rows: { serviceId: string; planCode: string | null; stageKey: string }[]) {
+    const views = new Map<string, ServiceView | undefined>();
+    for (const id of new Set(rows.map((r) => r.serviceId))) views.set(id, await this.catalogue.get(id, { includeInactive: true }));
+    const human = (k: string) => k.charAt(0) + k.slice(1).replace(/_/g, ' ').toLowerCase();
+    return (r: { serviceId: string; planCode: string | null; stageKey: string }) => {
+      const v = views.get(r.serviceId);
+      return {
+        serviceName: v?.name.en ?? r.serviceId,
+        planName: r.planCode ? (v?.plans.find((p) => p.code === r.planCode)?.name.en ?? human(r.planCode)) : null,
+        stageLabel: v?.config.stages.find((st) => st.key === r.stageKey)?.label.en ?? human(r.stageKey),
+      };
+    };
+  }
+
+  /** Orders per state, one GROUP BY on the state index (orders_state_created_at_id_idx). */
+  async countsForAdmin() {
+    const rows = await this.prisma.db.order.groupBy({ by: ['state'], _count: { _all: true } });
+    const byState = Object.fromEntries(rows.map((r) => [r.state, r._count._all])) as Record<string, number>;
+    return { all: rows.reduce((n, r) => n + r._count._all, 0), byState };
+  }
+
   /** Newest first, all or one state. Keyset on (created_at, id): indexes orders_created_at_id_idx / orders_state_created_at_id_idx. */
   async listForAdmin(q: AdminOrderListQuery) {
+    const found = await this.searchFilter(q.q);
+    if (found === null) return { items: [], nextCursor: null };
     const after = q.cursor ? decodeCursor(q.cursor) : null;
     const rows = await this.prisma.db.order.findMany({
       where: {
+        ...found,
         ...(q.state && { state: q.state as OrderState }),
         ...(after && afterCursor(after, 'desc')),
       },
@@ -240,12 +290,14 @@ export class OrdersService {
     });
     const page = rows.slice(0, q.limit);
     const last = page.at(-1);
+    const names = await this.listNames(page.map((o) => ({ serviceId: o.serviceId, planCode: o.plan?.code ?? null, stageKey: o.stageKey })));
     return {
       items: page.map((o) => ({
         id: o.id,
         caseNo: formatCaseNo(o.caseNumber),
         serviceId: o.serviceId,
         planCode: o.plan?.code ?? null,
+        ...names({ serviceId: o.serviceId, planCode: o.plan?.code ?? null, stageKey: o.stageKey }),
         state: o.state,
         stageKey: o.stageKey,
         stateCode: o.stateCode,
@@ -279,9 +331,9 @@ export class OrdersService {
       ...(await this.present(row, row.events, 'admin')),
       customer: {
         id: row.customerId,
-        name: this.crypto.decryptOptional(c.nameEnc, AAD.userName),
-        mobile: this.crypto.decryptOptional(c.mobileEnc, AAD.userMobile),
-        email: this.crypto.decryptOptional(c.emailEnc, AAD.userEmail),
+        name: this.crypto.decryptOptional(c.nameEnc, AAD_ROW.userName(row.customerId)),
+        mobile: this.crypto.decryptOptional(c.mobileEnc, AAD_ROW.userMobile(row.customerId)),
+        email: this.crypto.decryptOptional(c.emailEnc, AAD_ROW.userEmail(row.customerId)),
         language: c.language,
       },
     };

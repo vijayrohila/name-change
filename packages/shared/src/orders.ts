@@ -127,3 +127,10 @@ export const updateProfileSchema = z
   })
   .refine((p) => p.name !== undefined || p.email !== undefined || p.language !== undefined, 'Nothing to update');
 export type UpdateProfile = z.infer<typeof updateProfileSchema>;
+
+/** The code sent to a new email address (the address is used only after this). */
+export const verifyEmailSchema = z.strictObject({
+  challengeId: z.uuid(),
+  code: z.string().regex(/^\d{6}$/),
+});
+export type VerifyEmail = z.infer<typeof verifyEmailSchema>;

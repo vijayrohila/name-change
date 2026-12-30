@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { mobileSchema } from '@naamsaathi/shared';
 import { envSchema, type Env } from '../config/env.js';
-import { AAD, CryptoService } from './crypto.service.js';
+import { AAD, AAD_ROW, CryptoService } from './crypto.service.js';
 
 const key = () => randomBytes(32).toString('base64');
 
@@ -19,30 +19,44 @@ function makeEnv(overrides: Partial<Record<keyof Env, string>> = {}): Env {
   });
 }
 
+const U1 = '00000000-0000-7000-8000-000000000001';
+const U2 = '00000000-0000-7000-8000-000000000002';
+
 describe('CryptoService', () => {
   const crypto = new CryptoService(makeEnv());
 
   it('round-trips text, including Hindi', () => {
-    const blob = crypto.encryptString('प्रिया शर्मा / Priya Sharma', AAD.userName);
-    expect(crypto.decryptString(blob, AAD.userName)).toBe('प्रिया शर्मा / Priya Sharma');
+    const blob = crypto.encryptString('प्रिया शर्मा / Priya Sharma', AAD_ROW.userName(U1));
+    expect(crypto.decryptString(blob, AAD_ROW.userName(U1))).toBe('प्रिया शर्मा / Priya Sharma');
   });
 
   it('never stores the plaintext and uses a fresh IV every time', () => {
-    const a = crypto.encryptString('+919876543210', AAD.userMobile);
-    const b = crypto.encryptString('+919876543210', AAD.userMobile);
+    const a = crypto.encryptString('+919876543210', AAD_ROW.userMobile(U1));
+    const b = crypto.encryptString('+919876543210', AAD_ROW.userMobile(U1));
     expect(Buffer.from(a).includes(Buffer.from('9876543210'))).toBe(false);
     expect(Buffer.from(a).equals(Buffer.from(b))).toBe(false);
   });
 
   it('refuses a value moved to another column (AAD binding)', () => {
-    const blob = crypto.encryptString('+919876543210', AAD.userMobile);
-    expect(() => crypto.decryptString(blob, AAD.userEmail)).toThrow();
+    const blob = crypto.encryptString('+919876543210', AAD_ROW.userMobile(U1));
+    expect(() => crypto.decryptString(blob, AAD_ROW.userEmail(U1))).toThrow();
+    const form = crypto.encryptString('x', AAD.orderForm);
+    expect(() => crypto.decryptString(form, AAD.orderAddress)).toThrow();
+  });
+
+  it('refuses a sensitive value copied onto another row (row binding)', () => {
+    const mine = crypto.encryptString('attacker@example.com', AAD_ROW.userEmail(U1));
+    expect(crypto.decryptString(mine, AAD_ROW.userEmail(U1))).toBe('attacker@example.com');
+    expect(() => crypto.decryptString(mine, AAD_ROW.userEmail(U2))).toThrow(); // pasted onto someone else's account
+    const bank = crypto.encryptJson({ ifsc: 'SBIN0001234' }, AAD_ROW.lawyerBank(U1));
+    expect(() => crypto.decryptJson(bank, AAD_ROW.lawyerBank(U2))).toThrow();
+    expect(() => AAD_ROW.userEmail('')).toThrow(); // the row id cannot be left out
   });
 
   it('detects tampering', () => {
-    const blob = crypto.encryptString('secret', AAD.userName);
+    const blob = crypto.encryptString('secret', AAD_ROW.userName(U1));
     blob[blob.length - 1]! ^= 0x01;
-    expect(() => crypto.decryptString(blob, AAD.userName)).toThrow();
+    expect(() => crypto.decryptString(blob, AAD_ROW.userName(U1))).toThrow();
   });
 
   it('round-trips JSON (order form answers)', () => {
@@ -54,11 +68,11 @@ describe('CryptoService', () => {
     const k1 = key();
     const bidx = key();
     const v1 = new CryptoService(makeEnv({ DATA_KEY_B64: k1, DATA_KEY_VERSION: '1', BLIND_INDEX_KEY_B64: bidx }));
-    const old = v1.encryptString('hello', AAD.userName);
+    const old = v1.encryptString('hello', AAD_ROW.userName(U1));
     const v2 = new CryptoService(makeEnv({ DATA_KEY_B64: key(), DATA_KEY_VERSION: '2', OLD_DATA_KEYS: `1:${k1}`, BLIND_INDEX_KEY_B64: bidx }));
-    expect(v2.decryptString(old, AAD.userName)).toBe('hello');
+    expect(v2.decryptString(old, AAD_ROW.userName(U1))).toBe('hello');
     expect(v2.isStale(old)).toBe(true);
-    expect(v2.isStale(v2.encryptString('x', AAD.userName))).toBe(false);
+    expect(v2.isStale(v2.encryptString('x', AAD_ROW.userName(U1)))).toBe(false);
   });
 
   it('gives the same blind index for every way of writing the same mobile', () => {

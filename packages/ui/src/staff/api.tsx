@@ -1,7 +1,8 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { config as zodConfig } from 'zod';
+import { config as zodConfig, z } from 'zod';
+import { FormError, PasswordField, SubmitButton, TextField, useForm } from './form';
 
 /**
  * Staff panels (admin, lawyer) ↔ API. Login is the API's httpOnly cookies (never readable here).
@@ -21,7 +22,7 @@ export interface PanelConfig {
 // The CSP forbids eval; Zod would otherwise try `new Function` once and log a violation.
 zodConfig({ jitless: true });
 
-export const API_BASE = (process.env['NEXT_PUBLIC_API_URL'] ?? 'http://localhost:4000').replace(/\/$/, '');
+export const API_BASE = (process.env['NEXT_PUBLIC_API_URL'] || 'http://localhost:4000').replace(/\/$/, '');
 
 /**
  * Downloads a file the API generates (PDF, CSV) with the login cookie and saves it under
@@ -50,6 +51,8 @@ const Ctx = createContext<{ call: Call; me: Me | null; setMe: React.Dispatch<Rea
 export interface Me {
   id: string;
   role: 'ADMIN' | 'LAWYER' | 'CUSTOMER';
+  /** the person's own name, for the top bar */
+  name?: string | null;
   /** a password someone else chose (the admin) must be replaced before anything else */
   passwordChangeRequired?: boolean;
 }
@@ -128,10 +131,18 @@ export function StaffGate({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void (async () => {
       const r = await call<Me>(panel.meEndpoint);
-      setMe(r.ok ? { id: r.data.id, role: r.data.role, passwordChangeRequired: r.data.passwordChangeRequired ?? false } : null);
+      setMe(r.ok ? { id: r.data.id, role: r.data.role, name: r.data.name ?? null, passwordChangeRequired: r.data.passwordChangeRequired ?? false } : null);
       setChecked(true);
     })();
   }, [call, setMe]);
+  // the login answer has no name: fetch it once the person is in
+  const needName = Boolean(me && !me.passwordChangeRequired && me.name === undefined);
+  useEffect(() => {
+    if (!needName) return;
+    void call<Me>(panel.meEndpoint).then((r) => {
+      if (r.ok) setMe((m) => (m ? { ...m, name: r.data.name ?? null } : m));
+    });
+  }, [needName, call, setMe, panel.meEndpoint]);
   if (!checked) return <p role="status">Loading…</p>;
   if (!me) return <StaffLogin onDone={(m) => setMe(m)} />;
   if (me.passwordChangeRequired) return <SetOwnPassword onDone={() => setMe({ ...me, passwordChangeRequired: false })} />;
@@ -139,121 +150,191 @@ export function StaffGate({ children }: { children: React.ReactNode }) {
 }
 
 /** First login with a password the admin chose: the panel opens only after the person sets their own. */
+// ───────────── login forms (same rules as the API) ─────────────
+
+const workEmail = z.string().trim().min(1, 'Enter your work email').max(254).pipe(z.email('Enter a valid email address'));
+const loginSchema = z.object({ email: workEmail, password: z.string().min(1, 'Enter your password').max(128) });
+const codeSchema = z.object({ code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code from the email') });
+const ownPasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, 'Enter the password you were given'),
+    newPassword: z.string().min(8, 'Use at least 8 characters').max(128),
+    repeat: z.string().min(1, 'Type the new password again'),
+  })
+  .refine((v) => v.newPassword === v.repeat, { path: ['repeat'], message: 'The two new passwords are not the same' })
+  .refine((v) => v.newPassword !== v.currentPassword, { path: ['newPassword'], message: 'Choose a password different from the one you were given' });
+
 function SetOwnPassword({ onDone }: { onDone: () => void }) {
   const { call } = useApi();
-  const [form, setForm] = useState({ currentPassword: '', newPassword: '', repeat: '' });
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const f = useForm(ownPasswordSchema, { currentPassword: '', newPassword: '', repeat: '' });
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setError('');
-    if (form.newPassword !== form.repeat) return setError('The two new passwords are not the same.');
-    if (form.newPassword === form.currentPassword) return setError('Choose a password different from the one you were given.');
-    setBusy(true);
-    const r = await call('/staff/password', { method: 'POST', body: { currentPassword: form.currentPassword, newPassword: form.newPassword } });
-    setBusy(false);
+  const save = f.submit(async (v) => {
+    const r = await call('/staff/password', { method: 'POST', body: { currentPassword: v.currentPassword, newPassword: v.newPassword } });
     if (r.ok) return onDone();
-    setError(r.code === 'WRONG_PASSWORD' ? 'The password you were given is not correct.' : r.status === 400 ? 'Use at least 12 characters for the new password.' : r.message);
-  }
+    if (r.code === 'WRONG_PASSWORD') return f.setError('currentPassword', 'This is not the password you were given');
+    f.setError('_form', r.message);
+  });
 
   return (
     <div className="card login-card">
       <h1>Set your own password</h1>
       <p className="mut">You logged in with a password our team gave you. Choose your own before you continue; only you will know it.</p>
-      <form onSubmit={submit}>
-        <label className="f" htmlFor="pw-current">
-          Password you were given
-        </label>
-        <input id="pw-current" type="password" autoComplete="current-password" value={form.currentPassword} onChange={(e) => setForm({ ...form, currentPassword: e.target.value })} required />
-        <label className="f" htmlFor="pw-new">
-          New password (at least 12 characters)
-        </label>
-        <input id="pw-new" type="password" autoComplete="new-password" minLength={12} maxLength={128} value={form.newPassword} onChange={(e) => setForm({ ...form, newPassword: e.target.value })} required />
-        <label className="f" htmlFor="pw-repeat">
-          New password again
-        </label>
-        <input id="pw-repeat" type="password" autoComplete="new-password" value={form.repeat} onChange={(e) => setForm({ ...form, repeat: e.target.value })} required />
-        <button className="btn" type="submit" disabled={busy}>
-          Save and continue
-        </button>
+      <form onSubmit={save} noValidate>
+        <PasswordField form={f} name="currentPassword" label="Password you were given" autoComplete="current-password" />
+        <PasswordField form={f} name="newPassword" label="New password" hint="At least 8 characters. A short sentence works well." autoComplete="new-password" />
+        <PasswordField form={f} name="repeat" label="New password again" autoComplete="new-password" />
+        <FormError form={f} />
+        <SubmitButton busy={f.busy}>Save and continue</SubmitButton>
       </form>
-      {error ? (
-        <p className="err" role="alert">
-          {error}
-        </p>
-      ) : null}
     </div>
   );
 }
 
+const changePasswordForm = z
+  .object({
+    currentPassword: z.string().min(1, 'Enter your current password'),
+    newPassword: z.string().min(8, 'Use at least 8 characters').max(128),
+    repeat: z.string().min(1, 'Type the new password again'),
+  })
+  .refine((v) => v.newPassword === v.repeat, { path: ['repeat'], message: 'The two new passwords are not the same' })
+  .refine((v) => v.newPassword !== v.currentPassword, { path: ['newPassword'], message: 'Choose a password different from the current one' });
+
+/** Account pages (admin and lawyer): change your own password. Other sessions end. */
+export function ChangePasswordForm() {
+  const { call } = useApi();
+  const f = useForm(changePasswordForm, { currentPassword: '', newPassword: '', repeat: '' });
+  const [done, setDone] = useState(false);
+  const save = f.submit(async (v) => {
+    setDone(false);
+    const r = await call('/staff/password', { method: 'POST', body: { currentPassword: v.currentPassword, newPassword: v.newPassword } });
+    if (r.ok) {
+      f.reset({ currentPassword: '', newPassword: '', repeat: '' });
+      return setDone(true);
+    }
+    if (r.code === 'WRONG_PASSWORD') return f.setError('currentPassword', 'The current password is not correct');
+    f.setError('_form', r.message);
+  });
+  return (
+    <form onSubmit={save} noValidate className="narrow-form">
+      <PasswordField form={f} name="currentPassword" label="Current password" autoComplete="current-password" />
+      <PasswordField form={f} name="newPassword" label="New password" hint="At least 8 characters. A short sentence works well." autoComplete="new-password" />
+      <PasswordField form={f} name="repeat" label="New password again" autoComplete="new-password" />
+      <FormError form={f} />
+      <div className="form-actions">
+        <SubmitButton busy={f.busy} className="btn sm">
+          Change password
+        </SubmitButton>
+      </div>
+      {done ? (
+        <p className="alert ok" role="status">
+          Password changed. Your other sessions were signed out.
+        </p>
+      ) : null}
+    </form>
+  );
+}
+
+/** "4:05" */
+const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
 function StaffLogin({ onDone }: { onDone: (m: Me) => void }) {
   const { call, panel } = useApi();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const login = useForm(loginSchema, { email: '', password: '' });
+  const codeForm = useForm(codeSchema, { code: '' });
   const [challengeId, setChallengeId] = useState('');
-  const [code, setCode] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  /** when the code expires, by this browser's clock (worked out from the seconds the API gives) */
+  const [expiresAt, setExpiresAt] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
 
-  async function login(e: React.FormEvent) {
-    e.preventDefault();
-    setError('');
-    setBusy(true);
-    const r = await call<{ challengeId: string }>('/auth/staff/login', { method: 'POST', body: { email, password } });
-    setBusy(false);
-    if (!r.ok) return setError(r.status === 429 ? 'Too many attempts. Wait a few minutes.' : 'Email or password is not correct.');
+  // tick once a second while a code is waiting
+  useEffect(() => {
+    if (!challengeId) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [challengeId]);
+  const left = Math.max(0, Math.ceil((expiresAt - now) / 1000));
+  const expired = !!challengeId && left === 0;
+
+  /** Password check; on success a code goes to the email (also used for "Send a new code"). */
+  async function requestCode(v: { email: string; password: string }) {
+    const r = await call<{ challengeId: string; expiresInSeconds: number }>('/auth/staff/login', { method: 'POST', body: { email: v.email.trim(), password: v.password } });
+    if (!r.ok) {
+      login.setError('_form', r.status === 429 ? 'Too many attempts. Wait a few minutes and try again.' : 'Email or password is not correct.');
+      setChallengeId('');
+      return false;
+    }
     setChallengeId(r.data.challengeId);
+    setExpiresAt(Date.now() + (r.data.expiresInSeconds ?? 300) * 1000);
+    setNow(Date.now());
+    codeForm.reset({ code: '' });
+    return true;
   }
 
-  async function verify(e: React.FormEvent) {
-    e.preventDefault();
-    setError('');
-    setBusy(true);
-    const r = await call<{ user: Me }>('/auth/staff/verify', { method: 'POST', body: { challengeId, code } });
-    setBusy(false);
-    if (!r.ok) return setError('That code is not right or has expired.');
+  const sendPassword = login.submit(async (v) => {
+    await requestCode(v);
+  });
+
+  async function resend() {
+    setNotice('');
+    if (await requestCode(login.values)) setNotice('A new code is on its way to your email.');
+  }
+
+  const verify = codeForm.submit(async (v) => {
+    if (expired) return;
+    setNotice('');
+    const r = await call<{ user: Me }>('/auth/staff/verify', { method: 'POST', body: { challengeId, code: v.code } });
+    if (!r.ok) return codeForm.setError('code', 'That code is not right or has expired');
     if (r.data.user.role !== panel.role) {
       await call('/auth/logout', { method: 'POST' });
-      return setError(panel.wrongRoleMessage);
+      return codeForm.setError('_form', panel.wrongRoleMessage);
     }
     onDone(r.data.user);
-  }
+  });
 
   return (
     <div className="card login-card">
       <h1>{panel.title}</h1>
       {!challengeId ? (
-        <form onSubmit={login}>
-          <label className="f" htmlFor="email">
-            Work email
-          </label>
-          <input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
-          <label className="f" htmlFor="password">
-            Password
-          </label>
-          <input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-          <button className="btn" type="submit" disabled={busy}>
-            Continue
-          </button>
+        <form onSubmit={sendPassword} noValidate>
+          <TextField form={login} name="email" label="Work email" type="email" autoComplete="username" />
+          <PasswordField form={login} name="password" label="Password" autoComplete="current-password" />
+          <FormError form={login} />
+          <SubmitButton busy={login.busy}>Continue</SubmitButton>
         </form>
       ) : (
-        <form onSubmit={verify}>
-          <p className="mut">We sent a 6-digit code to your email.</p>
-          <label className="f" htmlFor="code">
-            Code
-          </label>
-          <input id="code" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} required />
-          <button className="btn" type="submit" disabled={busy}>
-            Log in
-          </button>
+        <form onSubmit={verify} noValidate>
+          <p className="mut">We sent a 6-digit code to {login.values.email.trim()}.</p>
+          <div className="code-field">
+            <TextField form={codeForm} name="code" label="Code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} disabled={expired} />
+          </div>
+          {expired ? (
+            <>
+              <p className="field-error" role="alert">
+                The code has expired.
+              </p>
+              <button className="btn" type="button" disabled={login.busy} onClick={() => void resend()}>
+                Send a new code
+              </button>
+            </>
+          ) : (
+            <>
+              {/* not read out every second; the expiry itself is announced once */}
+              <p className="small mut otp-timer" aria-live="off">
+                Code expires in <b>{mmss(left)}</b>
+              </p>
+              <FormError form={codeForm} />
+              <SubmitButton busy={codeForm.busy}>Log in</SubmitButton>
+            </>
+          )}
+          {notice ? (
+            <p className="small" role="status">
+              {notice}
+            </p>
+          ) : null}
+          {login.errors._form ? <FormError form={login} /> : null}
         </form>
       )}
-      {error ? (
-        <p className="err" role="alert">
-          {error}
-        </p>
-      ) : null}
     </div>
   );
 }

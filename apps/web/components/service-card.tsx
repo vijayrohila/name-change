@@ -2,12 +2,23 @@ import Link from 'next/link';
 import type { Dictionary } from '@/lib/dictionaries';
 import type { CatalogueItem } from '@/lib/catalogue';
 import { href, pick, rupees, type Lang } from '@/lib/i18n';
+import { Fa } from './fa';
 import { Icon, ServiceTile } from './icons';
 
-export function ServiceCard({ s, lang, t, main = false }: { s: CatalogueItem; lang: Lang; t: Dictionary; main?: boolean }) {
+/** `reveal`: the card's place in its row, for the home page's rise-into-view delay. */
+export function ServiceCard({ s, lang, t, main = false, reveal }: { s: CatalogueItem; lang: Lang; t: Dictionary; main?: boolean; reveal?: number }) {
   return (
-    <Link className={`svc${main ? ' main' : ''}`} href={href(lang, `/services/${s.id}`)}>
-      {main ? <span className="rib">{t.popular}</span> : null}
+    <Link
+      className={`svc${main ? ' main' : ''}${reveal !== undefined ? ' rv' : ''}`}
+      style={reveal !== undefined ? ({ '--d': `${(reveal % 4) * 0.08}s` } as React.CSSProperties) : undefined}
+      href={href(lang, `/services/${s.id}`)}
+    >
+      {main ? (
+        <span className="rib">
+          <Fa name="fire" />
+          {t.popular}
+        </span>
+      ) : null}
       <ServiceTile id={s.id} />
       <b>{pick(s.name, lang)}</b>
       <span className="ds">{pick(s.description, lang)}</span>
@@ -15,7 +26,8 @@ export function ServiceCard({ s, lang, t, main = false }: { s: CatalogueItem; la
         <ul>
           {[t.mainL1, t.mainL2, t.mainL3, t.mainL4].map((x) => (
             <li key={x}>
-              <Icon name="check" /> {x}
+              <Fa name="circle-check" />
+              {x}
             </li>
           ))}
         </ul>

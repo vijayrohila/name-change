@@ -1,9 +1,12 @@
 'use client';
 
-import { DOCUMENT_MIME_TYPES, MAX_DOCUMENT_BYTES, TASK_DECLINE_REASONS } from '@naamsaathi/shared';
+import { declineTaskSchema, DOCUMENT_MIME_TYPES, MAX_DOCUMENT_BYTES, TASK_DECLINE_REASONS } from '@naamsaathi/shared';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { ActionButton, day, ErrorNote, Loading, Pill, rupees, Section, when } from '@naamsaathi/ui/staff/widgets';
+import { BackLink } from '@naamsaathi/ui/staff/shell';
+import { useConfirm } from '@naamsaathi/ui/staff/confirm';
+import { FilterSelect, FormError, SelectField, SubmitButton, useForm } from '@naamsaathi/ui/staff/form';
 import { downloadFile, useApi, useLoad } from '@/lib/api';
 
 interface Task {
@@ -46,7 +49,6 @@ function TaskScreen() {
   const valid = /^[0-9a-f-]{36}$/i.test(id);
   const { call } = useApi();
   const t = useLoad<Task>(valid ? `/lawyer/tasks/${id}` : null);
-  const [reason, setReason] = useState<string>(TASK_DECLINE_REASONS[0]);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -91,6 +93,7 @@ function TaskScreen() {
   const canUpload = d.status === 'ACCEPTED' || d.status === 'REJECTED';
   return (
     <>
+      <BackLink href="/tasks/" label="My cases" />
       <div className="panel-h">
         <h1 style={{ margin: 0 }}>
           {d.caseNo} · {d.workType}
@@ -128,19 +131,7 @@ function TaskScreen() {
               <div className="row">
                 <ActionButton label="Accept" run={act('accept')} />
               </div>
-              <div className="inline-form">
-                <div>
-                  <label htmlFor="dr">Or decline, reason</label>
-                  <select id="dr" value={reason} onChange={(e) => setReason(e.target.value)}>
-                    {TASK_DECLINE_REASONS.map((r) => (
-                      <option key={r} value={r}>
-                        {r.replace(/_/g, ' ').toLowerCase()}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <ActionButton label="Decline" confirm="Click again to decline" className="btn ghost sm" run={act('decline', { reason })} />
-              </div>
+              <DeclineForm run={(reason) => act('decline', { reason })()} />
             </Section>
           ) : null}
 
@@ -211,16 +202,7 @@ function PrintDraft({ path, fileName, id }: { path: string; fileName: string; id
   const [space, setSpace] = useState('0');
   return (
     <div className="inline-form" style={{ marginTop: 8 }}>
-      <div>
-        <label htmlFor={`pp-${id}`}>Print on</label>
-        <select id={`pp-${id}`} value={space} onChange={(e) => setSpace(e.target.value)}>
-          {PAPER.map(([v, l]) => (
-            <option key={v} value={v}>
-              {l}
-            </option>
-          ))}
-        </select>
-      </div>
+      <FilterSelect id={`pp-${id}`} label="Print on" value={space} onChange={setSpace} options={PAPER} />
       <ActionButton
         label="Download PDF"
         run={async () => {
@@ -229,5 +211,36 @@ function PrintDraft({ path, fileName, id }: { path: string; fileName: string; id
         }}
       />
     </div>
+  );
+}
+
+const DECLINE_OPTIONS = TASK_DECLINE_REASONS.map((r) => [r, r.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase())] as const);
+
+function DeclineForm({ run }: { run: (reason: string) => Promise<{ ok: boolean; message?: string }> }) {
+  const f = useForm(declineTaskSchema, { reason: '' as (typeof TASK_DECLINE_REASONS)[number] });
+  const confirm = useConfirm();
+  return (
+    <form
+      className="inline-form"
+      noValidate
+      onSubmit={f.submit(async (v) => {
+        const ok = await confirm({
+          title: 'Decline this case?',
+          text: 'The NaamSaathi team will give it to another lawyer. You cannot take it back after declining.',
+          confirmLabel: 'Yes, decline',
+          cancelLabel: 'Keep the case',
+          tone: 'danger',
+        });
+        if (!ok) return;
+        const r = await run(v.reason);
+        if (!r.ok) f.setError('_form', r.message ?? 'Failed');
+      })}
+    >
+      <SelectField form={f} name="reason" label="Or decline, reason" placeholder="Choose a reason" options={DECLINE_OPTIONS} />
+      <SubmitButton busy={f.busy} className="btn ghost sm">
+        Decline
+      </SubmitButton>
+      <FormError form={f} />
+    </form>
   );
 }

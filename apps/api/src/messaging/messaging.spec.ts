@@ -36,6 +36,14 @@ describe('SesEmail', () => {
     expect(input.Content.Simple.Body.Text.Data).toContain('654321');
     expect(input.Content.Simple.Body.Text.Data).toContain('नामसाथी');
   });
+
+  it('an email-confirmation code says so (not "login code")', async () => {
+    const send = vi.fn(async () => ({ MessageId: 'ses-3' }));
+    await new SesEmail('no-reply@naamsaathi.com', { send } as never).sendOtp('new@example.com', '123456', 'EMAIL_VERIFY');
+    const input = (send.mock.calls[0] as unknown as [{ input: any }])[0].input;
+    expect(input.Content.Simple.Subject.Data).toBe('NaamSaathi: confirm your email (123456)');
+    expect(input.Content.Simple.Body.Text.Data).not.toContain('login code');
+  });
 });
 
 describe('deliverOtp (queue worker)', () => {
@@ -61,7 +69,10 @@ describe('deliverOtp (queue worker)', () => {
     }
     const d = deps(payload({ channel: 'EMAIL', to: 'a@b.com' }));
     await deliverOtp({ logId: 'L2', payloadEnc: 'x' }, d);
-    expect(d.email!.sendOtp).toHaveBeenCalledWith('a@b.com', '111222');
+    expect(d.email!.sendOtp).toHaveBeenCalledWith('a@b.com', '111222', 'LOGIN');
+    const v = deps(payload({ channel: 'EMAIL', to: 'new@b.com', purpose: 'EMAIL_VERIFY' }));
+    await deliverOtp({ logId: 'L2b', payloadEnc: 'x' }, v);
+    expect(v.email!.sendOtp).toHaveBeenCalledWith('new@b.com', '111222', 'EMAIL_VERIFY');
     expect(d.markSent).toHaveBeenCalledWith('L2', 'mail-ref');
   });
 

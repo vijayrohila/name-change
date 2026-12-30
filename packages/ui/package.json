@@ -8,7 +8,11 @@
     "./theme.css": "./src/theme.css",
     "./staff/api": "./src/staff/api.tsx",
     "./staff/widgets": "./src/staff/widgets.tsx",
-    "./staff.css": "./src/staff.css"
+    "./staff.css": "./src/staff.css",
+    "./staff/form": "./src/staff/form.tsx",
+    "./staff/shell": "./src/staff/shell.tsx",
+    "./staff/overview": "./src/staff/overview.tsx",
+    "./staff/confirm": "./src/staff/confirm.tsx"
   },
   "type": "module",
   "peerDependencies": {

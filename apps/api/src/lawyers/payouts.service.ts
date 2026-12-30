@@ -1,7 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@naamsaathi/db';
 import type { CreatePayout, PayoutListQuery } from '@naamsaathi/shared';
-import { AAD, CryptoService } from '../core/crypto.service.js';
+import { AAD, AAD_ROW, CryptoService } from '../core/crypto.service.js';
 import { PrismaService } from '../core/prisma.service.js';
 import { NotificationService } from '../messaging/notification.service.js';
 import { afterCursor, decodeCursor, encodeCursor } from '../portals/cursor.js';
@@ -102,7 +102,7 @@ export class PayoutsService {
         referenceNo: p.referenceNo,
         paidAt: p.paidAt,
         tasks: p._count.tasks,
-        ...(!lawyerId && { lawyer: { id: p.lawyer.userId, name: this.crypto.decryptOptional(p.lawyer.user.nameEnc, AAD.userName) } }),
+        ...(!lawyerId && { lawyer: { id: p.lawyer.userId, name: this.crypto.decryptOptional(p.lawyer.user.nameEnc, AAD_ROW.userName(p.lawyer.userId)) } }),
       })),
       nextCursor: rows.length > q.limit && last ? encodeCursor(last.createdAt, last.id) : null,
     };

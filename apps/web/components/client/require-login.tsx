@@ -10,6 +10,8 @@ export interface Me {
   name: string | null;
   mobile: string | null;
   email: string | null;
+  /** a new email waiting for its code */
+  pendingEmail?: string | null;
   language: 'EN' | 'HI';
 }
 

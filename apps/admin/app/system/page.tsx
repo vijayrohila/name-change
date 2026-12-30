@@ -34,7 +34,7 @@ export default function System() {
         <Loading />
       ) : (
         <>
-          <div className="card" style={{ padding: 8 }}>
+          <div className="card list-card">
             <table className="stack">
               <thead>
                 <tr>

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { sendPdf } from '../orders/draft-pdf.js';
 import { Throttle } from '@nestjs/throttler';
@@ -12,6 +12,8 @@ import {
   lawyerTaskQuerySchema,
   markPayoutPaidSchema,
   newLawyerSchema,
+  updateLawyerSchema,
+  resetLawyerPasswordSchema,
   payoutListQuerySchema,
   returnTaskSchema,
   uploadCompleteSchema,
@@ -24,6 +26,8 @@ import {
   type LawyerTaskQuery,
   type MarkPayoutPaid,
   type NewLawyer,
+  type UpdateLawyer,
+  type ResetLawyerPassword,
   type PayoutListQuery,
   type ReturnTask,
   type UploadComplete,
@@ -58,9 +62,33 @@ export class AdminLawyersController {
     return this.lawyers.list(q);
   }
 
+  /** How many lawyers are active / switched off (the tabs above the list). */
+  @Get('lawyer-counts')
+  counts() {
+    return this.lawyers.counts();
+  }
+
+  /** Name, email and status only (no bank details, so not a bank view): for pages like the password reset. */
+  @Get('lawyers/:lawyerId/summary')
+  summary(@Param('lawyerId', id) lawyerId: string) {
+    return this.lawyers.summary(lawyerId);
+  }
+
   @Get('lawyers/:lawyerId')
   detail(@CurrentUser() user: AuthUser, @Param('lawyerId', id) lawyerId: string) {
     return this.lawyers.detail(user, lawyerId);
+  }
+
+  @Patch('lawyers/:lawyerId')
+  update(@CurrentUser() user: AuthUser, @Param('lawyerId', id) lawyerId: string, @Body({ schema: updateLawyerSchema }) body: UpdateLawyer) {
+    return this.lawyers.update(user, lawyerId, body);
+  }
+
+  @Throttle({ default: { limit: 10, ttl: TEN_MINUTES } })
+  @Post('lawyers/:lawyerId/password')
+  @HttpCode(200)
+  resetPassword(@CurrentUser() user: AuthUser, @Param('lawyerId', id) lawyerId: string, @Body({ schema: resetLawyerPasswordSchema }) body: ResetLawyerPassword) {
+    return this.lawyers.resetPassword(user, lawyerId, body.password);
   }
 
   @Post('lawyers/:lawyerId/deactivate')
@@ -133,6 +161,13 @@ export class LawyerPanelController {
     private readonly tasks: TasksService,
     private readonly payouts: PayoutsService,
   ) {}
+
+  /** The lawyer's overview: own cases and earnings only. */
+  @Get('overview')
+  async overview(@CurrentUser() user: AuthUser) {
+    const [work, earnings] = await Promise.all([this.tasks.overviewForLawyer(user.id), this.payouts.earnings(user.id)]);
+    return { ...work, earnings };
+  }
 
   @Get('tasks')
   list(@CurrentUser() user: AuthUser, @Query({ schema: lawyerTaskQuerySchema }) q: LawyerTaskQuery) {

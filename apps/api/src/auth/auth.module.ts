@@ -29,5 +29,7 @@ import { UserAwareThrottlerGuard } from './throttler.guard.js';
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_GUARD, useClass: UserAwareThrottlerGuard },
   ],
+  // the customer's email confirmation (portals) sends and checks codes too
+  exports: [OtpService],
 })
 export class AuthModule {}

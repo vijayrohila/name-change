@@ -3,9 +3,9 @@
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 
-/** The panel opens on the orders list. */
+/** The panel opens on the overview. */
 export default function Home() {
   const router = useRouter();
-  useEffect(() => router.replace('/orders/'), [router]);
+  useEffect(() => router.replace('/dashboard/'), [router]);
   return null;
 }

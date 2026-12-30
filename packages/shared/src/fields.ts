@@ -23,7 +23,7 @@ export const emailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email
 export const otpCodeSchema = z.string().regex(/^\d{6}$/, 'Enter the 6-digit code');
 
 /** Staff passwords: long, any characters (no composition rules; length matters most). */
-export const passwordSchema = z.string().min(12, 'Use at least 12 characters').max(128);
+export const passwordSchema = z.string().min(8, 'Use at least 8 characters').max(128);
 
 export const uuidSchema = z.uuid();
 

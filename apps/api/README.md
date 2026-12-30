@@ -20,7 +20,7 @@ Run once on the server after the migrations (`npm run deploy -w @naamsaathi/db`)
 
 ```bash
 npm run admin:create -w @naamsaathi/api -- --email owner@example.com --name "Owner Name"
-# asks for the password twice (hidden, min 12 chars); or set ADMIN_PASSWORD for automation
+# asks for the password twice (hidden, min 8 chars); or set ADMIN_PASSWORD for automation
 ```
 
 Email and name are stored encrypted, the password as Argon2id, and an `ADMIN_CREATED` audit row is written. Only the first admin is made this way. More admins (Admins page) and lawyers are added from the admin panel with the same `createStaffAccount` code; they must set their own password at their first login.
@@ -373,7 +373,7 @@ Before going live, check in the MSG91 dashboard that the Flow template is DLT-ap
 ## Security in place
 
 - **Encryption:** `CryptoService` = AES-256-GCM with a key-version byte (rotation) and per-column AAD. Blind indexes (HMAC-SHA256 with HKDF sub-keys) for mobile, email and IP. OTPs and refresh tokens are stored only as hashes.
-- **Login:** customers use mobile OTP (6 digits, 5 min, 5 tries, 30 s resend, 3 per 10 min). Staff use Argon2id passwords + email OTP, a 5-strike lock for 15 minutes, and timing-safe answers that don't reveal which emails exist. A lawyer added by the admin must set their own password at the first login: until then the access token carries a `pwc` mark and every route except `me` and `/staff/password` answers 403 `PASSWORD_CHANGE_REQUIRED` (the panels show a "Set your own password" screen).
+- **Login:** customers use mobile OTP (6 digits, 5 min, 5 tries, 30 s resend, 3 per 10 min). Staff use Argon2id passwords + email OTP. Wrong passwords are counted by email and address: 5 lock that address for 15 minutes, 50 an hour from all addresses lock the account; every failure leaves the same trace, staff email or not, so answers reveal nothing. A customer's new email is used only after the code sent to it is entered (`PATCH /api/customer/me`, then `POST /api/customer/me/email/verify`). Customer name, mobile and email and lawyer bank details are encrypted with their row id in the context (`AAD_ROW`). A lawyer added by the admin must set their own password at the first login: until then the access token carries a `pwc` mark and every route except `me` and `/staff/password` answers 403 `PASSWORD_CHANGE_REQUIRED` (the panels show a "Set your own password" screen).
 - **Sessions:** 15-minute JWT access cookie + rotating refresh cookie, both `httpOnly`, `Secure` in production, `SameSite=Strict`; the refresh cookie is scoped to `/api/auth`.
 - **Access control:** a global guard, **deny by default**: every route needs `@Public()` or `@Roles(...)`. Ownership filters live inside the queries.
 - **Input:** Zod schemas from `@naamsaathi/shared` (strict: unknown fields → 400), 1 MB body limit.

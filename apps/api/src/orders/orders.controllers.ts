@@ -187,6 +187,12 @@ export class AdminOrdersController {
     return this.orders.listForAdmin(q);
   }
 
+  /** How many orders are in each state (the tabs above the list). */
+  @Get('order-counts')
+  counts() {
+    return this.orders.countsForAdmin();
+  }
+
   @Get('orders/:orderId')
   detail(@CurrentUser() user: AuthUser, @Param('orderId', id) orderId: string) {
     return this.orders.detailForAdmin(user, orderId);

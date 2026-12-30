@@ -2,7 +2,8 @@
 
 import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
-import { ActionButton, ErrorNote, Loading, Pill, rupees, Section } from '@/components/ui';
+import Link from 'next/link';
+import { ActionButton, BackLink, ErrorNote, Flash, Loading, Pill, rupees, Section } from '@/components/ui';
 import { useApi, useLoad } from '@/lib/api';
 
 interface Lawyer {
@@ -42,11 +43,22 @@ function LawyerScreen() {
   };
   return (
     <>
+      <BackLink href="/lawyers/" label="Lawyers" />
       <div className="panel-h">
-        <h1 style={{ margin: 0 }}>{d.name}</h1>
-        <Pill v={d.status} />
+        <h1 style={{ margin: 0 }}>
+          {d.name} <Pill v={d.status} />
+        </h1>
+        <div className="page-actions">
+          <Link className="btn sm light" href={`/lawyers/password/?id=${id}`}>
+            Reset password
+          </Link>
+          <Link className="btn sm" href={`/lawyers/edit/?id=${id}`}>
+            Edit lawyer
+          </Link>
+        </div>
       </div>
-      <Section title="Profile" actions={<ActionButton label={d.status === 'ACTIVE' ? 'Switch off' : 'Switch on'} confirm="Click again to confirm" className="btn light sm" run={toggle} />}>
+      <Flash />
+      <Section title="Profile" actions={<ActionButton label={d.status === 'ACTIVE' ? 'Switch off' : 'Switch on'} confirm={d.status === 'ACTIVE' ? { title: `Switch off ${d.name ?? 'this lawyer'}?`, text: 'They are signed out everywhere and get no new work. Their finished work and payouts stay.', confirmLabel: 'Yes, switch off', tone: 'danger' } : { title: `Switch on ${d.name ?? 'this lawyer'}?`, text: 'They can log in and receive work again.', confirmLabel: 'Yes, switch on', tone: 'question' }} className="btn light sm" run={toggle} />}>
         <dl className="kv">
           <dt>Email</dt>
           <dd>{d.email}</dd>

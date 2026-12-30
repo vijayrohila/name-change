@@ -1,7 +1,8 @@
 'use client';
 
+import { gstr1QuerySchema } from '@naamsaathi/shared';
 import { useState } from 'react';
-import { ActionButton, ErrorNote, Loading, rupees, Section } from '@/components/ui';
+import { ActionButton, ErrorNote, Loading, rupees, Section, SubmitButton, TextField, useForm } from '@/components/ui';
 import { API_BASE, useLoad } from '@/lib/api';
 
 interface Tax { taxablePaise: number; cgstPaise: number; sgstPaise: number; igstPaise: number }
@@ -43,8 +44,9 @@ function TaxCells({ t }: { t: Tax }) {
 }
 
 export default function GstReport() {
-  const [range, setRange] = useState({ from: lastMonth(), to: lastMonth() });
-  const [shown, setShown] = useState(range);
+  const [shown, setShown] = useState({ from: lastMonth(), to: lastMonth() });
+  const f = useForm(gstr1QuerySchema, shown);
+  const show = f.submit((v) => setShown({ from: v.from, to: v.to }));
   const q = `from=${shown.from}&to=${shown.to}`;
   const rep = useLoad<Report>(`/admin/reports/gstr1?${q}`);
   const r = rep.data;
@@ -59,24 +61,12 @@ export default function GstReport() {
       </p>
 
       <Section title="Period">
-        <form
-          className="inline-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setShown(range);
-          }}
-        >
-          <div>
-            <label htmlFor="g-f">From month</label>
-            <input id="g-f" type="month" value={range.from} onChange={(e) => setRange({ from: e.target.value, to: range.to < e.target.value ? e.target.value : range.to })} required />
-          </div>
-          <div>
-            <label htmlFor="g-t">To month</label>
-            <input id="g-t" type="month" min={range.from} value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} required />
-          </div>
-          <button type="submit" className="btn sm">
+        <form className="inline-form" onSubmit={show} noValidate>
+          <TextField form={f} name="from" label="From month" type="month" />
+          <TextField form={f} name="to" label="To month" type="month" min={f.values.from} />
+          <SubmitButton busy={f.busy} className="btn sm">
             Show
-          </button>
+          </SubmitButton>
         </form>
         <p className="small mut">One month for a monthly return, or up to three months for a quarterly one.</p>
       </Section>
@@ -90,7 +80,7 @@ export default function GstReport() {
             <p className="small">
               Seller GSTIN: <b>{r.seller.gstin ?? 'not set'}</b>
             </p>
-            <div className="card" style={{ padding: 8 }}>
+            <div className="card list-card">
               <table className="stack">
                 <thead>
                   <tr>
@@ -150,7 +140,7 @@ export default function GstReport() {
             {r.b2cs.length === 0 ? (
               <p className="mut">Nothing in this period.</p>
             ) : (
-              <div className="card" style={{ padding: 8 }}>
+              <div className="card list-card">
                 <table className="stack">
                   <thead>
                     <tr>
@@ -194,7 +184,7 @@ export default function GstReport() {
           ) : null}
 
           <Section title="HSN / SAC summary and documents issued">
-            <div className="card" style={{ padding: 8 }}>
+            <div className="card list-card">
               <table className="stack">
                 <thead>
                   <tr>

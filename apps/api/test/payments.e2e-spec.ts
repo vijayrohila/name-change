@@ -632,4 +632,14 @@ describe('payment hardening (security review)', () => {
     expect((await webhook('payment.failed', payload, { eventId: 'evt_first_one' })).json()).toEqual({ status: 'ok' });
     expect((await webhook('payment.failed', payload, { eventId: 'evt_second_one' })).json()).toEqual({ status: 'duplicate' });
   });
+
+  it('the dashboard: billed today = invoices minus credit notes issued today', async () => {
+    const inv = await h.db.invoice.aggregate({ _sum: { totalPaise: true } });
+    const cn = await h.db.creditNote.aggregate({ _sum: { totalPaise: true } });
+    expect(await h.db.creditNote.count()).toBeGreaterThan(0);
+    const d = (await h.call('GET', '/api/admin/dashboard', { cookie: admin.cookie })).json();
+    const net = (inv._sum.totalPaise ?? 0) - (cn._sum.totalPaise ?? 0);
+    expect(d.today.billedPaise).toBe(net);
+    expect(d.days.at(-1).billedPaise).toBe(net);
+  });
 });

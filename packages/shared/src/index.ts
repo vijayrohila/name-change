@@ -70,5 +70,7 @@ export type PageQuery = z.infer<typeof pageQuerySchema>;
 export const adminOrderListQuerySchema = z.strictObject({
   ...pageQuerySchema.shape,
   state: z.enum(ORDER_STATES).optional(),
+  /** a case number (NS-1001), or the customer's exact mobile or email (matched by blind index) */
+  q: z.string().trim().min(1).max(254).optional(),
 });
 export type AdminOrderListQuery = z.infer<typeof adminOrderListQuerySchema>;

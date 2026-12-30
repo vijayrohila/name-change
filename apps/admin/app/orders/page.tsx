@@ -1,15 +1,19 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
-import { ErrorNote, Loading, Pill, rupees, when } from '@/components/ui';
-import { useApi } from '@/lib/api';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useCallback, useEffect, useState } from 'react';
+import { ErrorNote, FilterCheck, FilterTabs, Loading, PageHead, Pill, rupees, TableSearch, when, Cols, TableScroll } from '@/components/ui';
+import { useApi, useLoad } from '@/lib/api';
 
 interface Row {
   id: string;
   caseNo: string;
   serviceId: string;
   planCode: string | null;
+  serviceName: string;
+  planName: string | null;
+  stageLabel: string;
   state: string;
   stageKey: string;
   stateCode: string;
@@ -18,26 +22,43 @@ interface Row {
   lastActivityAt: string;
   createdAt: string;
 }
-const STATES = ['', 'PAYMENT_PENDING', 'IN_PROGRESS', 'ON_HOLD', 'COMPLETED', 'CANCELLED', 'REFUNDED'];
+const STATES = ['PAYMENT_PENDING', 'IN_PROGRESS', 'ON_HOLD', 'COMPLETED', 'CANCELLED', 'REFUNDED'] as const;
+const label = (s: string) => s.charAt(0) + s.slice(1).replace(/_/g, ' ').toLowerCase();
 const DAY = 86_400_000;
 
-export default function Orders() {
+export default function OrdersPage() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <Orders />
+    </Suspense>
+  );
+}
+
+function Orders() {
   const { call } = useApi();
-  const [state, setState] = useState('');
+  const router = useRouter();
+  const params = useSearchParams();
+  const search = params?.get('q')?.trim() ?? '';
+  const counts = useLoad<{ all: number; byState: Record<string, number> }>('/admin/order-counts');
+  // the overview links here with ?state=… or ?late=1
+  const [state, setState] = useState(() => (STATES as readonly string[]).find((x) => x === params?.get('state')) ?? '');
   const [rows, setRows] = useState<Row[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const [onlyLate, setOnlyLate] = useState(false);
+  // the box follows the address, so the top-bar search and this one stay in step
+  const [typed, setTyped] = useState(search);
+  useEffect(() => setTyped(search), [search]);
+  const [onlyLate, setOnlyLate] = useState(() => params?.get('late') === '1');
 
   const load = useCallback(
     async (after: string | null) => {
-      const q = new URLSearchParams({ limit: '50', ...(state && { state }), ...(after && { cursor: after }) });
+      const q = new URLSearchParams({ limit: '50', ...(state && { state }), ...(search && { q: search }), ...(after && { cursor: after }) });
       const r = await call<{ items: Row[]; nextCursor: string | null }>(`/admin/orders?${q}`);
       if (!r.ok) return setError(r.message);
       setRows((old) => [...(after ? (old ?? []) : []), ...r.data.items]);
       setCursor(r.data.nextCursor);
     },
-    [call, state],
+    [call, state, search],
   );
   useEffect(() => {
     setRows(null);
@@ -50,77 +71,83 @@ export default function Orders() {
 
   return (
     <>
-      <h1>Orders</h1>
-      <div className="filters">
-        <label htmlFor="st" className="visually-hidden">
-          Status
-        </label>
-        <select id="st" value={state} onChange={(e) => setState(e.target.value)}>
-          {STATES.map((s) => (
-            <option key={s} value={s}>
-              {s ? s.replace(/_/g, ' ').toLowerCase() : 'All statuses'}
-            </option>
-          ))}
-        </select>
-        <label className="chk" style={{ marginTop: 0 }}>
-          <input type="checkbox" checked={onlyLate} onChange={(e) => setOnlyLate(e.target.checked)} />
-          <span>Only no update for 5+ days</span>
-        </label>
-      </div>
+      <PageHead title="Orders">
+        <p className="mut small">Every order, newest first. Search from the top bar by case number, or by the customer&apos;s full mobile number or email.</p>
+      </PageHead>
+      <FilterTabs
+        label="Order status"
+        value={state}
+        onChange={setState}
+        options={[['', 'All', counts.data?.all], ...STATES.map((s) => [s, label(s), counts.data?.byState[s] ?? (counts.data ? 0 : undefined)] as const)]}
+      />
       {error ? <ErrorNote text={error} /> : null}
-      {!rows ? (
-        <Loading />
-      ) : (
-        <div className="card" style={{ padding: 8 }}>
-          <table className="stack">
-            <thead>
-              <tr>
-                <th scope="col">Case</th>
-                <th scope="col">Service</th>
-                <th scope="col">Status</th>
-                <th scope="col">Step</th>
-                <th scope="col">State</th>
-                <th scope="col">Paid / total</th>
-                <th scope="col">Last activity</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((r) => (
-                <tr key={r.id}>
-                  <td data-l="Case">
-                    <Link href={`/order/?id=${r.id}`}>
-                      <b>{r.caseNo}</b>
-                    </Link>
-                  </td>
-                  <td data-l="Service">
-                    {r.serviceId}
-                    {r.planCode ? ` · ${r.planCode}` : ''}
-                  </td>
-                  <td data-l="Status">
-                    <Pill v={r.state} />
-                  </td>
-                  <td data-l="Step" className="mono">
-                    {r.stageKey}
-                  </td>
-                  <td data-l="State">{r.stateCode}</td>
-                  <td data-l="Paid / total">
-                    {rupees(r.paidPaise)} / {rupees(r.totalPaise)}
-                  </td>
-                  <td data-l="Last activity" className={late(r) ? 'late' : undefined}>
-                    {when(r.lastActivityAt)}
-                  </td>
+      <div className="card list-card">
+        <div className="list-tools">
+          <TableSearch
+            id="order-search"
+            label="Search orders"
+            placeholder="Case no., full mobile or email"
+            value={typed}
+            onChange={setTyped}
+            onSubmit={(v) => router.push(v ? `/orders/?q=${encodeURIComponent(v)}` : '/orders/')}
+          />
+          <FilterCheck id="late" label="Only no update for 5+ days" checked={onlyLate} onChange={setOnlyLate} />
+        </div>
+        {!rows ? (
+          <Loading />
+        ) : (
+          <>
+          <TableScroll minWidth={900}>
+            <table className="stack fixed">
+              <Cols widths={[100, null, 130, null, 64, 160, 176]} />
+              <thead>
+                <tr>
+                  <th scope="col">Case</th>
+                  <th scope="col">Service</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Step</th>
+                  <th scope="col">State</th>
+                  <th scope="col">Paid / total</th>
+                  <th scope="col">Last activity</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          {!shown.length ? <p className="empty">No orders.</p> : null}
+              </thead>
+              <tbody>
+                {shown.map((r) => (
+                  <tr key={r.id}>
+                    <td data-l="Case">
+                      <Link href={`/order/?id=${r.id}`}>
+                        <b>{r.caseNo}</b>
+                      </Link>
+                    </td>
+                    <td data-l="Service">
+                      {r.serviceName}
+                      {r.planName ? <span className="small mut"> · {r.planName}</span> : null}
+                    </td>
+                    <td data-l="Status">
+                      <Pill v={r.state} />
+                    </td>
+                    <td data-l="Step">{r.stageLabel}</td>
+                    <td data-l="State">{r.stateCode}</td>
+                    <td data-l="Paid / total">
+                      {rupees(r.paidPaise)} / {rupees(r.totalPaise)}
+                    </td>
+                    <td data-l="Last activity" className={late(r) ? 'late' : undefined}>
+                      {when(r.lastActivityAt)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
+          {!shown.length ? <p className="empty">{search ? 'No order matches this search. Use the full case number, mobile number or email.' : 'No orders.'}</p> : null}
           {cursor ? (
-            <button type="button" className="btn light sm" style={{ margin: 10 }} onClick={() => load(cursor)}>
+            <button type="button" className="btn light sm more" onClick={() => load(cursor)}>
               Show more
             </button>
           ) : null}
-        </div>
-      )}
+          </>
+        )}
+      </div>
     </>
   );
 }

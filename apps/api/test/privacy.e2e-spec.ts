@@ -4,7 +4,7 @@
  */
 import { PRIVACY_NOTICE_VERSION } from '@naamsaathi/shared';
 import { seedCatalogue } from '../src/catalogue/seed.js';
-import { AAD } from '../src/core/crypto.service.js';
+import { AAD, AAD_ROW } from '../src/core/crypto.service.js';
 import { RetentionService } from '../src/privacy/retention.service.js';
 import type { PresignedUpload } from '../src/storage/object-storage.js';
 import { adminLogin, customerLogin, startHarness, type Harness } from './harness.js';
@@ -33,7 +33,7 @@ beforeAll(async () => {
   await seedCatalogue(h.db);
   priya = await customerLogin(h, MOBILE);
   priyaId = (await h.db.user.findFirstOrThrow({ where: { role: 'CUSTOMER' }, select: { id: true } })).id;
-  await h.db.user.update({ where: { id: priyaId }, data: { nameEnc: h.crypto.encryptString('Priya Kumari', AAD.userName), emailEnc: h.crypto.encryptString('priya@example.com', AAD.userEmail) } });
+  await h.db.user.update({ where: { id: priyaId }, data: { nameEnc: h.crypto.encryptString('Priya Kumari', AAD_ROW.userName(priyaId)), emailEnc: h.crypto.encryptString('priya@example.com', AAD_ROW.userEmail(priyaId)) } });
   admin = await adminLogin(h);
 });
 

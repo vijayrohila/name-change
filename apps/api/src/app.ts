@@ -16,6 +16,7 @@ import { OrdersModule } from './orders/orders.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
 import { PrivacyModule } from './privacy/privacy.module.js';
 import { CustomerController } from './portals/customer.controller.js';
+import { DashboardController } from './portals/dashboard.js';
 import { AdminController, HealthController, LawyerController } from './portals/staff.controllers.js';
 
 @Module({})
@@ -36,7 +37,7 @@ export class AppModule {
         MonitoringModule,
       ],
       // The throttler guard is registered in AuthModule, right after the auth guard.
-      controllers: [HealthController, CustomerController, AdminController, LawyerController],
+      controllers: [HealthController, CustomerController, AdminController, DashboardController, LawyerController],
     };
   }
 }
