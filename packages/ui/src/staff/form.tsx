@@ -1,5 +1,6 @@
 'use client';
 
+import { CharCount } from '../char-count';
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { z } from 'zod';
 import { PasswordInput } from './widgets';
@@ -220,13 +221,15 @@ export function TextField<V extends Values>(
         onBlur={() => form.blur(name)}
         autoComplete={p.autoComplete}
         inputMode={p.inputMode}
-        maxLength={p.maxLength}
+        maxLength={p.maxLength ?? (p.type === 'email' ? 254 : p.inputMode === 'decimal' || p.inputMode === 'numeric' ? 12 : 200)}
         min={p.min}
         max={p.max}
         placeholder={p.placeholder}
         lang={p.lang}
         disabled={p.disabled}
       />
+      {/* long one-line answers, e.g. the reason to reject a document */}
+      {(p.maxLength ?? 0) >= 200 ? <CharCount value={String(v ?? '')} max={p.maxLength!} /> : null}
     </Shell>
   );
 }
@@ -239,13 +242,14 @@ export function TextAreaField<V extends Values>(p: Base<V> & { rows?: number; ma
         {...aria(form, name, p.hint)}
         name={name}
         rows={p.rows ?? 4}
-        maxLength={p.maxLength}
+        maxLength={p.maxLength ?? 2000}
         placeholder={p.placeholder}
         lang={p.lang}
         value={String(form.values[name] ?? '')}
         onChange={(e) => form.set(name, e.target.value as V[typeof name])}
         onBlur={() => form.blur(name)}
       />
+      <CharCount value={String(form.values[name] ?? '')} max={p.maxLength ?? 2000} />
     </Shell>
   );
 }

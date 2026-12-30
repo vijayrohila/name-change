@@ -560,3 +560,7 @@ html{scroll-behavior:smooth}
 .courier p{margin:0 0 8px}
 .courier-no{overflow-wrap:anywhere;letter-spacing:.02em}
 .courier-acts{display:flex;gap:10px;flex-wrap:wrap}
+
+/* "120 / 300" under or beside a long field */
+.char-count{display:block;margin-top:4px;text-align:right;font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums}
+.char-count.near{color:var(--bad);font-weight:700}

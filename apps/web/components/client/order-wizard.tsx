@@ -8,6 +8,7 @@ import {
   PriceError,
   type FormField,
 } from '@naamsaathi/shared';
+import { CharCount } from '@naamsaathi/ui/char-count';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import type { ServiceDetail } from '@/lib/catalogue';
@@ -20,6 +21,8 @@ import { useMe } from './require-login';
 
 type Answers = Record<string, string | string[]>;
 type Errors = Record<string, string>;
+/** the same limits as deliveryAddressSchema */
+const ADDRESS_MAX = { name: 100, line1: 200, line2: 200, city: 80, stateCode: 5, pincode: 6 };
 const EMPTY_ADDRESS = { name: '', line1: '', line2: '', city: '', stateCode: '', pincode: '' };
 
 /** Converts form strings to the types the shared validator expects (numbers for number fields). */
@@ -176,14 +179,21 @@ export function OrderWizard({ service, t, initialPlan, initialState = null, init
         </div>
       );
     }
-    if (f.type === 'textarea') return <textarea {...common} maxLength={f.max ?? 2000} value={(v as string) ?? ''} onChange={(e) => set(e.target.value)} />;
+    if (f.type === 'textarea') {
+      return (
+        <>
+          <textarea {...common} maxLength={f.max ?? 2000} value={(v as string) ?? ''} onChange={(e) => set(e.target.value)} />
+          <CharCount value={(v as string) ?? ''} max={f.max ?? 2000} left={t.charsLeft} />
+        </>
+      );
+    }
     return (
       <input
         {...common}
         type="text"
         inputMode={f.type === 'number' ? 'numeric' : undefined}
         autoComplete="off"
-        maxLength={f.type === 'name' ? 80 : (f.max ?? 200)}
+        maxLength={f.type === 'name' ? 80 : f.type === 'number' ? 13 : (f.max ?? 200)}
         value={(v as string) ?? ''}
         onChange={(e) => set(e.target.value)}
       />
@@ -207,7 +217,7 @@ export function OrderWizard({ service, t, initialPlan, initialState = null, init
       <label className="f" htmlFor={`d-${k}`}>
         {label}
       </label>
-      <input id={`d-${k}`} type="text" value={delivery[k]} onChange={(e) => setDelivery({ ...delivery, [k]: e.target.value })} aria-invalid={Boolean(errors[`d.${k}`])} {...extra} />
+      <input id={`d-${k}`} type="text" maxLength={ADDRESS_MAX[k]} value={delivery[k]} onChange={(e) => setDelivery({ ...delivery, [k]: e.target.value })} aria-invalid={Boolean(errors[`d.${k}`])} {...extra} />
       {err(`d.${k}`)}
     </div>
   );
@@ -352,7 +362,7 @@ export function OrderWizard({ service, t, initialPlan, initialState = null, init
                         <label className="f" htmlFor="p-name">
                           {t.fullName}
                         </label>
-                        <input id="p-name" type="text" autoComplete="name" value={profile.name} onChange={(e) => setProfile({ ...profile, name: e.target.value })} />
+                        <input id="p-name" maxLength={100} type="text" autoComplete="name" value={profile.name} onChange={(e) => setProfile({ ...profile, name: e.target.value })} />
                         {err('pName')}
                       </>
                     ) : null}
@@ -361,7 +371,7 @@ export function OrderWizard({ service, t, initialPlan, initialState = null, init
                         <label className="f" htmlFor="p-email">
                           {t.emailL} <span className="mut">{t.optional}</span>
                         </label>
-                        <input id="p-email" type="email" autoComplete="email" value={profile.email} onChange={(e) => setProfile({ ...profile, email: e.target.value })} />
+                        <input id="p-email" maxLength={254} type="email" autoComplete="email" value={profile.email} onChange={(e) => setProfile({ ...profile, email: e.target.value })} />
                         {err('pEmail')}
                       </>
                     ) : null}

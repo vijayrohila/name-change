@@ -1,5 +1,6 @@
 'use client';
 
+import { CharCount } from '@naamsaathi/ui/char-count';
 import { useNoticePopup } from './notice-popup';
 import { DATA_REQUEST_TYPES, PRIVACY_NOTICE_VERSION, type DataRequestTypeName } from '@naamsaathi/shared';
 import Link from 'next/link';
@@ -139,6 +140,7 @@ export function PrivacyCenter({ t }: { t: Dictionary }) {
             {t.requestDetails}
           </label>
           <textarea id="rq-details" value={details} maxLength={2000} onChange={(e) => setDetails(e.target.value)} />
+          <CharCount value={details} max={2000} left={t.charsLeft} />
           <button type="submit" className="btn sm" style={{ marginTop: 10 }}>
             {t.sendRequest}
           </button>

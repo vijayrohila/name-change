@@ -6,6 +6,7 @@
   "scripts": {},
   "exports": {
     "./theme.css": "./src/theme.css",
+    "./char-count": "./src/char-count.tsx",
     "./staff/api": "./src/staff/api.tsx",
     "./staff/widgets": "./src/staff/widgets.tsx",
     "./staff.css": "./src/staff.css",

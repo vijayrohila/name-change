@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dictionary } from '@/lib/dictionaries';
 import { formatDate, pick, rupees } from '@/lib/i18n';
+import { CharCount } from '@naamsaathi/ui/char-count';
 import { useConfirm } from '@naamsaathi/ui/staff/confirm';
 import { useApi, useHref } from './api-context';
 import { CourierCard, type CourierView } from './courier-card';
@@ -583,6 +584,7 @@ function DraftBox({
             {t.orChange}
           </label>
           <textarea id={`chg-${d.kind}`} ref={ref} placeholder={t.chgPh} value={msg} maxLength={1000} onChange={(e) => setMsg(e.target.value)} />
+          <CharCount value={msg} max={1000} left={t.charsLeft} />
           <button type="button" className="btn light sm" style={{ marginTop: 8 }} disabled={msg.trim().length < 3 || Boolean(busy)} onClick={() => onChanges(l.id, msg.trim())}>
             {t.sendChg}
           </button>

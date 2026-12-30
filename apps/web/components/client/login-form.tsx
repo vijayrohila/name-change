@@ -82,7 +82,7 @@ export function LoginForm({ t, onDone }: { t: Dictionary; onDone: (r: { isNewAcc
           <label className="f" htmlFor="mobile">
             {t.mob}
           </label>
-          <input id="mobile" type="tel" inputMode="numeric" autoComplete="tel-national" placeholder={t.mobPh} value={mobile} onChange={(e) => setMobile(e.target.value)} aria-invalid={Boolean(error)} aria-describedby={error ? 'login-err' : undefined} />
+          <input id="mobile" type="tel" maxLength={17} inputMode="numeric" autoComplete="tel-national" placeholder={t.mobPh} value={mobile} onChange={(e) => setMobile(e.target.value)} aria-invalid={Boolean(error)} aria-describedby={error ? 'login-err' : undefined} />
           <button className="btn" type="submit" disabled={busy} style={{ marginTop: 16, width: '100%' }}>
             {busy ? <span className="spinner" aria-hidden /> : null} {t.send}
           </button>

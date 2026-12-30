@@ -314,3 +314,7 @@ fieldset.check-group{border:0;padding:0;margin:0 0 16px}
 /* the work the lawyer's current step needs before it can be done */
 .step-task{margin:0 0 14px}
 .step-task p{margin:0 0 10px}
+/* panels: the count sits on the label's line, so buttons beside a field stay level with it */
+.field:has(>.char-count){position:relative}
+.field>.char-count{position:absolute;top:2px;right:2px;margin:0}
+.field:has(>.char-count)>label{padding-right:104px}
