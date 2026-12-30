@@ -9,10 +9,10 @@ import { useLoad } from '@/lib/api';
 
 interface Overview {
   asOf: string;
-  counts: { toAccept: number; inWork: number; returned: number; withTeam: number; approved: number };
+  counts: { toAccept: number; inWork: number; withTeam: number; approved: number };
   overdue: number;
   dueIn2Days: number;
-  next: { id: string; caseNo: string; service: string; workType: string; status: string; dueAt: string; payoutPaise: number }[];
+  next: { id: string; caseNo: string; service: string; status: string; dueAt: string; payoutPaise: number }[];
   days: { day: string; earnedPaise: number }[];
   earnings: { approvedNotInPayoutPaise: number; approvedNotInPayoutTasks: number; payoutPendingPaise: number; paidPaise: number };
 }
@@ -43,8 +43,8 @@ function Body({ o }: { o: Overview }) {
     <>
       <section aria-label="My work" className="stat-row">
         <Stat label="New cases to accept" value={String(c.toAccept)} href="/tasks/" />
-        <Stat label="In work" value={String(c.inWork + c.returned)} hint={c.returned ? `${c.returned} returned to fix` : undefined} href="/tasks/" />
-        <Stat label="With the team for checking" value={String(c.withTeam)} href="/tasks/" />
+        <Stat label="In work" value={String(c.inWork)} href="/tasks/" />
+        <Stat label="Closed, fee to be approved" value={String(c.withTeam)} href="/tasks/" />
         <Stat label="Next payout" value={rupees(e.approvedNotInPayoutPaise + e.payoutPendingPaise)} hint={`${rupees(e.paidPaise)} paid so far`} href="/earnings/" />
       </section>
 
@@ -55,12 +55,11 @@ function Body({ o }: { o: Overview }) {
             <Todo n={o.overdue} text="cases past their due date" href="/tasks/" urgent />
             <Todo n={o.dueIn2Days} text="cases due in the next 2 days" href="/tasks/" />
             <Todo n={c.toAccept} text="new cases waiting for you to accept or decline" href="/tasks/" />
-            <Todo n={c.returned} text="cases returned by the team: upload the work again" href="/tasks/" />
           </ul>
         </section>
         <BarChart
           title="Earned per day"
-          note="Last 30 days, by the day the team approved your work."
+          note="Last 30 days, by the day the team approved your fee."
           days={o.days}
           value={(x) => x.earnedPaise}
           format={rupees}
@@ -77,14 +76,13 @@ function Body({ o }: { o: Overview }) {
         </div>
         <TableScroll minWidth={720}>
           <table className="stack fixed">
-            <Cols widths={[null, 120, 140, 130, 120]} />
+            <Cols widths={[null, 140, 130, 120]} />
             <thead>
               <tr>
                 <th scope="col">Case</th>
-                <th scope="col">Work</th>
-                <th scope="col">Status</th>
+                  <th scope="col">Status</th>
                 <th scope="col">Due</th>
-                <th scope="col">Payout</th>
+                <th scope="col">Fee</th>
               </tr>
             </thead>
             <tbody>
@@ -96,14 +94,13 @@ function Body({ o }: { o: Overview }) {
                     </Link>{' '}
                     <span className="small mut">{t.service}</span>
                   </td>
-                  <td data-l="Work">{t.workType}</td>
                   <td data-l="Status">
                     <Pill v={t.status} />
                   </td>
                   <td data-l="Due" className={new Date(t.dueAt).getTime() < Date.now() && t.status !== 'SUBMITTED' ? 'late' : undefined}>
                     {day(t.dueAt)}
                   </td>
-                  <td data-l="Payout">{rupees(t.payoutPaise)}</td>
+                  <td data-l="Fee">{rupees(t.payoutPaise)}</td>
                 </tr>
               ))}
             </tbody>

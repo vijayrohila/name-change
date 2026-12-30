@@ -1,54 +1,43 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, type LawyerWorkType, type Role, type TaskStatus } from '@naamsaathi/db';
+import { Prisma, type Role, type TaskStatus } from '@naamsaathi/db';
 import {
+  ADDRESS_STAGES,
+  documentsForCase,
   formatCaseNo,
+  stagesForPlan,
+  type ServiceConfig,
   type AssignTask,
-  type DocumentMimeType,
   type LawyerTaskQuery,
   type TASK_DECLINE_REASONS,
-  type TASK_RETURN_REASONS,
-  type UploadIntent,
 } from '@naamsaathi/shared';
+import { CatalogueService } from '../catalogue/catalogue.service.js';
 import { AAD, AAD_ROW, CryptoService } from '../core/crypto.service.js';
 import { PrismaService } from '../core/prisma.service.js';
 import { NotificationService } from '../messaging/notification.service.js';
 import { decodeCursor, encodeCursor } from '../portals/cursor.js';
 import { DASHBOARD_DAYS, istMidnight } from '../portals/dashboard.js';
-import { EXTENSION } from '../storage/file-type.js';
-import { ObjectStorage } from '../storage/object-storage.js';
-import { draftFileName, renderDraftPdf } from '../orders/draft-pdf.js';
-import { UploadFlow } from '../storage/upload-flow.js';
 
-const OPEN: TaskStatus[] = ['NEW', 'ACCEPTED', 'SUBMITTED', 'REJECTED'];
-const DOWNLOAD_SECONDS = 300;
-/** Which approved drafts a lawyer needs to see for each kind of work. */
-export const DRAFTS_FOR: Record<LawyerWorkType, string[] | null> = {
-  DRAFT: null, // the lawyer writes the draft from the brief
-  NOTARY: ['affidavit', 'agreement', 'gazette_application'],
-  STAMP: ['affidavit', 'agreement'],
-  NEWS: ['newspaper_ad'],
-};
-
+const OPEN: TaskStatus[] = ['NEW', 'ACCEPTED', 'SUBMITTED'];
 type Admin = { id: string };
 const notFound = () => new NotFoundException({ code: 'TASK_NOT_FOUND', message: 'Task not found.' });
 const conflict = (code: string, message: string) => new ConflictException({ code, message });
 
 /**
- * Work sent to lawyers. A lawyer only ever sees their own tasks (the ownership filter is in every
- * query) and only the minimum case details: never the customer's mobile, email or address, and
- * never the customer's documents. Every lawyer and admin action is audited.
+ * Orders given to lawyers: one lawyer handles an order from start to end (the work itself is in
+ * orders/, open to them only while their task is ACCEPTED). A lawyer only ever sees their own tasks
+ * (the ownership filter is in every query), never the customer's mobile, email or delivery address.
+ * When the order closes the task becomes SUBMITTED and the admin approves the fee. All audited.
  */
 @Injectable()
 export class TasksService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
-    private readonly storage: ObjectStorage,
-    private readonly uploads: UploadFlow,
+    private readonly catalogue: CatalogueService,
     private readonly notifications: NotificationService,
   ) {}
 
-  // ───────────── admin: send a case ─────────────
+  // ───────────── admin: give an order to a lawyer ─────────────
 
   async assign(admin: Admin, orderId: string, body: AssignTask) {
     const db = this.prisma.db;
@@ -57,12 +46,11 @@ export class TasksService {
 
     const [order, lawyer] = await Promise.all([
       db.order.findUnique({ where: { id: orderId }, select: { state: true, caseNumber: true } }),
-      db.lawyerProfile.findUnique({ where: { userId: body.lawyerId }, select: { workTypes: true, payoutPerTaskPaise: true, user: { select: { status: true } } } }),
+      db.lawyerProfile.findUnique({ where: { userId: body.lawyerId }, select: { payoutPerTaskPaise: true, user: { select: { status: true } } } }),
     ]);
     if (!order) throw new NotFoundException({ code: 'ORDER_NOT_FOUND', message: 'Order not found.' });
     if (order.state !== 'IN_PROGRESS' && order.state !== 'ON_HOLD') throw conflict('ORDER_NOT_ACTIVE', 'Work can be sent for paid, open orders only.');
     if (!lawyer || lawyer.user.status !== 'ACTIVE') throw new NotFoundException({ code: 'LAWYER_NOT_FOUND', message: 'This lawyer is not active.' });
-    if (!lawyer.workTypes.includes(body.workType)) throw new BadRequestException({ code: 'WORK_TYPE_NOT_OFFERED', message: 'This lawyer does not do this kind of work.' });
 
     let task;
     try {
@@ -71,22 +59,23 @@ export class TasksService {
           data: {
             orderId,
             lawyerId: body.lawyerId,
-            workType: body.workType,
-            briefEnc: this.crypto.encryptString(body.brief, AAD.taskBrief),
+            workType: 'CASE',
+            briefEnc: this.crypto.encryptString(body.note ?? '', AAD.taskBrief),
             dueAt,
             payoutPaise: body.payoutPaise ?? lawyer.payoutPerTaskPaise,
+            costs: body.costs,
             assignedById: admin.id,
           },
           select: { id: true, workType: true, status: true, dueAt: true, payoutPaise: true },
         });
         // Not on the customer's timeline: who does the work is internal.
-        await tx.orderEvent.create({ data: { orderId, type: 'TASK_ASSIGNED', isPublic: false, actorId: admin.id, actorRole: 'ADMIN', params: { taskId: t.id, workType: t.workType } }, select: { id: true } });
-        await this.audit(tx, admin.id, 'ADMIN', 'TASK_ASSIGNED', t.id, { orderId, lawyerId: body.lawyerId, workType: t.workType });
+        await tx.orderEvent.create({ data: { orderId, type: 'TASK_ASSIGNED', isPublic: false, actorId: admin.id, actorRole: 'ADMIN', params: { taskId: t.id } }, select: { id: true } });
+        await this.audit(tx, admin.id, 'ADMIN', 'TASK_ASSIGNED', t.id, { orderId, lawyerId: body.lawyerId, payoutPaise: t.payoutPaise, costs: body.costs });
         return t;
       });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-        throw conflict('TASK_ALREADY_OPEN', 'This order already has an open task of this kind.');
+        throw conflict('TASK_ALREADY_OPEN', 'This order already has a lawyer. Take the case back first.');
       }
       throw e;
     }
@@ -105,7 +94,7 @@ export class TasksService {
     const db = this.prisma.db;
     const now = Date.now();
     const from = new Date(istMidnight(now).getTime() - (DASHBOARD_DAYS - 1) * 86_400_000);
-    const working: TaskStatus[] = ['NEW', 'ACCEPTED', 'REJECTED'];
+    const working: TaskStatus[] = ['NEW', 'ACCEPTED'];
     const [byStatus, overdue, dueSoon, next, earnedByDay] = await Promise.all([
       db.lawyerTask.groupBy({ by: ['status'], where: { lawyerId }, _count: { _all: true } }),
       db.lawyerTask.count({ where: { lawyerId, status: { in: working }, dueAt: { lt: new Date(now) } } }),
@@ -129,7 +118,6 @@ export class TasksService {
       counts: {
         toAccept: count.NEW ?? 0,
         inWork: count.ACCEPTED ?? 0,
-        returned: count.REJECTED ?? 0,
         withTeam: count.SUBMITTED ?? 0,
         approved: count.APPROVED ?? 0,
       },
@@ -191,21 +179,21 @@ export class TasksService {
     };
   }
 
-  /** The brief, and the approved draft texts this kind of work needs. No contact details, no customer documents. */
+  /** The case as offered: what it is, every step of the work, due date, fee, note. No name and no papers: the customer's details open only after accepting (GET lawyer/orders/:id). */
   async detailForLawyer(lawyerId: string, taskId: string) {
     const t = await this.prisma.db.lawyerTask.findFirst({
       where: { id: taskId, lawyerId },
       select: {
         id: true,
+        orderId: true,
         workType: true,
         status: true,
         briefEnc: true,
+        createdAt: true,
         dueAt: true,
         payoutPaise: true,
+        costs: true,
         declineReason: true,
-        returnReason: true,
-        resultS3Key: true,
-        resultMimeType: true,
         submittedAt: true,
         approvedAt: true,
         order: {
@@ -213,115 +201,65 @@ export class TasksService {
             caseNumber: true,
             stateCode: true,
             caseType: true,
+            serviceId: true,
+            stageKey: true,
+            plan: { select: { code: true, nameEn: true } },
             service: { select: { nameEn: true, nameHi: true } },
-            drafts: { where: { status: 'APPROVED' }, select: { id: true, kind: true, version: true, bodyEnc: true } },
+            // how much is already in, never the files themselves
+            documents: { where: { status: { not: 'SUPERSEDED' } }, select: { docTypeKey: true, status: true } },
           },
         },
       },
     });
     if (!t) throw notFound();
-    const kinds = DRAFTS_FOR[t.workType];
     const open = OPEN.includes(t.status);
+    const config = (await this.catalogue.get(t.order.serviceId, { includeInactive: true }))?.config;
     return {
       id: t.id,
       caseNo: formatCaseNo(t.order.caseNumber),
       service: { en: t.order.service.nameEn, hi: t.order.service.nameHi },
+      plan: t.order.plan?.nameEn ?? null,
       stateCode: t.order.stateCode,
-      caseType: t.order.caseType,
-      workType: t.workType,
+      caseType: config?.formSchema.caseTypes?.find((c) => c.key === t.order.caseType)?.label.en ?? t.order.caseType,
       status: t.status,
-      // the brief and texts only while the work is open; a declined, cancelled or finished task keeps its outline
-      brief: open ? this.crypto.decryptString(t.briefEnc, AAD.taskBrief) : null,
+      givenAt: t.createdAt,
+      /** what the work is, to decide on before accepting */
+      offer: t.status === 'NEW' && config ? this.offer(config, t.order) : null,
+      /** set while the lawyer may work on the order */
+      orderId: t.status === 'ACCEPTED' ? t.orderId : null,
+      // the note only while the case is open; a declined, taken back or finished one keeps its outline
+      note: open ? this.crypto.decryptString(t.briefEnc, AAD.taskBrief) || null : null,
       dueAt: t.dueAt,
       payoutPaise: t.payoutPaise,
+      costs: t.costs,
       declineReason: t.declineReason,
-      returnReason: t.returnReason,
-      result: t.resultS3Key ? { mimeType: t.resultMimeType, submittedAt: t.submittedAt } : null,
+      submittedAt: t.submittedAt,
       approvedAt: t.approvedAt,
-      drafts: kinds && open
-        ? t.order.drafts
-            .filter((d) => kinds.includes(d.kind))
-            .map((d) => ({ id: d.id, kind: d.kind, version: d.version, body: d.bodyEnc ? this.crypto.decryptString(d.bodyEnc, AAD.draftBody) : null }))
-        : [],
     };
   }
 
-  /**
-   * An approved draft of the task's case as a print-ready PDF (a notary prints the affidavit on
-   * stamp paper). Only the lawyer's own open task, only the kinds that work needs; audited.
-   */
-  async draftPdf(lawyerId: string, taskId: string, draftId: string, topSpaceMm?: number): Promise<{ fileName: string; pdf: Buffer }> {
-    const db = this.prisma.db;
-    const t = await db.lawyerTask.findFirst({ where: { id: taskId, lawyerId, status: { in: OPEN } }, select: { orderId: true, workType: true, order: { select: { caseNumber: true } } } });
-    const kinds = t ? DRAFTS_FOR[t.workType] : null;
-    const d = t && kinds ? await db.draft.findFirst({ where: { id: draftId, orderId: t.orderId, status: 'APPROVED', kind: { in: kinds } }, select: { kind: true, version: true, bodyEnc: true } }) : null;
-    if (!t || !d?.bodyEnc) throw new NotFoundException({ code: 'DRAFT_NOT_FOUND', message: 'Draft not found.' });
-    await db.auditLog.create({ data: { actorId: lawyerId, actorRole: 'LAWYER', action: 'DRAFT_PDF_VIEWED', entity: 'draft', entityId: draftId, metadata: { taskId } }, select: { id: true } });
-    const caseNo = formatCaseNo(t.order.caseNumber);
-    const pdf = await renderDraftPdf({ body: this.crypto.decryptString(d.bodyEnc, AAD.draftBody), title: `${d.kind} (${caseNo}), version ${d.version}`, approved: true, topSpaceMm });
-    return { fileName: draftFileName(caseNo, d.kind, d.version), pdf };
+  private offer(config: ServiceConfig, o: { stageKey: string; caseType: string | null; plan: { code: string } | null; documents: { docTypeKey: string; status: string }[] }) {
+    const stages = stagesForPlan(config.stages, o.plan?.code ?? null);
+    const now = stages.findIndex((s) => s.key === o.stageKey);
+    return {
+      steps: stages.map((s, i) => ({
+        key: s.key,
+        label: s.label.en,
+        needs: s.needs ?? null,
+        drafts: (s.drafts ?? []).map((d) => d.label.en),
+        address: ADDRESS_STAGES.includes(s.key),
+        status: i < now ? 'done' : i === now ? 'current' : 'upcoming',
+      })),
+      documents: documentsForCase(config.documents, o.caseType).map((d) => ({ label: d.label.en, optional: d.optional, status: o.documents.find((x) => x.docTypeKey === d.key)?.status ?? 'MISSING' })),
+    };
   }
 
   accept(lawyerId: string, taskId: string) {
-    return this.lawyerMove(lawyerId, taskId, ['NEW'], { status: 'ACCEPTED', acceptedAt: new Date() }, 'TASK_ACCEPTED', {});
+    return this.lawyerMove(lawyerId, taskId, ['NEW'], { status: 'ACCEPTED', acceptedAt: new Date() }, 'TASK_ACCEPTED', {}, 'LAWYER_ACCEPTED');
   }
 
   decline(lawyerId: string, taskId: string, reason: (typeof TASK_DECLINE_REASONS)[number]) {
     return this.lawyerMove(lawyerId, taskId, ['NEW'], { status: 'DECLINED', declineReason: reason }, 'TASK_DECLINED', { reason });
-  }
-
-  async createResultUpload(lawyerId: string, taskId: string, body: Pick<UploadIntent, 'fileName' | 'mimeType' | 'sizeBytes'>) {
-    const t = await this.prisma.db.lawyerTask.findFirst({ where: { id: taskId, lawyerId }, select: { status: true } });
-    if (!t) throw notFound();
-    if (t.status !== 'ACCEPTED' && t.status !== 'REJECTED') throw conflict('TASK_NOT_WORKABLE', 'Accept the task first (or wait: it is already submitted).');
-    return this.uploads.begin({ scope: 'task', refId: taskId, userId: lawyerId, key: 'result', mimeType: body.mimeType, fileName: body.fileName });
-  }
-
-  async submitResult(lawyerId: string, taskId: string, uploadToken: string) {
-    const token = this.uploads.open(uploadToken, { scope: 'task', refId: taskId, userId: lawyerId });
-    const before = await this.prisma.db.lawyerTask.findFirst({ where: { id: taskId, lawyerId }, select: { status: true, resultS3Key: true, orderId: true } });
-    if (!before) throw notFound();
-    if (before.status !== 'ACCEPTED' && before.status !== 'REJECTED') throw conflict('TASK_NOT_WORKABLE', 'This task cannot take a file now.');
-    const file = await this.uploads.receive(token);
-
-    const saved = await this.prisma.db.$transaction(async (tx) => {
-      // The status condition makes this safe against a double submit.
-      const n = await tx.lawyerTask.updateMany({
-        where: { id: taskId, lawyerId, status: { in: ['ACCEPTED', 'REJECTED'] } },
-        data: { status: 'SUBMITTED', submittedAt: new Date(), resultS3Key: file.key, resultMimeType: file.mimeType, resultSha256: file.sha256, resultSizeBytes: file.sizeBytes, returnReason: null },
-      });
-      if (n.count === 0) return false;
-      await this.audit(tx, lawyerId, 'LAWYER', 'TASK_SUBMITTED', taskId, { orderId: before.orderId, sizeBytes: file.sizeBytes });
-      return true;
-    });
-    if (!saved) {
-      await this.uploads.discard(file.key);
-      throw conflict('TASK_NOT_WORKABLE', 'This task cannot take a file now.');
-    }
-    // A returned task's earlier file is no longer needed.
-    if (before.resultS3Key) await this.uploads.discard(before.resultS3Key);
-    return { id: taskId, status: 'SUBMITTED' };
-  }
-
-  // ───────────── download (the lawyer: own task; admin: any, audited) ─────────────
-
-  async resultDownload(viewer: { id: string; role: Role }, taskId: string) {
-    const db = this.prisma.db;
-    const t = await db.lawyerTask.findFirst({
-      where: { id: taskId, ...(viewer.role === 'LAWYER' && { lawyerId: viewer.id }) },
-      select: { resultS3Key: true, resultMimeType: true, workType: true, order: { select: { caseNumber: true } } },
-    });
-    if (!t) throw notFound();
-    if (!t.resultS3Key || !t.resultMimeType) throw conflict('NO_RESULT', 'No file has been submitted yet.');
-    if (viewer.role === 'ADMIN') await db.auditLog.create({ data: { actorId: viewer.id, actorRole: 'ADMIN', action: 'TASK_RESULT_VIEWED', entity: 'lawyer_task', entityId: taskId }, select: { id: true } });
-    const ext = EXTENSION[t.resultMimeType as DocumentMimeType] ?? 'bin';
-    const url = await this.storage.presignDownload({
-      key: t.resultS3Key,
-      fileName: `${formatCaseNo(t.order.caseNumber)}-${t.workType.toLowerCase()}.${ext}`,
-      contentType: t.resultMimeType,
-      expiresSeconds: DOWNLOAD_SECONDS,
-    });
-    return { url, expiresAt: new Date(Date.now() + DOWNLOAD_SECONDS * 1000) };
   }
 
   // ───────────── admin: review ─────────────
@@ -336,8 +274,8 @@ export class TasksService {
         status: true,
         dueAt: true,
         payoutPaise: true,
+        costs: true,
         declineReason: true,
-        returnReason: true,
         submittedAt: true,
         approvedAt: true,
         payoutId: true,
@@ -347,22 +285,20 @@ export class TasksService {
     return rows.map(({ lawyer, ...t }) => ({ ...t, lawyer: { id: lawyer.userId, city: lawyer.city, name: this.crypto.decryptOptional(lawyer.user.nameEnc, AAD_ROW.userName(lawyer.userId)) } }));
   }
 
+  /** The order is closed and the fee is right: it joins the lawyer's next payout. */
   async approve(admin: Admin, taskId: string) {
     return this.adminMove(admin, taskId, ['SUBMITTED'], { status: 'APPROVED', approvedAt: new Date() }, 'TASK_APPROVED', {}, null);
   }
 
-  async returnToLawyer(admin: Admin, taskId: string, reason: (typeof TASK_RETURN_REASONS)[number]) {
-    return this.adminMove(admin, taskId, ['SUBMITTED'], { status: 'REJECTED', returnReason: reason }, 'TASK_RETURNED', { reason }, 'TASK_RETURNED');
-  }
-
+  /** Take the case back (the order can then go to someone else), or, once the order is closed, pay no fee for it. */
   async cancel(admin: Admin, taskId: string) {
-    return this.adminMove(admin, taskId, ['NEW', 'ACCEPTED', 'SUBMITTED', 'REJECTED'], { status: 'CANCELLED' }, 'TASK_CANCELLED', {}, 'TASK_CANCELLED');
+    return this.adminMove(admin, taskId, ['NEW', 'ACCEPTED', 'SUBMITTED'], { status: 'CANCELLED' }, 'TASK_CANCELLED', {}, 'TASK_CANCELLED');
   }
 
   // ───────────── helpers ─────────────
 
   /** A state change that only happens from the given statuses (conditional update: no races). */
-  private async lawyerMove(lawyerId: string, taskId: string, from: TaskStatus[], data: Prisma.LawyerTaskUpdateManyMutationInput, action: string, meta: Record<string, string>) {
+  private async lawyerMove(lawyerId: string, taskId: string, from: TaskStatus[], data: Prisma.LawyerTaskUpdateManyMutationInput, action: string, meta: Record<string, string>, customerEvent?: string) {
     return this.prisma.db.$transaction(async (tx) => {
       const n = await tx.lawyerTask.updateMany({ where: { id: taskId, lawyerId, status: { in: from } }, data });
       if (n.count === 0) {
@@ -371,6 +307,11 @@ export class TasksService {
         throw conflict('TASK_STATE_CHANGED', 'This task has already moved on.');
       }
       await this.audit(tx, lawyerId, 'LAWYER', action, taskId, meta);
+      if (customerEvent) {
+        const { orderId } = await tx.lawyerTask.findUniqueOrThrow({ where: { id: taskId }, select: { orderId: true } });
+        await tx.orderEvent.create({ data: { orderId, type: customerEvent, actorId: lawyerId, actorRole: 'LAWYER' }, select: { id: true } });
+        await tx.order.update({ where: { id: orderId }, data: { lastActivityAt: new Date() }, select: { id: true } });
+      }
       return { id: taskId, status: data.status as TaskStatus };
     });
   }
@@ -382,7 +323,7 @@ export class TasksService {
     data: Prisma.LawyerTaskUpdateManyMutationInput,
     action: string,
     meta: Record<string, string>,
-    tellLawyer: 'TASK_RETURNED' | 'TASK_CANCELLED' | null,
+    tellLawyer: 'TASK_CANCELLED' | null,
   ) {
     const t = await this.prisma.db.lawyerTask.findUnique({ where: { id: taskId }, select: { lawyerId: true, orderId: true, order: { select: { caseNumber: true } } } });
     if (!t) throw notFound();

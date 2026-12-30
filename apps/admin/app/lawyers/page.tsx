@@ -146,7 +146,7 @@ function ActiveToggle({ l, switchTo }: { l: Row; switchTo: (l: Row, active: bool
             text: (
               <>
                 <p>They are signed out everywhere and get no new work. Their finished work and payouts stay.</p>
-                {l.openTasks ? <p>{l.openTasks} open task(s) stay with them: move them to another lawyer if needed.</p> : null}
+                {l.openTasks ? <p>{l.openTasks} open case(s) stay with them: take them back and give them to another lawyer.</p> : null}
               </>
             ),
             confirmLabel: 'Yes, switch off',

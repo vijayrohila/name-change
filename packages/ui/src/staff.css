@@ -303,3 +303,14 @@ fieldset.check-group{border:0;padding:0;margin:0 0 16px}
 .shell-main select{max-width:100%}
 .shell-main .inline-form{flex-wrap:wrap}
 .shell-main .inline-form .field{min-width:0}
+/* the steps of a case offered to a lawyer */
+.work-list{list-style:none;counter-reset:w;margin:0;padding:0}
+.work-list li{counter-increment:w;display:grid;grid-template-columns:32px minmax(0,1fr);gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.work-list li::before{content:counter(w);display:grid;place-items:center;width:32px;height:32px;border-radius:50%;border:2px solid var(--line);font-weight:700;font-size:14px;color:var(--mut)}
+.work-list li.done::before{content:"✓";background:var(--okbg);border-color:transparent;color:var(--ok)}
+.work-list li.current::before{border-color:#e2401f;color:#e2401f}
+.work-list li.done b{color:var(--mut);font-weight:600}
+.work-list small{display:block;color:var(--mut);font-size:14px;margin-top:2px}
+/* the work the lawyer's current step needs before it can be done */
+.step-task{margin:0 0 14px}
+.step-task p{margin:0 0 10px}

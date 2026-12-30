@@ -13,7 +13,7 @@ import {
 } from '@naamsaathi/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { AuthService } from './auth.service.js';
-import { clearAuthCookies, REFRESH_COOKIE, setAuthCookies } from './cookies.js';
+import { clearAuthCookies, readToken, setAuthCookies } from './cookies.js';
 import { AllowPendingPasswordChange, CurrentUser, Public, Roles, type AuthUser } from './decorators.js';
 import type { RequestMeta } from './session.service.js';
 
@@ -68,7 +68,7 @@ export class AuthController {
     @Req() req: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
-    const result = await this.auth.staffVerify(body, metaOf(req));
+    const result = await this.auth.staffVerify(body, metaOf(req), this.auth.appOf(req));
     setAuthCookies(reply, result.tokens, this.auth.cookieOptions);
     return { user: result.user };
   }
@@ -79,12 +79,13 @@ export class AuthController {
   @Post('refresh')
   @HttpCode(200)
   async refresh(@Req() req: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply) {
+    const app = this.auth.appOf(req);
     try {
-      const tokens = await this.auth.refresh(req.cookies?.[REFRESH_COOKIE], metaOf(req));
+      const tokens = await this.auth.refresh(readToken(req, 'refresh', app), metaOf(req));
       setAuthCookies(reply, tokens, this.auth.cookieOptions);
       return { ok: true };
     } catch (e) {
-      clearAuthCookies(reply, this.auth.cookieOptions);
+      clearAuthCookies(reply, app, this.auth.cookieOptions);
       throw e;
     }
   }
@@ -92,8 +93,9 @@ export class AuthController {
   @Post('logout')
   @HttpCode(200)
   async logout(@Req() req: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply) {
-    await this.auth.logout(req.cookies?.[REFRESH_COOKIE]);
-    clearAuthCookies(reply, this.auth.cookieOptions);
+    const app = this.auth.appOf(req);
+    await this.auth.logout(readToken(req, 'refresh', app));
+    clearAuthCookies(reply, app, this.auth.cookieOptions);
     return { ok: true };
   }
 }

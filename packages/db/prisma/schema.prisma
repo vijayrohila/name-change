@@ -95,7 +95,7 @@ enum DocumentStatus {
   UNDER_REVIEW
   VERIFIED
   REJECTED
-  /// replaced by a newer upload before it was reviewed (leaves the admin queue)
+  /// replaced by a newer upload or deleted by the customer: the file and row are being removed
   SUPERSEDED
 
   @@map("document_status")
@@ -138,6 +138,8 @@ enum RefundStatus {
 }
 
 enum LawyerWorkType {
+  /// a whole order given to one lawyer (lawyer_tasks); the rest are the skills on a lawyer's profile
+  CASE
   DRAFT
   NOTARY
   STAMP
@@ -386,6 +388,8 @@ model Order {
   drafts      Draft[]
   payments    Payment[]
   lawyerTasks LawyerTask[]
+  files       OrderFile[]
+  couriers    OrderCourier[]
   consents    Consent[]
 
   // customer's "My orders" (newest first)
@@ -509,6 +513,8 @@ model Payment {
 
   @@index([orderId, createdAt])
   @@index([status, createdAt])
+  // admin transactions, newest first
+  @@index([createdAt, id])
   @@map("payments")
 }
 
@@ -599,6 +605,7 @@ model Refund {
 
   @@index([paymentId])
   @@index([status, createdAt])
+  @@index([createdAt, id])
   @@map("refunds")
 }
 
@@ -700,7 +707,69 @@ model LawyerProfile {
   @@map("lawyer_profiles")
 }
 
-/// A piece of work sent to a lawyer. The brief never contains customer contact details.
+/// A finished paper the case's lawyer uploaded for the customer (notarised document, newspaper cutting,
+/// Gazette copy ...). One current file per kind: a replaced or deleted one has delete_after = now until
+/// its S3 object and row are gone.
+model OrderFile {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  orderId      String    @map("order_id") @db.Uuid
+  /// shared FINISHED_FILES key
+  kind         String
+  /// random S3 object key; contains no personal data
+  s3Key        String    @unique @map("s3_key")
+  mimeType     String    @map("mime_type")
+  sizeBytes    Int       @map("size_bytes")
+  sha256       Bytes
+  uploadedById String    @map("uploaded_by_id") @db.Uuid
+  /// retention, like documents: order close + 90 days
+  deleteAfter  DateTime? @map("delete_after") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([deleteAfter])
+  @@map("order_files")
+}
+
+enum CourierDirection {
+  /// originals from the customer to the lawyer
+  FROM_CUSTOMER
+  /// finished papers to the customer
+  TO_CUSTOMER
+
+  @@map("courier_direction")
+}
+
+/// A parcel of an order's papers. Entered by hand (company + tracking number); one per direction is
+/// on its way at a time, and it can be corrected until it is received.
+model OrderCourier {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  orderId        String           @map("order_id") @db.Uuid
+  direction      CourierDirection
+  /// shared CARRIERS key; the name is only for OTHER
+  carrier        String
+  carrierName    String?          @map("carrier_name")
+  /// null: given in person
+  trackingNo     String?          @map("tracking_no")
+  sentOn         DateTime         @map("sent_on") @db.Date
+  createdById    String           @map("created_by_id") @db.Uuid
+  createdByRole  Role             @map("created_by_role")
+  receivedAt     DateTime?        @map("received_at") @db.Timestamptz(6)
+  /// who said it arrived
+  receivedByRole Role?            @map("received_by_role")
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@map("order_couriers")
+}
+
+/// An order given to a lawyer, who handles it from start to end (work_type CASE; at most one open per
+/// order). NEW → ACCEPTED → SUBMITTED when the order closes → APPROVED (fee) by the admin.
+/// The note never contains customer contact details.
 model LawyerTask {
   id              String         @id @default(uuid(7)) @db.Uuid
   orderId         String         @map("order_id") @db.Uuid
@@ -711,11 +780,8 @@ model LawyerTask {
   briefEnc        Bytes          @map("brief_enc")
   dueAt           DateTime       @map("due_at") @db.Timestamptz(6)
   payoutPaise     Int            @map("payout_paise")
-  resultS3Key     String?        @unique @map("result_s3_key")
-  /// checked from the file's first bytes, like customer documents
-  resultMimeType  String?        @map("result_mime_type")
-  resultSha256    Bytes?         @map("result_sha256")
-  resultSizeBytes Int?           @map("result_size_bytes")
+  /// who pays notary, stamp paper, newspaper, Gazette fee and courier (shared CASE_COSTS); null on older cases
+  costs           String?
   /// reason codes (shared TASK_DECLINE_REASONS / TASK_RETURN_REASONS), never free text
   declineReason   String?        @map("decline_reason")
   returnReason    String?        @map("return_reason")

@@ -69,7 +69,6 @@ export type LawyerListQuery = z.infer<typeof lawyerListQuerySchema>;
 // ───────────── Tasks ─────────────
 
 export const TASK_DECLINE_REASONS = ['TOO_BUSY', 'NOT_MY_AREA', 'CONFLICT_OF_INTEREST', 'OTHER'] as const;
-export const TASK_RETURN_REASONS = ['WRONG_FILE', 'INCOMPLETE', 'POOR_QUALITY', 'DETAILS_WRONG', 'OTHER'] as const;
 
 /** A 10-digit Indian mobile (with or without +91 / spaces) or an email address. */
 const MOBILE_IN_TEXT = /(?<!\d)(?:\+?91[\s-]?|0)?[6-9](?:[\s-]?\d){9}(?!\d)/;
@@ -80,31 +79,38 @@ export function containsContactDetails(text: string): boolean {
   return MOBILE_IN_TEXT.test(text) || EMAIL_IN_TEXT.test(text);
 }
 
+/** Text from a customer shown to a lawyer: any mobile number or email in it is blanked. */
+export function maskContactDetails(text: string): string {
+  return text.replace(new RegExp(EMAIL_IN_TEXT, 'gi'), '[hidden]').replace(new RegExp(MOBILE_IN_TEXT, 'g'), '[hidden]');
+}
+
+/** Notary, stamp paper, newspaper ad, Gazette fee and courier: inside the lawyer's fee, or paid on top against receipts. */
+export const CASE_COSTS = ['INCLUDED', 'SEPARATE'] as const;
+
+/** The admin gives a whole order to one lawyer. */
 export const assignTaskSchema = z.strictObject({
   lawyerId: uuidSchema,
-  workType: z.enum(WORK_TYPES),
   dueAt: z.iso.datetime({ offset: true }),
-  /** what to do, with the minimum case details; no mobile, email or address */
-  brief: z
+  /** optional note for the lawyer; no mobile, email or address */
+  note: z
     .string()
     .trim()
-    .min(10)
-    .max(4000)
-    .refine((t) => !containsContactDetails(t), 'Remove the mobile number or email: lawyers must not receive contact details'),
-  /** defaults to the lawyer's per-task rate */
+    .max(2000)
+    .refine((t) => !containsContactDetails(t), 'Remove the mobile number or email: lawyers must not receive contact details')
+    .optional(),
+  /** the lawyer's fee for the case; defaults to their usual rate */
   payoutPaise: z.number().int().min(0).max(10_000_000).optional(),
+  /** the lawyer sees this before accepting */
+  costs: z.enum(CASE_COSTS),
 });
 export type AssignTask = z.infer<typeof assignTaskSchema>;
 
 export const declineTaskSchema = z.strictObject({ reason: z.enum(TASK_DECLINE_REASONS) });
 export type DeclineTask = z.infer<typeof declineTaskSchema>;
 
-export const returnTaskSchema = z.strictObject({ reason: z.enum(TASK_RETURN_REASONS) });
-export type ReturnTask = z.infer<typeof returnTaskSchema>;
-
 export const lawyerTaskQuerySchema = z.strictObject({
   ...pageShape,
-  /** open = new, accepted, submitted or returned; closed = the rest */
+  /** open = new, in work, or finished and waiting for the fee approval; closed = the rest */
   scope: z.enum(['open', 'closed']).default('open'),
 });
 export type LawyerTaskQuery = z.infer<typeof lawyerTaskQuerySchema>;

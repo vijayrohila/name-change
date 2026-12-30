@@ -13,7 +13,7 @@ export interface RetentionResult {
   /** unpaid orders untouched for 30 days, closed so their uploaded documents get a deletion date */
   abandonedOrders: number;
   documents: number;
-  taskResults: number;
+  finishedFiles: number;
   otpChallenges: number;
   sessions: number;
   webhookEvents: number;
@@ -24,7 +24,7 @@ export interface RetentionResult {
  * Deletes what the privacy notice promises to delete (docs/STANDARDS.md 1.5):
  * - customer documents once `delete_after` has passed (90 days after the order closes, or at once
  *   after erasure / consent withdrawal): the S3 object first, then the row;
- * - lawyers' result files of orders closed 90+ days ago, or of erased customers;
+ * - finished papers of those orders, on the same dates;
  * - spent login codes, old sessions, old webhook and notification records.
  * Runs every night at 02:30 India time on the queue, and on demand (`npm run retention:run`).
  */
@@ -50,7 +50,7 @@ export class RetentionService implements OnApplicationBootstrap {
   async run(now = new Date()): Promise<RetentionResult> {
     try {
       const r = await this.clean(now);
-      await recordHeartbeat(this.prisma, 'retention', true, `unpaid orders closed ${r.abandonedOrders}, documents ${r.documents}, task files ${r.taskResults}, sessions ${r.sessions}`);
+      await recordHeartbeat(this.prisma, 'retention', true, `unpaid orders closed ${r.abandonedOrders}, documents ${r.documents}, finished papers ${r.finishedFiles}, sessions ${r.sessions}`);
       return r;
     } catch (e) {
       await recordHeartbeat(this.prisma, 'retention', false, e instanceof Error ? e.name : 'error');
@@ -60,7 +60,7 @@ export class RetentionService implements OnApplicationBootstrap {
 
   private async clean(now: Date): Promise<RetentionResult> {
     const db = this.prisma.db;
-    const result: RetentionResult = { abandonedOrders: 0, documents: 0, taskResults: 0, otpChallenges: 0, sessions: 0, webhookEvents: 0, notificationLogs: 0 };
+    const result: RetentionResult = { abandonedOrders: 0, documents: 0, finishedFiles: 0, otpChallenges: 0, sessions: 0, webhookEvents: 0, notificationLogs: 0 };
 
     // Unpaid orders nobody touched for 30 days: closed, and their documents dated for deletion
     // like any closed order's (90 days). Index orders(state, last_activity_at).
@@ -88,22 +88,12 @@ export class RetentionService implements OnApplicationBootstrap {
       if (gone.length < due.length) break; // storage trouble: try again tomorrow
     }
 
-    // Lawyers' files of long-closed orders and of erased customers.
-    const closedBefore = new Date(now.getTime() - 90 * DAY_MS);
+    // Finished papers: same rule, index order_files(delete_after). Also what a replace could not delete.
     for (let i = 0; i < MAX_BATCHES; i++) {
-      const due = await db.lawyerTask.findMany({
-        where: {
-          resultS3Key: { not: null },
-          order: { OR: [{ completedAt: { lte: closedBefore } }, { cancelledAt: { lte: closedBefore } }, { customer: { erasedAt: { not: null } } }] },
-        },
-        take: BATCH,
-        select: { id: true, resultS3Key: true },
-      });
+      const due = await db.orderFile.findMany({ where: { deleteAfter: { lte: now } }, take: BATCH, select: { id: true, s3Key: true } });
       if (!due.length) break;
-      const gone = await this.deleteObjects(due.map((t) => ({ id: t.id, key: t.resultS3Key! })));
-      if (gone.length) {
-        result.taskResults += (await db.lawyerTask.updateMany({ where: { id: { in: gone } }, data: { resultS3Key: null, resultMimeType: null, resultSha256: null, resultSizeBytes: null } })).count;
-      }
+      const gone = await this.deleteObjects(due.map((f) => ({ id: f.id, key: f.s3Key })));
+      if (gone.length) result.finishedFiles += (await db.orderFile.deleteMany({ where: { id: { in: gone } } })).count;
       if (gone.length < due.length) break;
     }
 

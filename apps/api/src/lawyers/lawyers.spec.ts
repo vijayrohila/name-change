@@ -1,4 +1,4 @@
-import { assignTaskSchema, containsContactDetails, createPayoutSchema, newLawyerSchema } from '@naamsaathi/shared';
+import { assignTaskSchema, containsContactDetails, createPayoutSchema, maskContactDetails, newLawyerSchema } from '@naamsaathi/shared';
 
 describe('containsContactDetails (lawyer briefs)', () => {
   it.each([
@@ -40,10 +40,11 @@ describe('lawyer and payout rules', () => {
     expect(newLawyerSchema.safeParse({ ...lawyer, bank: { ...bank, accountNumber: '12-34' } }).success).toBe(false);
   });
 
-  it('task briefs and payout periods', () => {
-    const t = { lawyerId: '0190a0a0-0000-7000-8000-000000000000', workType: 'NEWS', dueAt: '2027-01-02T10:00:00+05:30', brief: 'Book the ad in one daily.' };
+  it('case notes, contact details and payout periods', () => {
+    const t = { lawyerId: '0190a0a0-0000-7000-8000-000000000000', dueAt: '2027-01-02T10:00:00+05:30', costs: 'INCLUDED' };
     expect(assignTaskSchema.safeParse(t).success).toBe(true);
-    expect(assignTaskSchema.safeParse({ ...t, brief: 'Customer: 9876543210' }).success).toBe(false);
+    expect(assignTaskSchema.safeParse({ ...t, note: 'Customer: 9876543210' }).success).toBe(false);
+    expect(maskContactDetails('Call +91 98765 43210 or a.b@x.co.in, Aadhaar ends 4321, plot 12')).toBe('Call [hidden] or [hidden], Aadhaar ends 4321, plot 12');
     expect(createPayoutSchema.safeParse({ lawyerId: t.lawyerId, periodStart: '2027-01-01', periodEnd: '2027-01-15' }).success).toBe(true);
     expect(createPayoutSchema.safeParse({ lawyerId: t.lawyerId, periodStart: '2027-01-15', periodEnd: '2027-01-01' }).success).toBe(false);
   });

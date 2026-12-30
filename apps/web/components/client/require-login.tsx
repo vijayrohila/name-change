@@ -16,13 +16,13 @@ export interface Me {
 }
 
 /**
- * The API's hint that a customer session may exist (cookie `ns_li`, no token, no personal data).
+ * The API's hint that a customer session may exist (cookie `ns_web_in`, no token, no personal data).
  * Without it the visitor has never logged in here or has logged out: no need to ask the API, so
  * no 401 in the console. With it, the API still decides (a stale hint just ends in 'anon' and the
  * failed refresh clears it).
  */
 function mayBeLoggedIn(): boolean {
-  return document.cookie.split('; ').some((c) => c === 'ns_li=1');
+  return document.cookie.split('; ').some((c) => c === 'ns_web_in=1');
 }
 
 /** Loads the logged-in customer; null while loading, 'anon' when not logged in. */

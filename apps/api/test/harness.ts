@@ -3,6 +3,8 @@
  * over the Postgres wire protocol) with every migration applied. Messages are captured and
  * files go to memory instead of SMS/email/S3.
  */
+import { randomUUID } from 'node:crypto';
+import { AAD } from '../src/core/crypto.service.js';
 import { pickOtpChannel } from '../src/messaging/notification.service.js';
 import 'reflect-metadata';
 import { PGlite } from '@electric-sql/pglite';
@@ -45,10 +47,24 @@ export interface Harness {
   close(): Promise<void>;
 }
 
-export const cookiesOf = (res: Res) => Object.fromEntries(res.cookies.map((c) => [c.name, c]));
+/**
+ * Cookies by name, plus `ns_at` / `ns_rt`: the login cookies whichever app they are for.
+ * `jar({ ns_at })` sends the token under all three apps' names: a wrong role must be refused by what
+ * the token says, not by the name of the cookie it was put in.
+ */
+export const cookiesOf = (res: Res) => {
+  const all = Object.fromEntries(res.cookies.map((c) => [c.name, c]));
+  const pick = (end: string) => {
+    const of = res.cookies.filter((c) => c.name.endsWith(end));
+    return of.find((c) => c.value) ?? of[0];
+  };
+  const at = pick('_at');
+  const rt = pick('_rt');
+  return { ...all, ...(at && { ns_at: at }), ...(rt && { ns_rt: rt }) } as Record<string, Res['cookies'][number]>;
+};
 export const jar = (c: Record<string, { value: string }>) =>
   Object.entries(c)
-    .map(([k, v]) => `${k}=${v.value}`)
+    .flatMap(([k, v]) => (k === 'ns_at' || k === 'ns_rt' ? ['web', 'admin', 'lawyer'].map((app) => `ns_${app}_${k.slice(3)}=${v.value}`) : [`${k}=${v.value}`]))
     .join('; ');
 
 export async function startHarness(port: number, extraEnv: Record<string, string> = {}): Promise<Harness> {
@@ -138,4 +154,22 @@ export async function staffLogin(h: Harness, email: string, password: string, ip
   const verify = await h.call('POST', '/api/auth/staff/verify', { body: { challengeId: login.json().challengeId, code: h.sent.at(-1)!.code }, ip });
   const c = cookiesOf(verify);
   return { cookie: jar({ ns_at: c.ns_at! }), refresh: jar({ ns_rt: c.ns_rt! }), status: verify.statusCode };
+}
+
+/** A lawyer who can log in; `give(orderId)` puts an order in their hands, already accepted. */
+export async function caseLawyer(h: Harness, adminId: string, email = 'case.lawyer@law.example') {
+  const password = 'case lawyer secret 1';
+  const { id } = await createStaffAccount(h.db, h.crypto, { role: 'LAWYER', email, name: 'Case Lawyer', password }, { id: null, via: 'cli' });
+  await h.db.lawyerProfile.create({ data: { userId: id, city: 'Delhi', barCouncilNo: `D/${id.slice(-6)}/2012`, workTypes: ['DRAFT'], payoutPerTaskPaise: 30_000, verifiedById: adminId } });
+  const { cookie } = await staffLogin(h, email, password);
+  const give = async (orderId: string) =>
+    (await h.db.lawyerTask.create({ data: { orderId, lawyerId: id, workType: 'CASE', status: 'ACCEPTED', acceptedAt: new Date(), briefEnc: h.crypto.encryptString('', AAD.taskBrief), dueAt: new Date(Date.now() + 86_400_000), payoutPaise: 30_000, assignedById: adminId }, select: { id: true } })).id;
+  return { id, cookie, give };
+}
+
+/** A finished paper already uploaded for the customer (the upload itself is tested in lawyers.e2e-spec). */
+export async function finishedFile(h: Harness, orderId: string, kind: string) {
+  const s3Key = `tasks/${orderId}/${randomUUID()}`;
+  await h.storage.put(s3Key, Buffer.from('%PDF-1.7 finished'));
+  await h.db.orderFile.create({ data: { orderId, kind, s3Key, mimeType: 'application/pdf', sizeBytes: 17, sha256: new Uint8Array(32), uploadedById: randomUUID() }, select: { id: true } });
 }

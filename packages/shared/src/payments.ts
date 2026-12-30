@@ -74,3 +74,25 @@ export const reconcileRunSchema = z.strictObject({ day: z.iso.date() });
 export type ReconcileRun = z.infer<typeof reconcileRunSchema>;
 export const reconcileListQuerySchema = z.strictObject({ limit: z.coerce.number().int().min(1).max(90).default(30) });
 export type ReconcileListQuery = z.infer<typeof reconcileListQuerySchema>;
+
+// ───────────── Admin: transactions ─────────────
+
+/** paid = money received, unfinished = checkout opened but not paid; no type = everything except unfinished */
+export const TRANSACTION_TYPES = ['paid', 'refund', 'failed', 'unfinished'] as const;
+const transactionFilters = {
+  type: z.enum(TRANSACTION_TYPES).optional(),
+  /** India-time days, both included */
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
+  /** a Razorpay ID (pay_, order_, rfnd_), an invoice number, a case number, or the customer's exact mobile or email */
+  q: z.string().trim().min(1).max(254).optional(),
+};
+const datesInOrder = (v: { from?: string; to?: string }) => !v.from || !v.to || v.from <= v.to;
+const DATES_WRONG = { path: ['to'], message: 'The end date is before the start date' };
+export const transactionQuerySchema = z
+  .strictObject({ ...transactionFilters, cursor: z.string().max(200).optional(), limit: z.coerce.number().int().min(1).max(100).default(50) })
+  .refine(datesInOrder, DATES_WRONG);
+/** The same filters as a CSV file (no pages). */
+export const transactionExportSchema = z.strictObject(transactionFilters).refine(datesInOrder, DATES_WRONG);
+export type TransactionFilters = z.infer<typeof transactionExportSchema>;
+export type TransactionQuery = z.infer<typeof transactionQuerySchema>;

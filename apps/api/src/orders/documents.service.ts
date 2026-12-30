@@ -6,17 +6,16 @@ import {
   MAX_DOCUMENT_REVISIONS,
   OPEN_ORDER_STATES,
   type DocumentMimeType,
-  type PageQuery,
   type UploadIntent,
 } from '@naamsaathi/shared';
 import { CatalogueService, type ServiceView } from '../catalogue/catalogue.service.js';
 import { AAD, CryptoService } from '../core/crypto.service.js';
 import { PrismaService } from '../core/prisma.service.js';
 import { NotificationService } from '../messaging/notification.service.js';
-import { afterCursor, decodeCursor, encodeCursor } from '../portals/cursor.js';
 import { EXTENSION } from '../storage/file-type.js';
 import { ObjectStorage } from '../storage/object-storage.js';
 import { UploadFlow } from '../storage/upload-flow.js';
+import { caseOf, tellCaseLawyer } from './case-access.js';
 import { advanceIfReady, backToDocumentsIfNeeded, lockOrder, type Tx } from './progress.js';
 
 /** Download links (docs/STANDARDS.md 1.1: at most 5 minutes). */
@@ -29,6 +28,10 @@ const isOpen = (state: string) => (OPEN_ORDER_STATES as readonly string[]).inclu
 /**
  * Customer documents. Uploads go straight from the browser to private S3 and are checked before
  * they are accepted (UploadFlow); accepted files live under docs/<order>/.
+ *
+ * Only the current file of each checklist item is kept. A replaced or deleted one is marked
+ * SUPERSEDED with `delete_after` = now inside the transaction, then its S3 object and row are
+ * removed at once; if S3 does not answer, the nightly retention run finishes the job.
  */
 @Injectable()
 export class DocumentsService {
@@ -60,21 +63,19 @@ export class DocumentsService {
     const file = await this.uploads.receive(t);
 
     try {
-      const doc = await this.prisma.db.$transaction(async (tx) => {
+      const { old, ...doc } = await this.prisma.db.$transaction(async (tx) => {
         await lockOrder(tx, orderId);
         const fresh = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { state: true } });
         if (!isOpen(fresh.state)) throw new ConflictException({ code: 'ORDER_CLOSED', message: 'This order no longer accepts documents.' });
-        const last = await this.assertCanUpload(tx, orderId, t.k);
+        const revision = await this.assertCanUpload(tx, orderId, t.k);
 
-        // A newer upload replaces one still waiting for review, so the team never checks a stale file.
-        if (last?.status === 'UNDER_REVIEW') {
-          await tx.document.updateMany({ where: { orderId, docTypeKey: t.k, status: 'UNDER_REVIEW' }, data: { status: 'SUPERSEDED' } });
-        }
+        // The new upload replaces every earlier one (waiting for review or rejected).
+        const replaced = await this.supersede(tx, { orderId, docTypeKey: t.k });
         const created = await tx.document.create({
           data: {
             orderId,
             docTypeKey: t.k,
-            revision: (last?.revision ?? 0) + 1,
+            revision,
             s3Key: file.key,
             mimeType: file.mimeType,
             sizeBytes: file.sizeBytes,
@@ -90,8 +91,11 @@ export class DocumentsService {
         });
         await tx.order.update({ where: { id: orderId }, data: { lastActivityAt: new Date() }, select: { id: true } });
         const stageKey = await advanceIfReady(tx, service, orderId);
-        return { ...created, orderStageKey: stageKey };
+        return { ...created, orderStageKey: stageKey, old: replaced };
       });
+      // only now that the new file is safely saved
+      await this.removeFiles(old);
+      if (doc.orderStageKey) await tellCaseLawyer(this.prisma.db, this.notifications, orderId); // everything is in: check it
       return doc;
     } catch (e) {
       // Same token sent twice at once: the other request saved this file, so keep the object.
@@ -102,12 +106,38 @@ export class DocumentsService {
     }
   }
 
-  // ───────────── download (customer: own orders; admin: any) ─────────────
+  // ───────────── customer: delete ─────────────
+
+  /** Removes a file the customer uploaded, for good. Not once it is verified: the case relies on it. */
+  async remove(customerId: string, orderId: string, documentId: string) {
+    const { service, order } = await this.ownedOpenOrder(customerId, orderId);
+    const { old, ...result } = await this.prisma.db.$transaction(async (tx) => {
+      await lockOrder(tx, orderId);
+      const fresh = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { state: true } });
+      if (!isOpen(fresh.state)) throw new ConflictException({ code: 'ORDER_CLOSED', message: 'This order no longer accepts changes to documents.' });
+      const doc = await tx.document.findFirst({ where: { id: documentId, orderId, status: { not: 'SUPERSEDED' } }, select: { status: true, docTypeKey: true } });
+      if (!doc) throw notFound();
+      if (doc.status === 'VERIFIED') throw new ConflictException({ code: 'DOCUMENT_ALREADY_VERIFIED', message: 'This document is already verified.' });
+
+      const removed = await this.supersede(tx, { orderId, docTypeKey: doc.docTypeKey });
+      const actor = { id: customerId, role: 'CUSTOMER' as const };
+      await tx.orderEvent.create({ data: { orderId, type: 'DOCUMENT_DELETED', actorId: actor.id, actorRole: actor.role, params: { docTypeKey: doc.docTypeKey } }, select: { id: true } });
+      await tx.order.update({ where: { id: orderId }, data: { lastActivityAt: new Date() }, select: { id: true } });
+      // a required document is missing again: the tracker goes back to "upload documents"
+      const required = documentsForCase(service.config.documents, order.caseType).some((d) => d.key === doc.docTypeKey && !d.optional);
+      const stageKey = required ? await backToDocumentsIfNeeded(tx, service, orderId, actor) : null;
+      return { deleted: true, orderStageKey: stageKey, old: removed };
+    });
+    await this.removeFiles(old);
+    return result;
+  }
+
+  // ───────────── download (customer: own orders; lawyer: the case they work on; admin: any) ─────────────
 
   async downloadUrl(viewer: { id: string; role: Role }, orderId: string, documentId: string) {
     const db = this.prisma.db;
     const doc = await db.document.findFirst({
-      where: { id: documentId, orderId, ...(viewer.role === 'CUSTOMER' && { order: { customerId: viewer.id } }) },
+      where: { id: documentId, orderId, status: { not: 'SUPERSEDED' }, ...(viewer.role !== 'ADMIN' && { order: viewer.role === 'LAWYER' ? caseOf(viewer.id) : { customerId: viewer.id } }) },
       select: { s3Key: true, mimeType: true, docTypeKey: true, revision: true, order: { select: { caseNumber: true } } },
     });
     if (!doc) throw notFound();
@@ -128,71 +158,27 @@ export class DocumentsService {
     return { url, expiresAt: new Date(Date.now() + DOWNLOAD_SECONDS * 1000) };
   }
 
-  // ───────────── admin: review ─────────────
+  // ───────────── the case's lawyer: review ─────────────
 
-  /** Oldest first. Partial index documents_under_review_idx (created_at) WHERE status = 'UNDER_REVIEW'. */
-  async reviewQueue(q: PageQuery) {
-    const after = q.cursor ? decodeCursor(q.cursor) : null;
-    const rows = await this.prisma.db.document.findMany({
-      where: {
-        status: 'UNDER_REVIEW',
-        ...(after && afterCursor(after, 'asc')),
-      },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      take: q.limit + 1,
-      select: {
-        id: true,
-        docTypeKey: true,
-        revision: true,
-        mimeType: true,
-        sizeBytes: true,
-        createdAt: true,
-        order: { select: { id: true, caseNumber: true, serviceId: true } },
-      },
-    });
-    const page = rows.slice(0, q.limit);
-    const last = page.at(-1);
-    // names from the catalogue cache (no extra query per row)
-    const services = new Map(await Promise.all([...new Set(page.map((d) => d.order.serviceId))].map(async (id) => [id, await this.catalogue.get(id, { includeInactive: true })] as const)));
-    return {
-      items: page.map((d) => {
-        const svc = services.get(d.order.serviceId);
-        return {
-        id: d.id,
-        orderId: d.order.id,
-        caseNo: formatCaseNo(d.order.caseNumber),
-        serviceId: d.order.serviceId,
-        serviceName: svc?.name.en ?? d.order.serviceId,
-        docTypeKey: d.docTypeKey,
-        docLabel: svc?.config.documents.find((x) => x.key === d.docTypeKey)?.label.en ?? null,
-        revision: d.revision,
-        mimeType: d.mimeType,
-        sizeBytes: d.sizeBytes,
-        uploadedAt: d.createdAt,
-        };
-      }),
-      nextCursor: rows.length > q.limit && last ? encodeCursor(last.createdAt, last.id) : null,
-    };
+  verify(lawyerId: string, orderId: string, documentId: string) {
+    return this.review(lawyerId, orderId, documentId, { verdict: 'VERIFIED' });
   }
 
-  verify(admin: { id: string }, documentId: string) {
-    return this.review(admin, documentId, { verdict: 'VERIFIED' });
+  reject(lawyerId: string, orderId: string, documentId: string, reason: string) {
+    return this.review(lawyerId, orderId, documentId, { verdict: 'REJECTED', reason });
   }
 
-  reject(admin: { id: string }, documentId: string, reason: string) {
-    return this.review(admin, documentId, { verdict: 'REJECTED', reason });
-  }
-
-  private async review(admin: { id: string }, documentId: string, decision: { verdict: 'VERIFIED' } | { verdict: 'REJECTED'; reason: string }) {
+  private async review(lawyerId: string, orderId: string, documentId: string, decision: { verdict: 'VERIFIED' } | { verdict: 'REJECTED'; reason: string }) {
     const db = this.prisma.db;
-    const found = await db.document.findUnique({ where: { id: documentId }, select: { orderId: true, order: { select: { serviceId: true } } } });
-    if (!found) throw notFound();
+    const found = await db.document.findFirst({ where: { id: documentId, orderId, order: caseOf(lawyerId) }, select: { order: { select: { serviceId: true } } } });
+    if (!found) throw this.gone();
     const service = await this.catalogue.get(found.order.serviceId, { includeInactive: true });
     if (!service) throw new ConflictException({ code: 'SERVICE_CONFIG_MISSING', message: 'The service for this order is not configured.' });
 
     const result = await db.$transaction(async (tx) => {
-      await lockOrder(tx, found.orderId);
-      const doc = await tx.document.findUniqueOrThrow({ where: { id: documentId }, select: { status: true, docTypeKey: true } });
+      await lockOrder(tx, orderId);
+      const doc = await tx.document.findFirst({ where: { id: documentId, order: caseOf(lawyerId) }, select: { status: true, docTypeKey: true } });
+      if (!doc) throw this.gone(); // replaced or deleted by the customer a moment ago
       if (doc.status !== 'UNDER_REVIEW') {
         throw new ConflictException({ code: 'NOT_UNDER_REVIEW', message: 'This document has already been reviewed or replaced.' });
       }
@@ -201,7 +187,7 @@ export class DocumentsService {
         where: { id: documentId },
         data: {
           status: decision.verdict,
-          verifiedById: admin.id,
+          verifiedById: lawyerId,
           verifiedAt: now,
           ...(decision.verdict === 'REJECTED' && { rejectReasonEnc: this.crypto.encryptString(decision.reason, AAD.documentRejectReason) }),
         },
@@ -209,26 +195,49 @@ export class DocumentsService {
       });
       const type = decision.verdict === 'VERIFIED' ? 'DOCUMENT_VERIFIED' : 'DOCUMENT_REJECTED';
       await tx.orderEvent.create({
-        data: { orderId: found.orderId, type, actorId: admin.id, actorRole: 'ADMIN', params: { docTypeKey: doc.docTypeKey } },
+        data: { orderId: orderId, type, actorId: lawyerId, actorRole: 'LAWYER', params: { docTypeKey: doc.docTypeKey } },
         select: { id: true },
       });
       // Audit metadata: IDs and keys only; the rejection reason stays encrypted on the document.
       await tx.auditLog.create({
-        data: { actorId: admin.id, actorRole: 'ADMIN', action: type, entity: 'document', entityId: documentId, metadata: { orderId: found.orderId, docTypeKey: doc.docTypeKey } },
+        data: { actorId: lawyerId, actorRole: 'LAWYER', action: type, entity: 'document', entityId: documentId, metadata: { orderId: orderId, docTypeKey: doc.docTypeKey } },
         select: { id: true },
       });
-      await tx.order.update({ where: { id: found.orderId }, data: { lastActivityAt: now }, select: { id: true } });
+      await tx.order.update({ where: { id: orderId }, data: { lastActivityAt: now }, select: { id: true } });
       const stageKey =
         decision.verdict === 'VERIFIED'
-          ? await advanceIfReady(tx, service, found.orderId)
-          : await backToDocumentsIfNeeded(tx, service, found.orderId, { id: admin.id, role: 'ADMIN' });
+          ? await advanceIfReady(tx, service, orderId)
+          : await backToDocumentsIfNeeded(tx, service, orderId, { id: lawyerId, role: 'LAWYER' });
       return { id: documentId, status: decision.verdict, orderStageKey: stageKey };
     });
-    if (decision.verdict === 'REJECTED') await this.notifications.orderUpdate(found.orderId, 'DOCUMENT_REJECTED');
+    if (decision.verdict === 'REJECTED') await this.notifications.orderUpdate(orderId, 'DOCUMENT_REJECTED');
     return result;
   }
 
   // ───────────── helpers ─────────────
+
+  private gone() {
+    return new NotFoundException({ code: 'DOCUMENT_NOT_FOUND', message: 'The customer has replaced or deleted this document. Refresh the page.' });
+  }
+
+  /** Marks every unverified file of one checklist item for removal. Inside lockOrder. */
+  private async supersede(tx: Tx, where: { orderId: string; docTypeKey: string }): Promise<{ id: string; s3Key: string }[]> {
+    const old = await tx.document.findMany({ where: { ...where, status: { not: 'VERIFIED' } }, select: { id: true, s3Key: true } });
+    if (old.length) await tx.document.updateMany({ where: { id: { in: old.map((d) => d.id) } }, data: { status: 'SUPERSEDED', deleteAfter: new Date() } });
+    return old;
+  }
+
+  /** After the commit: the S3 object first, then the row. Never fails the customer's request. */
+  private async removeFiles(files: { id: string; s3Key: string }[]): Promise<void> {
+    for (const f of files) {
+      try {
+        await this.storage.delete(f.s3Key);
+        await this.prisma.db.document.deleteMany({ where: { id: f.id } });
+      } catch (e) {
+        this.log.warn(`Old document ${f.id} not removed yet (${e instanceof Error ? e.name : 'error'}); the nightly clean-up will retry`);
+      }
+    }
+  }
 
   private async ownedOpenOrder(customerId: string, orderId: string): Promise<{ service: ServiceView; order: { caseType: string | null } }> {
     const order = await this.prisma.db.order.findFirst({
@@ -248,8 +257,8 @@ export class DocumentsService {
     return item;
   }
 
-  /** The newest upload of this item, after checking another upload is allowed. */
-  private async assertCanUpload(db: Tx, orderId: string, docTypeKey: string) {
+  /** The number of the next upload of this item, after checking another one is allowed. */
+  private async assertCanUpload(db: Tx, orderId: string, docTypeKey: string): Promise<number> {
     // unique index documents(order_id, doc_type_key, revision)
     const last = await db.document.findFirst({
       where: { orderId, docTypeKey },
@@ -259,9 +268,13 @@ export class DocumentsService {
     if (last?.status === 'VERIFIED') {
       throw new ConflictException({ code: 'DOCUMENT_ALREADY_VERIFIED', message: 'This document is already verified.' });
     }
-    if ((last?.revision ?? 0) >= MAX_DOCUMENT_REVISIONS) {
+    // Rows of replaced and deleted files are gone, so uploads are counted from the order's history
+    // (index order_events(order_id, created_at)): deleting does not reset the limit.
+    const uploads = await db.orderEvent.count({ where: { orderId, type: 'DOCUMENT_UPLOADED', params: { path: ['docTypeKey'], equals: docTypeKey } } });
+    const used = Math.max(uploads, last?.revision ?? 0);
+    if (used >= MAX_DOCUMENT_REVISIONS) {
       throw new HttpException({ code: 'TOO_MANY_UPLOADS', message: 'Too many uploads for this document. Please contact us.' }, HttpStatus.TOO_MANY_REQUESTS);
     }
-    return last;
+    return used + 1;
   }
 }

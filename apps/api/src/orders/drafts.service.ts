@@ -5,6 +5,7 @@ import { AAD, CryptoService } from '../core/crypto.service.js';
 import { PrismaService } from '../core/prisma.service.js';
 import { NotificationService } from '../messaging/notification.service.js';
 import { draftFileName, renderDraftPdf } from './draft-pdf.js';
+import { assertCaseOf, caseOf, tellCaseLawyer } from './case-access.js';
 import { advanceIfReady, lockOrder } from './progress.js';
 
 const ACTIVE = ['IN_PROGRESS', 'ON_HOLD'];
@@ -23,11 +24,11 @@ export class DraftsService {
     private readonly notifications: NotificationService,
   ) {}
 
-  // ───────────── admin ─────────────
+  // ───────────── the case's lawyer ─────────────
 
-  async create(admin: { id: string }, orderId: string, body: CreateDraft) {
+  async create(lawyerId: string, orderId: string, body: CreateDraft) {
     const db = this.prisma.db;
-    const order = await db.order.findUnique({ where: { id: orderId }, select: { serviceId: true, state: true, plan: { select: { code: true } } } });
+    const order = await db.order.findFirst({ where: { id: orderId, ...caseOf(lawyerId) }, select: { serviceId: true, state: true, plan: { select: { code: true } } } });
     if (!order) throw new NotFoundException({ code: 'ORDER_NOT_FOUND', message: 'Order not found.' });
     if (!ACTIVE.includes(order.state)) throw new ConflictException({ code: 'ORDER_NOT_ACTIVE', message: 'Drafts can be added to paid, open orders only.' });
     const service = await this.catalogue.get(order.serviceId, { includeInactive: true });
@@ -36,15 +37,16 @@ export class DraftsService {
 
     const draft = await db.$transaction(async (tx) => {
       await lockOrder(tx, orderId);
+      await assertCaseOf(tx, lawyerId, orderId);
       const last = await tx.draft.findFirst({ where: { orderId, kind: body.kind }, orderBy: { version: 'desc' }, select: { version: true, status: true } });
       if (last?.status === 'APPROVED') throw new ConflictException({ code: 'DRAFT_LOCKED', message: 'The customer has already approved this draft.' });
       await tx.draft.updateMany({ where: { orderId, kind: body.kind, status: { in: ['AWAITING_APPROVAL', 'CHANGES_REQUESTED'] } }, data: { status: 'SUPERSEDED' } });
       const d = await tx.draft.create({
-        data: { orderId, kind: body.kind, version: (last?.version ?? 0) + 1, bodyEnc: this.crypto.encryptString(body.body, AAD.draftBody), createdById: admin.id },
+        data: { orderId, kind: body.kind, version: (last?.version ?? 0) + 1, bodyEnc: this.crypto.encryptString(body.body, AAD.draftBody), createdById: lawyerId },
         select: { id: true, kind: true, version: true, status: true, createdAt: true },
       });
-      await tx.orderEvent.create({ data: { orderId, type: 'DRAFT_READY', actorId: admin.id, actorRole: 'ADMIN', params: { kind: d.kind, version: d.version } }, select: { id: true } });
-      await tx.auditLog.create({ data: { actorId: admin.id, actorRole: 'ADMIN', action: 'DRAFT_CREATED', entity: 'draft', entityId: d.id, metadata: { orderId, kind: d.kind, version: d.version } }, select: { id: true } });
+      await tx.orderEvent.create({ data: { orderId, type: 'DRAFT_READY', actorId: lawyerId, actorRole: 'LAWYER', params: { kind: d.kind, version: d.version } }, select: { id: true } });
+      await tx.auditLog.create({ data: { actorId: lawyerId, actorRole: 'LAWYER', action: 'DRAFT_CREATED', entity: 'draft', entityId: d.id, metadata: { orderId, kind: d.kind, version: d.version } }, select: { id: true } });
       await tx.order.update({ where: { id: orderId }, data: { lastActivityAt: new Date() }, select: { id: true } });
       return d;
     });
@@ -66,25 +68,25 @@ export class DraftsService {
 
   /**
    * A draft as a print-ready PDF. Customer: own order only, the versions they were shown (not
-   * superseded ones). Admin: any version, with optional space for the e-stamp header; audited.
+   * superseded ones). The case's lawyer and the admin: any version, with optional space for the e-stamp header; audited.
    * Not-approved drafts carry a "DRAFT – NOT APPROVED" mark.
    */
-  async pdf(viewer: { id: string; role: 'CUSTOMER' | 'ADMIN' }, orderId: string, draftId: string, topSpaceMm?: number): Promise<{ fileName: string; pdf: Buffer }> {
+  async pdf(viewer: { id: string; role: 'CUSTOMER' | 'LAWYER' | 'ADMIN' }, orderId: string, draftId: string, topSpaceMm?: number): Promise<{ fileName: string; pdf: Buffer }> {
     const db = this.prisma.db;
     const d = await db.draft.findFirst({
-      where: { id: draftId, orderId, ...(viewer.role === 'CUSTOMER' && { order: { customerId: viewer.id }, status: { in: ['AWAITING_APPROVAL', 'CHANGES_REQUESTED', 'APPROVED'] } }) },
+      where: { id: draftId, orderId, ...(viewer.role === 'LAWYER' && { order: caseOf(viewer.id) }), ...(viewer.role === 'CUSTOMER' && { order: { customerId: viewer.id }, status: { in: ['AWAITING_APPROVAL', 'CHANGES_REQUESTED', 'APPROVED'] } }) },
       select: { kind: true, version: true, status: true, bodyEnc: true, order: { select: { caseNumber: true } } },
     });
     if (!d?.bodyEnc) throw new NotFoundException({ code: 'DRAFT_NOT_FOUND', message: 'Draft not found.' });
-    if (viewer.role === 'ADMIN') {
-      await db.auditLog.create({ data: { actorId: viewer.id, actorRole: 'ADMIN', action: 'DRAFT_PDF_VIEWED', entity: 'draft', entityId: draftId, metadata: { orderId } }, select: { id: true } });
+    if (viewer.role !== 'CUSTOMER') {
+      await db.auditLog.create({ data: { actorId: viewer.id, actorRole: viewer.role, action: 'DRAFT_PDF_VIEWED', entity: 'draft', entityId: draftId, metadata: { orderId } }, select: { id: true } });
     }
     const caseNo = formatCaseNo(d.order.caseNumber);
     const pdf = await renderDraftPdf({
       body: this.crypto.decryptString(d.bodyEnc, AAD.draftBody),
       title: `${d.kind} (${caseNo}), version ${d.version}`,
       approved: d.status === 'APPROVED',
-      topSpaceMm: viewer.role === 'ADMIN' ? topSpaceMm : 0,
+      topSpaceMm: viewer.role === 'CUSTOMER' ? 0 : topSpaceMm,
     });
     return { fileName: draftFileName(caseNo, d.kind, d.version), pdf };
   }
@@ -96,7 +98,7 @@ export class DraftsService {
     if (!found) throw new NotFoundException({ code: 'DRAFT_NOT_FOUND', message: 'Draft not found.' });
     const service = await this.catalogue.get(found.order.serviceId, { includeInactive: true });
 
-    return db.$transaction(async (tx) => {
+    const result = await db.$transaction(async (tx) => {
       await lockOrder(tx, orderId);
       const d = await tx.draft.findUniqueOrThrow({ where: { id: draftId }, select: { status: true, kind: true, version: true } });
       if (d.status !== 'AWAITING_APPROVAL') throw new ConflictException({ code: 'DRAFT_NOT_AWAITING', message: 'This draft is not waiting for your answer.' });
@@ -126,5 +128,7 @@ export class DraftsService {
       const stageKey = decision.verdict === 'APPROVED' && service ? await advanceIfReady(tx, service, orderId) : null;
       return { id: draftId, status: decision.verdict, orderStageKey: stageKey };
     });
+    await tellCaseLawyer(db, this.notifications, orderId);
+    return result;
   }
 }

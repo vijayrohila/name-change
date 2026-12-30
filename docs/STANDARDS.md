@@ -27,7 +27,9 @@ Owner's requirement (24 Dec 2026): full security, customer data encrypted, every
 ### 1.3 Authorisation (checked on every request)
 - A role guard on each route group: `/api/customer`, `/api/admin`, `/api/lawyer`.
 - **Ownership is enforced in the query itself**: customer queries always include `customerId = currentUser`; lawyer queries always include `lawyerId = currentUser`. Never trust an ID sent by the client.
-- Lawyer responses use a separate DTO that **never** contains customer mobile, email or address (DPDP data minimisation).
+- The admin gives a paid order to **one lawyer**, who does all the work on it (check documents, drafts, steps, hold, cancel). The admin only assigns, takes back, refunds and approves the lawyer's fee.
+- A lawyer opens a case's answers and documents only **while it is theirs and accepted**; every view is audited. Access ends when the case is taken back or closes.
+- Lawyer responses use a separate DTO that **never** contains customer email or payments (DPDP data minimisation); the delivery address and mobile number (a courier needs both; owner's decision, 30 Dec 2026) only while the case is at a step that collects or sends papers (`ADDRESS_STAGES`); numbers and emails typed into text fields are blanked. (An uploaded ID can itself show an address: that is part of checking it.)
 
 ### 1.4 Input, output, headers
 - Every request body is a DTO validated with `class-validator` (`whitelist`, `forbidNonWhitelisted`, max lengths). Body size limits are set.

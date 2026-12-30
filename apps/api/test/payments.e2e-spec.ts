@@ -643,3 +643,81 @@ describe('payment hardening (security review)', () => {
     expect(d.days.at(-1).billedPaise).toBe(net);
   });
 });
+
+describe('the transactions list', () => {
+  const list = async (q = '', cookie = admin.cookie) => h.call('GET', `/api/admin/transactions${q ? `?${q}` : ''}`, { cookie });
+  type Row = { id: string; type: string; status: string; amountPaise: number; caseNo: string; reference: string | null; invoiceNo: string | null; at: string };
+
+  it('every payment and refund once, newest first, page by page; totals from the database', async () => {
+    const seen: Row[] = [];
+    let cursor = '';
+    do {
+      const r = (await list(`limit=7${cursor ? `&cursor=${cursor}` : ''}`)).json();
+      seen.push(...r.items);
+      cursor = r.nextCursor ?? '';
+    } while (cursor);
+    const payments = await h.db.payment.count({ where: { status: { notIn: ['CREATED', 'AUTHORIZED'] } } });
+    const refunds = await h.db.refund.count();
+    expect(refunds).toBeGreaterThan(0);
+    expect(seen).toHaveLength(payments + refunds);
+    expect(new Set(seen.map((r) => r.id)).size).toBe(seen.length);
+    expect(seen.map((r) => r.at)).toEqual([...seen.map((r) => r.at)].sort().reverse());
+
+    const { totals } = (await list()).json();
+    const got = await h.db.payment.aggregate({ where: { status: { in: ['CAPTURED', 'PARTIALLY_REFUNDED', 'REFUNDED'] } }, _sum: { amountPaise: true } });
+    const back = await h.db.refund.aggregate({ where: { status: 'PROCESSED' }, _sum: { amountPaise: true } });
+    expect(totals.receivedPaise).toBe(got._sum.amountPaise);
+    expect(totals.refundedPaise).toBe(back._sum.amountPaise);
+    expect(totals.netPaise).toBe(totals.receivedPaise - totals.refundedPaise);
+    expect(JSON.stringify(seen)).not.toMatch(/9876543210|Priya|reason/i);
+  });
+
+  it('filters by kind, dates and search; admin only', async () => {
+    const kinds = async (t: string) => [...new Set((await list(`type=${t}&limit=100`)).json().items.map((r: Row) => (r.type === 'REFUND' ? 'REFUND' : r.status)))];
+    expect(await kinds('refund')).toEqual(['REFUND']);
+    expect((await kinds('paid')).every((s) => ['CAPTURED', 'PARTIALLY_REFUNDED', 'REFUNDED'].includes(s as string))).toBe(true);
+    expect((await kinds('unfinished')).every((s) => s === 'CREATED' || s === 'AUTHORIZED')).toBe(true);
+
+    const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+    expect((await list(`from=${today}&to=${today}`)).json().items.length).toBeGreaterThan(0);
+    expect((await list('from=2020-01-01&to=2020-12-31')).json()).toMatchObject({ items: [], totals: { receivedPaise: 0, netPaise: 0 } });
+    expect((await list('from=2026-12-31&to=2026-12-01')).statusCode).toBe(400);
+
+    const p = await h.db.payment.findFirstOrThrow({ where: { invoice: { isNot: null }, refunds: { some: { razorpayRefundId: { not: null } } } }, select: { id: true, razorpayPaymentId: true, invoice: { select: { invoiceNo: true } }, refunds: { where: { razorpayRefundId: { not: null } }, take: 1, select: { id: true, razorpayRefundId: true } }, order: { select: { caseNumber: true } } } });
+    const ids = async (q: string) => (await list(`limit=100&q=${encodeURIComponent(q)}`)).json().items.map((r: Row) => r.id);
+    for (const q of [p.razorpayPaymentId!, p.invoice!.invoiceNo, `NS-${p.order.caseNumber}`, '98765 43210']) expect(await ids(q), q).toContain(p.id);
+    expect(await ids(p.refunds[0]!.razorpayRefundId!)).toEqual(expect.arrayContaining([p.id, p.refunds[0]!.id]));
+    expect(await ids('pay_doesNotExist1')).toEqual([]);
+    expect(await ids('9000000000')).toEqual([]);
+
+    expect((await list('', priya)).statusCode).toBe(403);
+  });
+
+  it('the CSV has every row of the same filter, refunds as minus, tax from the invoice; audited without the search text', async () => {
+    const csv = async (q = '', cookie = admin.cookie) => h.call('GET', `/api/admin/transactions/export${q ? `?${q}` : ''}`, { cookie });
+    const res = await csv();
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toBe('text/csv; charset=utf-8');
+    expect(res.headers['content-disposition']).toBe('attachment; filename="transactions.csv"');
+    expect(res.body.startsWith('\uFEFFDate,Time (IST),Case,Type,Status,Amount (Rs)')).toBe(true);
+    const lines = res.body.trimEnd().split('\r\n').slice(1).map((l: string) => l.split(','));
+    const payments = await h.db.payment.count({ where: { status: { notIn: ['CREATED', 'AUTHORIZED'] } } });
+    expect(lines).toHaveLength(payments + (await h.db.refund.count()));
+    // adds up to the totals on the screen
+    const { totals } = (await list()).json();
+    const net = lines.filter((l: string[]) => /^Received|^Refunded$/.test(l[4]!.replace(/"/g, ''))).reduce((n: number, l: string[]) => n + Math.round(Number(l.find((x) => /^-?\d+\.\d\d$/.test(x))) * 100), 0);
+    expect(net).toBe(totals.netPaise);
+
+    const cn = await h.db.creditNote.findFirstOrThrow({ select: { creditNoteNo: true, totalPaise: true } });
+    const row = lines.find((l: string[]) => l.includes(cn.creditNoteNo))!;
+    expect(row[3]).toBe('Refund');
+    expect(row[5]).toBe((-cn.totalPaise / 100).toFixed(2));
+    expect(res.body).not.toMatch(/9876543210|Priya/);
+
+    expect((await csv(`type=refund&q=${encodeURIComponent('98765 43210')}`)).statusCode).toBe(200);
+    const audits = await h.db.auditLog.findMany({ where: { action: 'TRANSACTIONS_EXPORTED' }, select: { metadata: true } });
+    expect(audits).toHaveLength(2);
+    expect(JSON.stringify(audits)).not.toContain('98765');
+    expect((await csv('', priya)).statusCode).toBe(403);
+  });
+});

@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, BadRequestException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Prisma, type Role as DbRole } from '@naamsaathi/db';
 import {
   PRIVACY_NOTICE_VERSION,
@@ -13,7 +13,8 @@ import { uuidv7 } from '../core/ids.js';
 import { AAD, AAD_ROW, CryptoService, toBytes } from '../core/crypto.service.js';
 import { NotificationService } from '../messaging/notification.service.js';
 import { PrismaService } from '../core/prisma.service.js';
-import { hintDomainFor, type CookieOptions, type IssuedTokens } from './cookies.js';
+import type { FastifyRequest } from 'fastify';
+import { appOf, hintDomainFor, type CookieOptions, type IssuedTokens } from './cookies.js';
 import { OTP_RESEND_SECONDS, OtpService } from './otp.service.js';
 import { hashPassword, verifyPassword } from './password.js';
 import { SessionService, type RequestMeta } from './session.service.js';
@@ -165,7 +166,8 @@ export class AuthService {
     return { challengeId, expiresAt, expiresInSeconds: Math.max(0, Math.round((expiresAt.getTime() - Date.now()) / 1000)), resendAfterSeconds: OTP_RESEND_SECONDS };
   }
 
-  async staffVerify(body: StaffVerify, meta: RequestMeta): Promise<LoginResult> {
+  /** `app`: the panel this login is for; an admin does not get a session on the lawyer panel, or the other way round. */
+  async staffVerify(body: StaffVerify, meta: RequestMeta, app: Role | null = null): Promise<LoginResult> {
     const otp = await this.otp.check({ challengeId: body.challengeId, purpose: 'STAFF_2FA', code: body.code });
     const user = await this.prisma.db.user.findUnique({
       // the code was sent to this email (its blind index is stored on the challenge)
@@ -175,6 +177,7 @@ export class AuthService {
     if (!user || !STAFF_ROLES.includes(user.role) || user.status !== 'ACTIVE') throw new UnauthorizedException('Invalid or expired code');
 
     await this.otp.consume(otp.id);
+    if (app && app !== user.role) throw new ForbiddenException({ code: 'WRONG_PANEL', message: 'This account belongs to the other panel.' });
     await this.prisma.db.$transaction([
       this.prisma.db.user.update({
         where: { id: user.id },
@@ -221,6 +224,10 @@ export class AuthService {
       await tx.auditLog.create({ data: { actorId: user.id, actorRole: user.role, action: 'PASSWORD_CHANGED', entity: 'user', entityId: user.id }, select: { id: true } });
     });
     return this.sessions.issue({ id: user.id, role: user.role }, meta);
+  }
+
+  appOf(req: FastifyRequest): Role | null {
+    return appOf(req, this.env);
   }
 
   get cookieOptions(): CookieOptions {

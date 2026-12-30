@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Req, type RawBodyRequest } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Req, Res, type RawBodyRequest } from '@nestjs/common';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import {
   reconcileListQuerySchema,
@@ -7,16 +7,21 @@ import {
   type ReconcileRun,
   createPaymentSchema,
   refundSchema,
+  transactionExportSchema,
+  transactionQuerySchema,
   uuidSchema,
   verifyPaymentSchema,
   type CreatePayment,
   type RefundRequest,
+  type TransactionFilters,
+  type TransactionQuery,
   type VerifyPayment,
 } from '@naamsaathi/shared';
-import type { FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { CurrentUser, Public, Roles, type AuthUser } from '../auth/decorators.js';
 import { PaymentsService } from './payments.service.js';
 import { ReconciliationService } from './reconciliation.service.js';
+import { TransactionsService } from './transactions.service.js';
 import { WebhooksService } from './webhooks.service.js';
 
 const TEN_MINUTES = 10 * 60_000;
@@ -53,6 +58,26 @@ export class AdminPaymentsController {
   @HttpCode(200)
   refund(@CurrentUser() user: AuthUser, @Param('paymentId', id) paymentId: string, @Body({ schema: refundSchema }) body: RefundRequest) {
     return this.payments.refund(user, paymentId, body);
+  }
+}
+
+/** Every payment and refund, for the admin's Transactions page. */
+@Roles('ADMIN')
+@Controller('admin/transactions')
+export class AdminTransactionsController {
+  constructor(private readonly transactions: TransactionsService) {}
+
+  @Get()
+  list(@Query({ schema: transactionQuerySchema }) q: TransactionQuery) {
+    return this.transactions.list(q);
+  }
+
+  /** The same filters as a CSV file; the byte-order mark makes Excel read it as UTF-8. */
+  @Throttle({ default: { limit: 20, ttl: TEN_MINUTES } })
+  @Get('export')
+  async export(@CurrentUser() user: AuthUser, @Query({ schema: transactionExportSchema }) q: TransactionFilters, @Res() reply: FastifyReply) {
+    const body = await this.transactions.export(user, q);
+    void reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', 'attachment; filename="transactions.csv"').header('cache-control', 'private, no-store').send(`\uFEFF${body}`);
   }
 }
 

@@ -53,17 +53,17 @@ export function EmailConfirm({ t, me, onDone }: { t: Dictionary; me: Me; onDone:
         {t.ecP} <b>{me.pendingEmail}</b>
       </p>
       {challengeId ? (
-        <form onSubmit={confirm} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+        <form onSubmit={confirm} className="code-row">
           <div>
             <label className="f" htmlFor="ec-code">
               {t.ecCode}
             </label>
-            <input id="ec-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} style={{ width: 140 }} />
+            <input id="ec-code" type="text" placeholder={t.codePh} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} aria-invalid={Boolean(msg && !msg.ok)} />
           </div>
-          <button className="btn sm" type="submit" disabled={busy || code.length !== 6}>
+          <button className="btn" type="submit" disabled={busy || code.length !== 6}>
             {t.ecConfirm}
           </button>
-          <button className="btn light sm" type="button" disabled={busy} onClick={() => void send()}>
+          <button className="btn light" type="button" disabled={busy} onClick={() => void send()}>
             {t.ecResend}
           </button>
         </form>

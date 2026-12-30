@@ -70,7 +70,7 @@ function LawyerScreen() {
           <dd>{d.notaryRegNo ?? '–'}</dd>
           <dt>Work</dt>
           <dd>{d.workTypes.join(', ')}</dd>
-          <dt>Payout per task</dt>
+          <dt>Usual fee per case</dt>
           <dd>{rupees(d.payoutPerTaskPaise)}</dd>
         </dl>
         <p className="small mut">Switching off ends the lawyer&apos;s sessions at once; open tasks stay for you to re-assign.</p>

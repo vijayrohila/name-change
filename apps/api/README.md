@@ -64,7 +64,12 @@ payment is exactly what the API charges.
   `CLAMAV_HOST` is empty (clamd needs about 1 GB RAM: a 4 GB server or a separate box). When it is
   on it **fails closed**: if clamd cannot be reached the upload is refused with 503
   `SCAN_UNAVAILABLE`; a match gives 400 `FILE_INFECTED`. The same applies to lawyers' result files.
-- **Review:** a new upload replaces one still waiting for review (`SUPERSEDED`). Verify/reject are
+- **Replace / delete:** only the current file of a checklist item is kept. After a new upload is
+  saved, or when the customer deletes their file (`DELETE /api/customer/orders/:id/documents/:id`,
+  not once it is verified), the old S3 object and its row are removed at once. If S3 does not
+  answer, the row stays `SUPERSEDED` with `delete_after` = now and the nightly run finishes it.
+  Deleting does not reset the limit of 5 uploads per item.
+- **Review:** Verify/reject are
   audited; the rejection reason is stored encrypted and shown to the customer.
 - **Tracker moves by itself:** when every required document is uploaded the order leaves the
   "documents" stage; when all are verified it leaves "verification"; a rejection sends it back.
@@ -182,28 +187,30 @@ plain paper), in English and Hindi:
 - **Who can download:**
   - the customer: their own order, only the versions they were shown
   - the admin: any version (audited `DRAFT_PDF_VIEWED`)
-  - a lawyer: only approved drafts their open task needs (notary: affidavit, agreement and Gazette
-    application; stamp: affidavit and agreement; newspaper: the ad), audited
+  - a lawyer: any version on the case they are working on, audited
 - The PDF is generated on request from the encrypted text and never stored.
 
 ## Lawyers, tasks and payouts
 
 - **Only the admin adds lawyers.** Account (email + Argon2id password the lawyer must replace at the
   first login), profile (city, Bar Council no., notary no. required for NOTARY work, work types,
-  per-task rate) and bank details (encrypted; viewing them is audited) are written in **one
+  usual fee per case) and bank details (encrypted; viewing them is audited) are written in **one
   transaction**. Switching a lawyer off ends their sessions.
-- **Sending work:** the brief is encrypted and is **refused if it contains a mobile number or an
-  email** (`containsContactDetails`, shared with the admin panel). One open task per order and work
-  type (unique partial index), so the same work is never sent, or paid, twice. The task is not on
-  the customer's timeline.
-- **What a lawyer sees:** only their own tasks (ownership filter in every query): case number,
-  service, state, case type, the brief, and the customer-approved draft texts their work needs
-  (notary/stamp: affidavit or agreement; newspaper: ad text). Never the customer's mobile, email,
-  address or uploaded documents.
-- **Work flow:** NEW → accept / decline (reason code) → upload the file (same S3 flow and
-  magic-byte check as customer documents, stored under `tasks/<task>/`) → admin approves, or
-  returns it (reason code) and the lawyer uploads again (the old file is deleted). Every lawyer
-  and admin step is audited; lawyers get an email for new, returned and cancelled tasks.
+- **The note** to the lawyer is encrypted and is **refused if it contains a mobile number or an email**
+  (`containsContactDetails`, shared with the admin panel). Who has the case is not on the customer's
+  timeline.
+- **One lawyer per order.** The admin gives a paid, open order to a lawyer with a due date and a fee
+  (`lawyer_tasks`, work type `CASE`, at most one open per order) and can take it back. The admin does
+  no work on it: checking documents, drafts, steps, hold and cancel are the lawyer's
+  (`orders/case-access.ts` is the ownership filter in every query).
+- **What a lawyer sees:** before accepting, only service, state, due date, fee and the note. After
+  accepting, the customer's answers, documents and drafts, never their email,
+  payments or uploaded file names, and the delivery address and mobile only at a step that collects or sends
+  papers (`ADDRESS_STAGES`; the customer is asked for it when the case gets there without one); numbers and emails typed into text are blanked. Access
+  ends when the case is taken back or closes. Views and actions are audited.
+- **Fee:** when the order completes or is cancelled the task becomes `SUBMITTED`; the admin approves
+  the fee or pays none. Lawyers get an email for a new case, a case taken back, and when the customer
+  has answered (documents in, draft approved or changes asked).
 - **Payouts:** a payout takes the lawyer's APPROVED tasks of a period (Indian dates) not yet in a
   payout; each task joins exactly one payout (checked on real PostgreSQL with two overlapping
   payouts at once). Marking it paid records the UTR and emails the lawyer.
@@ -317,22 +324,26 @@ Before going live: `SNS_OTP_TEXT` / `SNS_UPDATE_TEXT` must match the approved DL
 | POST | `/api/customer/orders/:id/drafts/:draftId/request-changes` | CUSTOMER | Ask for changes, with a message |
 | GET | `/api/customer/orders/:id/drafts/:draftId/pdf` | CUSTOMER | The draft as a PDF (own order, shown versions; marked until approved) |
 | GET | `/api/admin/orders/:id/drafts/:draftId/pdf?topSpaceMm=` | ADMIN | Print-ready PDF of any version, optional room for the e-stamp header (audited) |
-| GET | `/api/lawyer/tasks/:taskId/drafts/:draftId/pdf?topSpaceMm=` | LAWYER | An approved draft the task needs, print-ready (own open task; audited) |
-| POST | `/api/admin/orders/:id/drafts` | ADMIN | New draft version `{ kind, body }` (audited) |
-| POST | `/api/admin/orders/:id/advance` | ADMIN | Finish the current manual step `{ fromStageKey }`; last step completes the case |
-| POST | `/api/admin/orders/:id/hold` · `/resume` | ADMIN | Put on hold with a reason code / continue |
-| POST | `/api/admin/orders/:id/cancel` | ADMIN | Cancel with a reason code; answers how much to refund |
+| GET | `/api/lawyer/orders/:id` | LAWYER | The accepted case: answers, steps, documents, drafts; address and mobile only at a courier step, never email or payments (audited) |
+| GET | `/api/lawyer/orders/:id/documents/:docId/download` | LAWYER | 5-minute link (audited) |
+| POST | `/api/lawyer/orders/:id/documents/:docId/verify` · `/reject` | LAWYER | Check a document (reject with a reason for the customer) |
+| POST | `/api/lawyer/orders/:id/drafts` · GET `/drafts/:draftId/pdf` | LAWYER | New draft version `{ kind, body }`; print-ready PDF |
+| POST | `/api/lawyer/orders/:id/advance` | LAWYER | Finish the current manual step `{ fromStageKey }`; the last one completes the case |
+| POST | `/api/lawyer/orders/:id/hold` · `/resume` · `/cancel` | LAWYER | Hold or cancel with a reason code / continue |
+| POST | `/api/admin/orders/:id/cancel` | ADMIN | Only while no lawyer has the case; answers how much to refund |
 | POST | `/api/admin/lawyers` · GET `/api/admin/lawyers?workType=&city=` | ADMIN | Add a lawyer (account + profile + bank, one transaction); list for "send case" |
 | GET | `/api/admin/lawyers/:id` | ADMIN | Profile with bank details (audited) |
 | POST | `/api/admin/lawyers/:id/deactivate` · `/activate` | ADMIN | Switch off (ends sessions) / on |
-| POST | `/api/admin/orders/:id/tasks` · GET same | ADMIN | Send work `{ lawyerId, workType, dueAt, brief }` / list an order's tasks |
-| POST | `/api/admin/tasks/:taskId/approve` · `/return` · `/cancel` | ADMIN | Review the lawyer's work (return with a reason code) |
-| GET | `/api/admin/tasks/:taskId/result/download` | ADMIN | 5-minute link to the lawyer's file (audited) |
+| POST | `/api/admin/orders/:id/tasks` · GET same | ADMIN | Give the order to a lawyer `{ lawyerId, dueAt, payoutPaise?, note? }` / who has had it |
+| POST | `/api/admin/tasks/:taskId/approve` · `/cancel` | ADMIN | Approve the fee of a closed case / take the case back, or no fee |
 | POST | `/api/admin/payouts` · GET `/api/admin/payouts` | ADMIN | Payout of a lawyer's approved, unpaid work in a period / list |
 | POST | `/api/admin/payouts/:id/paid` | ADMIN | Mark transferred, with the bank reference (UTR) |
-| GET | `/api/lawyer/tasks?scope=open\|closed` · `/api/lawyer/tasks/:id` | LAWYER | Own tasks; detail = brief + the approved drafts the work needs |
+| GET | `/api/lawyer/tasks?scope=open\|closed` · `/api/lawyer/tasks/:id` | LAWYER | Own cases; detail = the offer (service, state, due date, fee, note) |
 | POST | `/api/lawyer/tasks/:id/accept` · `/decline` | LAWYER | Take the work, or decline with a reason code |
-| POST | `/api/lawyer/tasks/:id/result/upload-url` · `/result` | LAWYER | Upload the finished work (same checked S3 flow as documents) |
+| POST | `/api/lawyer/orders/:id/files/upload-url` · `/files` · DELETE `/files/:fileId` | LAWYER | Finished papers for the customer, one per kind (same checked S3 flow; a replaced or deleted one leaves S3 at once) |
+| GET | `/api/{customer,lawyer,admin}/orders/:id/files/:fileId/download` | each | 5-minute link: own order / own case / any (staff audited) |
+| POST | `/api/customer/orders/:id/delivery` | CUSTOMER | Give or change the address papers are collected from or sent to (encrypted) |
+| POST | `/api/{customer,lawyer}/orders/:id/courier` · `/courier/:courierId/received` | CUSTOMER, LAWYER | Courier company and tracking number at the step that collects (customer or lawyer) or sends papers (lawyer); mark as received |
 | GET | `/api/lawyer/payouts` · `/api/lawyer/earnings` | LAWYER | Own payouts and totals |
 | POST | `/api/staff/password` | ADMIN, LAWYER | Change own password; every session ends and a fresh one is issued (open even before the first password is replaced) |
 | GET | `/api/customer/privacy` | CUSTOMER | Consents (active / history) and own data requests with answers |
@@ -344,6 +355,8 @@ Before going live: `SNS_OTP_TEXT` / `SNS_UPDATE_TEXT` must match the approved DL
 | POST | `/api/admin/data-requests/:id/respond` | ADMIN | Answer `{ response, close }`; the customer gets an email |
 | POST | `/api/admin/customers/:id/erase` | ADMIN | Erase a customer's personal data (audited) |
 | GET | `/api/customer/orders/:id/invoices` · `/api/customer/invoices/:id/pdf` | CUSTOMER | Own GST invoices; the PDF |
+| GET | `/api/admin/transactions?type=&from=&to=&q=` | ADMIN | Every payment and refund, newest first (keyset), with totals for the dates and search |
+| GET | `/api/admin/transactions/export` | ADMIN | The same filters as a CSV (up to 20,000 rows; refunds negative, tax from invoices and credit notes; audited) |
 | GET | `/api/admin/orders/:id/invoices` · `/api/admin/invoices/:id/pdf` | ADMIN | Invoices of an order; the PDF (audited) |
 | GET | `/api/customer/orders/:id/credit-notes` · `/api/customer/credit-notes/:id/pdf` | CUSTOMER | Own credit notes; the PDF |
 | GET | `/api/admin/orders/:id/credit-notes` · `/api/admin/credit-notes/:id/pdf` | ADMIN | Credit notes of an order; the PDF (audited) |
@@ -365,16 +378,13 @@ Before going live: `SNS_OTP_TEXT` / `SNS_UPDATE_TEXT` must match the approved DL
 | GET | `/api/admin/orders` | ADMIN | All orders, newest first, `?state=&limit=&cursor=` |
 | GET | `/api/admin/orders/:id` | ADMIN | Full case incl. customer contact (audited) |
 | GET | `/api/admin/orders/:id/documents/:docId/download` | ADMIN | 5-minute download link (audited) |
-| GET | `/api/admin/documents/review-queue` | ADMIN | Documents waiting for review, oldest first |
-| POST | `/api/admin/documents/:docId/verify` | ADMIN | Verify (audited); the order moves on by itself |
-| POST | `/api/admin/documents/:docId/reject` | ADMIN | Reject with a reason for the customer (audited) |
 | GET | `/api/lawyer/me` | LAWYER | Who am I + profile |
 
 ## Security in place
 
 - **Encryption:** `CryptoService` = AES-256-GCM with a key-version byte (rotation) and per-column AAD. Blind indexes (HMAC-SHA256 with HKDF sub-keys) for mobile, email and IP. OTPs and refresh tokens are stored only as hashes.
 - **Login:** customers use mobile OTP (6 digits, 5 min, 5 tries, 30 s resend, 3 per 10 min). Staff use Argon2id passwords + email OTP. Wrong passwords are counted by email and address: 5 lock that address for 15 minutes, 50 an hour from all addresses lock the account; every failure leaves the same trace, staff email or not, so answers reveal nothing. A customer's new email is used only after the code sent to it is entered (`PATCH /api/customer/me`, then `POST /api/customer/me/email/verify`). Customer name, mobile and email and lawyer bank details are encrypted with their row id in the context (`AAD_ROW`). A lawyer added by the admin must set their own password at the first login: until then the access token carries a `pwc` mark and every route except `me` and `/staff/password` answers 403 `PASSWORD_CHANGE_REQUIRED` (the panels show a "Set your own password" screen).
-- **Sessions:** 15-minute JWT access cookie + rotating refresh cookie, both `httpOnly`, `Secure` in production, `SameSite=Strict`; the refresh cookie is scoped to `/api/auth`. A customer session also sets `ns_li=1` (not `httpOnly`, no token, no personal data, same lifetime as the session, on the website's domain in production): the website asks `/customer/me` only when it is there, so logged-out visitors make no call and see no 401. Logout and a refused refresh clear it; staff sessions never set it.
+- **Sessions:** each app has its own cookies (`ns_web_*`, `ns_admin_*`, `ns_lawyer_*`), so one browser can be logged in to all three; the app is known by the `Origin` header, and a page of one app cannot use another app's login. 15-minute JWT access cookie + rotating refresh cookie, both `httpOnly`, `Secure` in production, `SameSite=Strict`; the refresh cookie is scoped to `/api/auth`. A customer session also sets `ns_web_in=1` (not `httpOnly`, no token, no personal data, same lifetime as the session, on the website's domain in production): the website asks `/customer/me` only when it is there, so logged-out visitors make no call and see no 401. Logout and a refused refresh clear it; staff sessions never set it.
 - **Access control:** a global guard, **deny by default**: every route needs `@Public()` or `@Roles(...)`. Ownership filters live inside the queries.
 - **Input:** Zod schemas from `@naamsaathi/shared` (strict: unknown fields → 400), 1 MB body limit.
 - **HTTP:** Helmet (strict CSP `default-src 'none'`, HSTS preload, frame-ancestors none), a CORS allow-list of our three domains only, and rate limits (120/min default, stricter on auth).

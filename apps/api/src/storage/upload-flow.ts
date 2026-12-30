@@ -14,7 +14,7 @@ const UPLOAD_POLICY_SECONDS = 300;
 /** ... and this long to tell us it finished. */
 const UPLOAD_TOKEN_MS = 15 * 60_000;
 
-/** Where accepted files live: customer documents per order, lawyer work per task. */
+/** Where accepted files live, per order: customer documents, and the lawyer's finished papers ("tasks"). */
 const FINAL_PREFIX = { doc: 'docs', task: 'tasks' } as const;
 export type UploadScope = keyof typeof FINAL_PREFIX;
 
@@ -22,9 +22,9 @@ export type UploadScope = keyof typeof FINAL_PREFIX;
 const tokenSchema = z.strictObject({
   v: z.literal(2),
   s: z.enum(['doc', 'task']), // what the upload is for
-  o: z.uuid(), // the order (doc) or task (task)
+  o: z.uuid(), // the order
   u: z.uuid(), // who uploads
-  k: z.string().max(40), // checklist item (doc); "result" (task)
+  k: z.string().max(40), // checklist item (doc); kind of finished paper (task)
   r: z.uuid(), // random part of the object key
   m: z.enum(DOCUMENT_MIME_TYPES),
   n: z.string().max(150), // original file name

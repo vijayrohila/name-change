@@ -2,7 +2,7 @@ import { Controller, Get } from '@nestjs/common';
 import { formatCaseNo } from '@naamsaathi/shared';
 import { Roles } from '../auth/decorators.js';
 import { PrismaService } from '../core/prisma.service.js';
-import { OrdersService } from '../orders/orders.service.js';
+import { NEEDS_LAWYER, NEEDS_REFUND, OrdersService } from '../orders/orders.service.js';
 
 const DAY = 86_400_000;
 const IST = 5.5 * 3_600_000;
@@ -17,7 +17,7 @@ const istDay = (t: number) => new Date(t + IST).toISOString().slice(0, 10);
  * The admin's first screen: counts and sums only, never a customer's personal data.
  * Every number comes from an index:
  *   orders (created_at, id) · (state, last_activity_at) · group by state
- *   documents (status, created_at) · lawyer_tasks (status, submitted_at)
+ *   lawyer_tasks (order_id) · lawyer_tasks (status, submitted_at)
  *   data_requests (status, due_at) · lawyer_payouts (status, period_end)
  *   invoices (issued_at) · credit_notes (issued_at)
  */
@@ -45,9 +45,10 @@ export class DashboardController {
       invoicedToday,
       creditedToday,
       byState,
-      docsToReview,
+      withoutLawyer,
+      refundsDue,
       stale,
-      workToCheck,
+      feesToApprove,
       privacyDueSoon,
       privacyOverdue,
       payouts,
@@ -60,7 +61,8 @@ export class DashboardController {
       db.invoice.aggregate({ where: { issuedAt: { gte: today } }, _sum: { totalPaise: true } }),
       db.creditNote.aggregate({ where: { issuedAt: { gte: today } }, _sum: { totalPaise: true } }),
       db.order.groupBy({ by: ['state'], _count: { _all: true } }),
-      db.document.count({ where: { status: 'UNDER_REVIEW' } }),
+      db.order.count({ where: NEEDS_LAWYER }),
+      db.order.count({ where: NEEDS_REFUND }),
       db.order.count({ where: { state: { in: [...open] }, lastActivityAt: { lt: staleBefore } } }),
       db.lawyerTask.count({ where: { status: 'SUBMITTED' } }),
       db.dataRequest.count({ where: { status: { in: [...openRequests] }, dueAt: { gte: new Date(now), lt: soon } } }),
@@ -99,9 +101,10 @@ export class DashboardController {
         paymentPending: count['PAYMENT_PENDING'] ?? 0,
       },
       attention: {
-        documentsToReview: docsToReview,
+        ordersWithoutLawyer: withoutLawyer,
+        refundsDue,
         noUpdate5Days: stale,
-        lawyerWorkToCheck: workToCheck,
+        lawyerFeesToApprove: feesToApprove,
         privacyDueIn7Days: privacyDueSoon,
         privacyOverdue,
         payoutsToPay: payouts._count._all,

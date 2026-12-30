@@ -2,6 +2,7 @@
  * End-to-end: login for customers (mobile OTP) and staff (password + email OTP), sessions,
  * and role separation. Setup lives in ./harness.ts.
  */
+import { ENV } from '../src/config/env.js';
 import type { PrismaClient } from '@naamsaathi/db';
 import { PRIVACY_NOTICE_VERSION } from '@naamsaathi/shared';
 import { AAD, AAD_ROW, type CryptoService } from '../src/core/crypto.service.js';
@@ -89,10 +90,10 @@ describe('customer sign-up and login (mobile OTP)', () => {
     expect(session.ns_at?.sameSite).toBe('Strict');
     expect(session.ns_rt?.path).toBe('/api/auth');
     // the website's hint: readable by the page, "1" only (no token, no personal data), lives as long as the session
-    expect(session.ns_li).toMatchObject({ value: '1', path: '/', sameSite: 'Lax' });
-    expect(session.ns_li?.httpOnly).toBeFalsy();
-    expect(session.ns_li?.domain).toBeUndefined(); // WEB_URL is localhost here: host-only
-    expect(Math.abs(new Date(session.ns_li!.expires!).getTime() - new Date(session.ns_rt!.expires!).getTime())).toBeLessThan(2_000);
+    expect(session.ns_web_in).toMatchObject({ value: '1', path: '/', sameSite: 'Lax' });
+    expect(session.ns_web_in?.httpOnly).toBeFalsy();
+    expect(session.ns_web_in?.domain).toBeUndefined(); // WEB_URL is localhost here: host-only
+    expect(Math.abs(new Date(session.ns_web_in!.expires!).getTime() - new Date(session.ns_rt!.expires!).getTime())).toBeLessThan(2_000);
   });
 
   it('does not accept the same code twice', async () => {
@@ -191,7 +192,7 @@ describe('customer sign-up and login (mobile OTP)', () => {
     expect(first.statusCode).toBe(200);
     const rotated = cookiesOf(first);
     expect(rotated.ns_rt!.value).not.toBe(session.ns_rt!.value);
-    expect(rotated.ns_li?.value).toBe('1'); // the hint moves on with the session
+    expect(rotated.ns_web_in?.value).toBe('1'); // the hint moves on with the session
 
     // a second tab refreshing with the same token a moment later: refused, but nobody is logged out
     expect((await call('POST', '/api/auth/refresh', { cookie: jar({ ns_rt: session.ns_rt! }) })).statusCode).toBe(401);
@@ -205,14 +206,14 @@ describe('customer sign-up and login (mobile OTP)', () => {
     const dead = await call('POST', '/api/auth/refresh', { cookie: jar({ ns_rt: latest.ns_rt! }) });
     expect(dead.statusCode).toBe(401);
     // a refused refresh clears the hint too, so the website stops asking
-    expect(cookiesOf(dead).ns_li?.value).toBe('');
+    expect(cookiesOf(dead).ns_web_in?.value).toBe('');
   });
 
   it('logout clears the session cookies and the website hint', async () => {
     const out = await call('POST', '/api/auth/logout', {});
     expect(out.statusCode).toBe(200);
     const c = cookiesOf(out);
-    expect([c.ns_at?.value, c.ns_rt?.value, c.ns_li?.value]).toEqual(['', '', '']);
+    expect([c.ns_at?.value, c.ns_rt?.value, c.ns_web_in?.value]).toEqual(['', '', '']);
   });
 });
 
@@ -259,8 +260,8 @@ describe('admin and lawyer login (password + OTP)', () => {
     expect((await call('GET', '/api/admin/me', { cookie: jar({ ns_at: at }) })).json()).toMatchObject({ role: 'ADMIN', name: 'Ananya Sharma' });
     expect((await call('GET', '/api/customer/me', { cookie: jar({ ns_at: at }) })).statusCode).toBe(403);
     expect(await db.auditLog.count({ where: { action: 'STAFF_LOGIN' } })).toBe(1);
-    // staff sessions never set the website's customer hint (and clear a leftover one)
-    expect(cookiesOf(verify).ns_li?.value).toBe('');
+    // staff logins do not touch the website's cookies
+    expect(Object.keys(cookiesOf(verify)).filter((k) => k.startsWith('ns_web'))).toEqual([]);
   });
 
   it('lets a lawyer into the lawyer panel only', async () => {
@@ -290,5 +291,72 @@ describe('admin and lawyer login (password + OTP)', () => {
     const res = await h.app.inject({ method: 'POST', url: '/api/auth/staff/login', payload: { email: lawyerEmail, password }, remoteAddress: '198.51.100.21' });
     expect(res.statusCode).toBe(401);
     await db.staffLoginFailure.deleteMany({});
+  });
+});
+
+describe('one browser, three apps', () => {
+  const ORIGIN = { web: 'http://localhost:3000', admin: 'http://localhost:3001', lawyer: 'http://localhost:3002' };
+  const password = 'correct horse battery staple';
+  let cookies: Record<string, string> = {};
+  const from = (app: keyof typeof ORIGIN) => async (method: 'GET' | 'POST', url: string, body?: object) => {
+    const res = await h.call(method, url, { cookie: Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join('; '), body, headers: { origin: ORIGIN[app] }, ip: '198.51.100.40' });
+    for (const c of res.cookies) if (c.value) cookies[c.name] = c.value; else delete cookies[c.name];
+    return res;
+  };
+  const staffIn = async (app: 'admin' | 'lawyer', email: string) => {
+    await db.otpChallenge.deleteMany({});
+    const l = await from(app)('POST', '/api/auth/staff/login', { email, password });
+    return from(app)('POST', '/api/auth/staff/verify', { challengeId: l.json().challengeId, code: lastCode() });
+  };
+
+  beforeAll(async () => {
+    const env = h.app.get(ENV);
+    Object.assign(ORIGIN, { web: new URL(env.WEB_URL).origin, admin: new URL(env.ADMIN_URL).origin, lawyer: new URL(env.LAWYER_URL).origin });
+  });
+
+  it('all three logins live side by side, each in its own cookies', async () => {
+    await db.otpChallenge.deleteMany({});
+    const o = await from('web')('POST', '/api/auth/customer/otp', { mobile: '9000000077' });
+    await from('web')('POST', '/api/auth/customer/verify', { challengeId: o.json().challengeId, mobile: '9000000077', code: lastCode(), consent: { processing: true, noticeVersion: PRIVACY_NOTICE_VERSION } });
+    expect((await staffIn('admin', 'admin@naamsaathi.com')).statusCode).toBe(200);
+    expect((await staffIn('lawyer', 'rakesh@law.example')).statusCode).toBe(200);
+    expect(Object.keys(cookies).sort()).toEqual(['ns_admin_at', 'ns_admin_rt', 'ns_lawyer_at', 'ns_lawyer_rt', 'ns_web_at', 'ns_web_in', 'ns_web_rt']);
+    expect((await from('web')('GET', '/api/customer/me')).statusCode).toBe(200);
+    expect((await from('admin')('GET', '/api/admin/me')).statusCode).toBe(200);
+    expect((await from('lawyer')('GET', '/api/lawyer/me')).statusCode).toBe(200);
+  });
+
+  it('a page of one app cannot use the login of another', async () => {
+    for (const app of ['web', 'lawyer'] as const) expect((await from(app)('GET', '/api/admin/me')).statusCode).toBe(403);
+    expect((await from('admin')('GET', '/api/lawyer/me')).statusCode).toBe(403);
+    // the shared password route acts on the panel it is called from
+    const wrong = await from('lawyer')('POST', '/api/staff/password', { currentPassword: 'not it', newPassword: 'something else 12' });
+    expect(wrong.json().code).toBe('WRONG_PASSWORD');
+    expect((await from('web')('POST', '/api/staff/password', { currentPassword: password, newPassword: 'something else 12' })).statusCode).toBe(403);
+    // several logins and no known app: refused rather than guessed
+    const all = Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join('; ');
+    expect((await h.call('POST', '/api/staff/password', { cookie: all, body: { currentPassword: password, newPassword: 'something else 12' } })).statusCode).toBe(401);
+  });
+
+  it('refresh and logout touch only the app they come from', async () => {
+    const before = { ...cookies };
+    expect((await from('lawyer')('POST', '/api/auth/refresh')).statusCode).toBe(200);
+    expect(cookies['ns_lawyer_rt']).not.toBe(before['ns_lawyer_rt']);
+    expect(cookies['ns_admin_rt']).toBe(before['ns_admin_rt']);
+    expect(cookies['ns_web_rt']).toBe(before['ns_web_rt']);
+    expect((await from('admin')('POST', '/api/auth/logout')).statusCode).toBe(200);
+    expect((await from('admin')('GET', '/api/admin/me')).statusCode).toBe(401);
+    expect((await from('web')('GET', '/api/customer/me')).statusCode).toBe(200);
+    expect((await from('lawyer')('GET', '/api/lawyer/me')).statusCode).toBe(200);
+    expect(cookies['ns_web_in']).toBe('1');
+  });
+
+  it('an admin gets no session on the lawyer panel, nor a lawyer on the admin panel', async () => {
+    cookies = {};
+    const r = await staffIn('lawyer', 'admin@naamsaathi.com');
+    expect(r.statusCode).toBe(403);
+    expect(r.json().code).toBe('WRONG_PANEL');
+    expect((await staffIn('admin', 'rakesh@law.example')).json().code).toBe('WRONG_PANEL');
+    expect(cookies).toEqual({});
   });
 });

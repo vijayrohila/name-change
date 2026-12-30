@@ -14,7 +14,6 @@ export const ADMIN_MENU: NavGroup[] = [
     title: 'Work',
     items: [
       { href: '/orders/', label: 'Orders', icon: 'orders', also: ['/order/'] },
-      { href: '/documents/', label: 'Document review', icon: 'documents' },
       { href: '/lawyers/', label: 'Lawyers', icon: 'lawyers', also: ['/lawyer/'] },
       { href: '/payouts/', label: 'Payouts', icon: 'payouts' },
     ],
@@ -22,6 +21,7 @@ export const ADMIN_MENU: NavGroup[] = [
   {
     title: 'Money',
     items: [
+      { href: '/transactions/', label: 'Transactions', icon: 'earnings' },
       { href: '/catalogue/', label: 'Catalogue', icon: 'catalogue' },
       { href: '/gst-report/', label: 'GST report', icon: 'gst' },
       { href: '/reconciliation/', label: 'Payment check', icon: 'check' },

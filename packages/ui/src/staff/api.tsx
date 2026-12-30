@@ -43,7 +43,7 @@ export type ApiResult<T> =
   | { ok: true; status: number; data: T }
   | { ok: false; status: number; code: string | null; message: string; extra: Record<string, unknown> };
 
-type Method = 'GET' | 'POST' | 'PATCH';
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
 export type Call = <T>(path: string, init?: { method?: Method; body?: unknown }) => Promise<ApiResult<T>>;
 
 const Ctx = createContext<{ call: Call; me: Me | null; setMe: React.Dispatch<React.SetStateAction<Me | null>>; panel: PanelConfig } | null>(null);
@@ -284,11 +284,8 @@ function StaffLogin({ onDone }: { onDone: (m: Me) => void }) {
     if (expired) return;
     setNotice('');
     const r = await call<{ user: Me }>('/auth/staff/verify', { method: 'POST', body: { challengeId, code: v.code } });
+    if (!r.ok && r.code === 'WRONG_PANEL') return codeForm.setError('_form', panel.wrongRoleMessage);
     if (!r.ok) return codeForm.setError('code', 'That code is not right or has expired');
-    if (r.data.user.role !== panel.role) {
-      await call('/auth/logout', { method: 'POST' });
-      return codeForm.setError('_form', panel.wrongRoleMessage);
-    }
     onDone(r.data.user);
   });
 

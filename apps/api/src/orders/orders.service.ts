@@ -1,12 +1,17 @@
-import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import type { OrderState, Prisma } from '@naamsaathi/db';
 import {
+  ADDRESS_STAGES,
+  FINISHED_FILES,
+  OPEN_ORDER_STATES,
+  type FinishedFileKind,
   buildFormValidator,
   computePrice,
   documentsForCase,
   draftKindsForPlan,
   emailSchema,
   formatCaseNo,
+  maskContactDetails,
   mobileSchema,
   parseCaseNo,
   paymentOptions,
@@ -24,11 +29,19 @@ import { CatalogueService, type ServiceView } from '../catalogue/catalogue.servi
 import { AAD, AAD_ROW, CryptoService } from '../core/crypto.service.js';
 import { PrismaService } from '../core/prisma.service.js';
 import { afterCursor, decodeCursor, encodeCursor } from '../portals/cursor.js';
+import { NotificationService } from '../messaging/notification.service.js';
+import { COURIER_SELECT, presentCourier } from './couriers.service.js';
+import { caseOf, tellCaseLawyer, WITH_LAWYER } from './case-access.js';
 
 /** Unpaid orders one customer may keep open (stops abuse of the order and upload endpoints). */
 const MAX_UNPAID_ORDERS = 10;
 
 const bad = (code: string, message: string, extra: Record<string, unknown> = {}) => new BadRequestException({ code, message, ...extra });
+
+/** Paid, open and nobody has it: the admin's main job. Index orders(state, created_at, id), then lawyer_tasks(order_id). */
+export const NEEDS_LAWYER = { state: { in: ['IN_PROGRESS', 'ON_HOLD'] }, lawyerTasks: { none: { workType: 'CASE', status: { in: [...WITH_LAWYER] } } } } satisfies Prisma.OrderWhereInput;
+/** Cancelled with the customer's money still here: only the admin refunds. */
+export const NEEDS_REFUND = { state: 'CANCELLED', paidPaise: { gt: 0 } } satisfies Prisma.OrderWhereInput;
 
 /** Columns needed to show one order. Documents and events come in two extra indexed queries, not N+1. */
 const DETAIL_SELECT = {
@@ -60,7 +73,10 @@ const DETAIL_SELECT = {
     orderBy: [{ kind: 'asc' }, { version: 'desc' }],
     select: { id: true, kind: true, version: true, status: true, bodyEnc: true, changeRequestEnc: true, createdAt: true, approvedAt: true },
   },
+  couriers: { orderBy: { createdAt: 'asc' }, select: COURIER_SELECT },
+  files: { orderBy: { createdAt: 'asc' }, select: { id: true, kind: true, mimeType: true, sizeBytes: true, createdAt: true, deleteAfter: true } },
   documents: {
+    where: { status: { not: 'SUPERSEDED' } }, // replaced or deleted, about to be removed
     orderBy: [{ docTypeKey: 'asc' }, { revision: 'desc' }],
     select: { id: true, docTypeKey: true, revision: true, status: true, mimeType: true, sizeBytes: true, originalNameEnc: true, rejectReasonEnc: true, createdAt: true, verifiedAt: true },
   },
@@ -79,6 +95,7 @@ export class OrdersService {
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
     private readonly catalogue: CatalogueService,
+    private readonly notifications: NotificationService,
   ) {}
 
   // ───────────── customer: place an order ─────────────
@@ -209,10 +226,36 @@ export class OrdersService {
     // The ownership filter is part of the query: someone else's order looks exactly like a missing one.
     const row = await this.prisma.db.order.findFirst({
       where: { id: orderId, customerId },
-      select: { ...DETAIL_SELECT, events: this.eventsSelect(true) },
+      select: {
+        ...DETAIL_SELECT,
+        events: this.eventsSelect(true),
+        // the advocate who has accepted the case (still shown once it is closed); an offer nobody has accepted is not
+        lawyerTasks: { where: { workType: 'CASE', status: { in: ['ACCEPTED', 'SUBMITTED', 'APPROVED'] } }, orderBy: { createdAt: 'desc' }, take: 1, select: { lawyerId: true, lawyer: { select: { user: { select: { nameEnc: true } } } } } },
+      },
     });
     if (!row) throw new NotFoundException({ code: 'ORDER_NOT_FOUND', message: 'Order not found.' });
-    return this.present(row, row.events, 'customer');
+    const [t] = row.lawyerTasks;
+    // the name only: no phone, email or city of the lawyer
+    return { ...(await this.present(row, row.events, 'customer')), lawyerName: t ? this.crypto.decryptOptional(t.lawyer.user.nameEnc, AAD_ROW.userName(t.lawyerId)) : null };
+  }
+
+  /** The customer gives or changes the address papers are collected from or sent to. Stored encrypted. */
+  async setDelivery(customerId: string, orderId: string, address: DeliveryAddress) {
+    const db = this.prisma.db;
+    const o = await db.order.findFirst({ where: { id: orderId, customerId }, select: { state: true, stageKey: true, serviceId: true, plan: { select: { code: true } } } });
+    if (!o) throw new NotFoundException({ code: 'ORDER_NOT_FOUND', message: 'Order not found.' });
+    const service = await this.catalogue.get(o.serviceId, { includeInactive: true });
+    const stages = service ? stagesForPlan(service.config.stages, o.plan?.code ?? null) : [];
+    if (!stages.some((s) => ADDRESS_STAGES.includes(s.key))) throw bad('DELIVERY_NOT_ALLOWED', 'This service has no delivery.');
+    const n = await db.order.updateMany({
+      where: { id: orderId, customerId, state: { in: [...OPEN_ORDER_STATES] } },
+      data: { deliveryMode: 'COURIER', deliveryAddressEnc: this.crypto.encryptJson(address, AAD.orderAddress), lastActivityAt: new Date() },
+    });
+    if (!n.count) throw new ConflictException({ code: 'ORDER_CLOSED', message: 'This order is closed.' });
+    // the address itself is never on the timeline
+    await db.orderEvent.create({ data: { orderId, type: 'ADDRESS_SAVED', actorId: customerId, actorRole: 'CUSTOMER' }, select: { id: true } });
+    if (ADDRESS_STAGES.includes(o.stageKey)) await tellCaseLawyer(db, this.notifications, orderId);
+    return { saved: true };
   }
 
   // ───────────── admin ─────────────
@@ -223,7 +266,7 @@ export class OrdersService {
    * number. `null` means nothing can match; `{}` means no search.
    * Indexes: users_mobile_bidx_key / users_email_bidx_key, then orders (customer_id, created_at) or the unique case_number.
    */
-  private async searchFilter(text: string | undefined): Promise<Prisma.OrderWhereInput | null> {
+  async searchFilter(text: string | undefined): Promise<Prisma.OrderWhereInput | null> {
     if (!text) return {};
     const mobile = mobileSchema.safeParse(text);
     const email = mobile.success ? null : emailSchema.safeParse(text);
@@ -270,6 +313,9 @@ export class OrdersService {
       where: {
         ...found,
         ...(q.state && { state: q.state as OrderState }),
+        ...(q.needs === 'lawyer' && NEEDS_LAWYER),
+        ...(q.needs === 'refund' && NEEDS_REFUND),
+        ...(q.needs === 'fee' && { lawyerTasks: { some: { workType: 'CASE', status: 'SUBMITTED' } } }),
         ...(after && afterCursor(after, 'desc')),
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -286,6 +332,8 @@ export class OrdersService {
         lastActivityAt: true,
         createdAt: true,
         plan: { select: { code: true } },
+        // who has the case now (at most one row per order)
+        lawyerTasks: { where: { workType: 'CASE', status: { in: ['NEW', 'ACCEPTED', 'SUBMITTED', 'APPROVED'] } }, take: 1, orderBy: { createdAt: 'desc' }, select: { status: true, lawyerId: true, lawyer: { select: { user: { select: { nameEnc: true } } } } } },
       },
     });
     const page = rows.slice(0, q.limit);
@@ -305,6 +353,7 @@ export class OrdersService {
         paidPaise: o.paidPaise,
         lastActivityAt: o.lastActivityAt,
         createdAt: o.createdAt,
+        lawyer: o.lawyerTasks[0] ? { name: this.crypto.decryptOptional(o.lawyerTasks[0].lawyer.user.nameEnc, AAD_ROW.userName(o.lawyerTasks[0].lawyerId)), status: o.lawyerTasks[0].status } : null,
       })),
       nextCursor: rows.length > q.limit && last ? encodeCursor(last.createdAt, last.id) : null,
     };
@@ -339,6 +388,50 @@ export class OrdersService {
     };
   }
 
+  // ───────────── the case's lawyer ─────────────
+
+  /**
+   * The case for the lawyer working on it: answers, documents, drafts and steps. Its own shape, so
+   * nothing slips in: no email, amounts or uploaded file names; the delivery address and mobile only at
+   * a step that collects or sends papers (ADDRESS_STAGES), and any
+   * number or email a customer typed into their answers is blanked. Every view is audited.
+   */
+  async detailForLawyer(lawyerId: string, orderId: string) {
+    const db = this.prisma.db;
+    const row = await db.order.findFirst({ where: { id: orderId, ...caseOf(lawyerId) }, select: { ...DETAIL_SELECT, events: this.eventsSelect(true), customer: { select: { mobileEnc: true } } } });
+    if (!row) throw new NotFoundException({ code: 'ORDER_NOT_FOUND', message: 'Order not found.' });
+    // the only step where a lawyer gets the address and mobile: a courier needs both
+    const contactShown = ADDRESS_STAGES.includes(row.stageKey) && row.deliveryAddressEnc !== null;
+    await db.auditLog.create({ data: { actorId: lawyerId, actorRole: 'LAWYER', action: 'ORDER_VIEWED', entity: 'order', entityId: orderId, ...(contactShown && { metadata: { contactShown } }) }, select: { id: true } });
+    const v = await this.present(row, row.events, 'lawyer');
+    const service = await this.catalogue.get(row.serviceId, { includeInactive: true });
+    const needs = new Map((service?.config.stages ?? []).map((s) => [s.key, s.needs ?? null]));
+    const mask = (x: unknown): unknown => (typeof x === 'string' ? maskContactDetails(x) : Array.isArray(x) ? x.map(mask) : x);
+    return {
+      id: v.id,
+      caseNo: v.caseNo,
+      service: v.service,
+      plan: v.plan,
+      state: v.state,
+      caseType: v.caseType,
+      stateCode: v.stateCode,
+      createdAt: v.createdAt,
+      /** at a step that collects or sends papers: where to; null = the customer has not given it yet */
+      ...(ADDRESS_STAGES.includes(row.stageKey) && { delivery: v.delivery
+          ? { ...Object.fromEntries(Object.entries(v.delivery.address).map(([k, a]) => [k, a && maskContactDetails(a)])), mobile: this.crypto.decryptOptional(row.customer.mobileEnc, AAD_ROW.userMobile(row.customerId)) }
+          : null }),
+      files: v.files,
+      couriers: v.couriers,
+      /** the last step cannot be finished before the customer has paid in full */
+      balanceDue: row.paidPaise < row.totalPaise,
+      answers: Object.fromEntries(Object.entries(v.answers).map(([k, a]) => [k, mask(a)])),
+      stages: v.stages.map((s) => ({ ...s, needs: needs.get(s.key) ?? null })),
+      documents: v.documents.map((d) => ({ ...d, uploads: d.uploads.map(({ fileName: _private, ...u }) => u) })),
+      drafts: v.drafts.map((d) => ({ kind: d.kind, label: d.label, status: d.status, latest: d.latest && { ...d.latest, changeRequest: d.latest.changeRequest && maskContactDetails(d.latest.changeRequest) } })),
+      timeline: v.timeline.filter((e) => !/^(PAYMENT|REFUND)/.test(e.type)),
+    };
+  }
+
   // ───────────── shared presentation ─────────────
 
   private eventsSelect(publicOnly: boolean) {
@@ -353,7 +446,7 @@ export class OrdersService {
   private async present(
     row: DetailRow,
     events: { type: string; fromStage: string | null; toStage: string | null; actorRole: string | null; params: unknown; createdAt: Date }[],
-    audience: 'customer' | 'admin',
+    audience: 'customer' | 'lawyer' | 'admin',
   ) {
     const service: ServiceView | undefined = await this.catalogue.get(row.serviceId, { includeInactive: true });
     const stages = service ? stagesForPlan(service.config.stages, row.plan?.code ?? null) : [];
@@ -374,6 +467,12 @@ export class OrdersService {
       delivery: row.deliveryAddressEnc
         ? { mode: row.deliveryMode, address: this.crypto.decryptJson<DeliveryAddress>(row.deliveryAddressEnc, AAD.orderAddress) }
         : null,
+      /** this order has a step that collects or sends papers, so an address is needed */
+      needsAddress: stages.some((s) => ADDRESS_STAGES.includes(s.key)),
+      couriers: row.couriers.map(presentCourier),
+      files: row.files
+        .filter((f) => !f.deleteAfter || f.deleteAfter.getTime() > Date.now())
+        .map((f) => ({ id: f.id, kind: f.kind, label: FINISHED_FILES[f.kind as FinishedFileKind] ?? FINISHED_FILES.OTHER, mimeType: f.mimeType, sizeBytes: f.sizeBytes, at: f.createdAt, until: f.deleteAfter })),
       price: {
         units: form.units,
         servicePaise: row.totalPaise - row.gstPaise - (row.govtFeePaise ?? 0),

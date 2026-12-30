@@ -6,7 +6,7 @@ import { day, ErrorNote, Loading, Pill, rupees } from '@naamsaathi/ui/staff/widg
 import { FilterTabs, TableSearch, useTableSearch, Cols, TableScroll } from '@naamsaathi/ui/staff/form';
 import { useApi } from '@/lib/api';
 
-interface Row { id: string; caseNo: string; service: { en: string; hi: string }; stateCode: string; workType: string; status: string; dueAt: string; payoutPaise: number }
+interface Row { id: string; caseNo: string; service: { en: string; hi: string }; stateCode: string; status: string; dueAt: string; payoutPaise: number }
 
 /** Only this lawyer's own cases (the API filters by the logged-in lawyer). */
 export default function Tasks() {
@@ -15,7 +15,7 @@ export default function Tasks() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const search = useTableSearch(rows, (r) => [r.caseNo, r.service.en, r.service.hi, r.workType, r.status.toLowerCase(), r.stateCode, day(r.dueAt)]);
+  const search = useTableSearch(rows, (r) => [r.caseNo, r.service.en, r.service.hi, r.status.toLowerCase(), r.stateCode, day(r.dueAt)]);
 
   const load = useCallback(
     async (after: string | null) => {
@@ -31,7 +31,7 @@ export default function Tasks() {
     void load(null);
   }, [load]);
 
-  const overdue = (r: Row) => ['NEW', 'ACCEPTED', 'REJECTED'].includes(r.status) && new Date(r.dueAt).getTime() < Date.now();
+  const overdue = (r: Row) => ['NEW', 'ACCEPTED'].includes(r.status) && new Date(r.dueAt).getTime() < Date.now();
 
   return (
     <>
@@ -45,7 +45,7 @@ export default function Tasks() {
           ['closed', 'Done'],
         ]}
       />
-      <p className="small mut">You see only what each case needs. Customer phone numbers, emails and addresses are never shared with lawyers.</p>
+      <p className="small mut">Accept a case to open its documents and start work. A customer's address and mobile are shown only when papers have to be collected or sent.</p>
       {error ? <ErrorNote text={error} /> : null}
       {!rows ? (
         <Loading />
@@ -54,18 +54,17 @@ export default function Tasks() {
       ) : (
         <div className="card list-card">
           <div className="list-tools">
-            <TableSearch id="case-search" label="Search my cases" placeholder="Case no., service or work" value={search.query} onChange={search.setQuery} shown={search.shown.length} total={search.total} note={undefined} />
+            <TableSearch id="case-search" label="Search my cases" placeholder="Case no., service or state" value={search.query} onChange={search.setQuery} shown={search.shown.length} total={search.total} note={undefined} />
           </div>
           <TableScroll minWidth={720}>
             <table className="stack fixed">
-              <Cols widths={[null, 120, 140, 130, 120]} />
+              <Cols widths={[null, 140, 130, 120]} />
               <thead>
                 <tr>
                   <th scope="col">Case</th>
-                  <th scope="col">Work</th>
                   <th scope="col">Status</th>
                   <th scope="col">Due</th>
-                  <th scope="col">Payout</th>
+                  <th scope="col">Fee</th>
                 </tr>
               </thead>
               <tbody>
@@ -79,7 +78,6 @@ export default function Tasks() {
                         {r.service.en} · {r.stateCode}
                       </span>
                     </td>
-                    <td data-l="Work">{r.workType}</td>
                     <td data-l="Status">
                       <Pill v={r.status} />
                     </td>
@@ -87,7 +85,7 @@ export default function Tasks() {
                       {day(r.dueAt)}
                       {overdue(r) ? ' (overdue)' : ''}
                     </td>
-                    <td data-l="Payout">{rupees(r.payoutPaise)}</td>
+                    <td data-l="Fee">{rupees(r.payoutPaise)}</td>
                   </tr>
                 ))}
               </tbody>

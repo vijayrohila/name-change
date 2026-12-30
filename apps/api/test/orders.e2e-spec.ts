@@ -2,10 +2,11 @@
  * End-to-end: catalogue, placing orders, document upload (pre-signed form → check → save),
  * admin review, and the tracker moving by itself. Files go to MemoryStorage instead of S3.
  */
+import { RetentionService } from '../src/privacy/retention.service.js';
 import type { PresignedUpload } from '../src/storage/object-storage.js';
 import { seedCatalogue } from '../src/catalogue/seed.js';
 import { AAD } from '../src/core/crypto.service.js';
-import { adminLogin, customerLogin, startHarness, type Harness } from './harness.js';
+import { adminLogin, caseLawyer, customerLogin, startHarness, type Harness } from './harness.js';
 
 let h: Harness;
 let priya = ''; // customer cookie
@@ -206,11 +207,40 @@ describe('document upload', () => {
     expect((await h.call('POST', `/api/customer/orders/${orderId}/documents`, { cookie: priya, body: { uploadToken: intent.uploadToken } })).json().code).toBe('UPLOAD_NOT_FOUND');
   });
 
-  it('a new upload replaces one still waiting for review', async () => {
+  it('a new upload replaces one still waiting for review: the old file leaves S3 and the table', async () => {
+    const before = await h.db.document.findFirstOrThrow({ where: { orderId, docTypeKey: 'photos' }, select: { id: true, s3Key: true } });
+    expect(h.storage.objects.has(before.s3Key)).toBe(true);
     const res = await upload(priya, orderId, 'photos', PNG, 'image/png', 'better.png');
     expect(res.json().revision).toBe(2);
-    const rows = await h.db.document.findMany({ where: { orderId, docTypeKey: 'photos' }, orderBy: { revision: 'asc' }, select: { status: true } });
-    expect(rows.map((r) => r.status)).toEqual(['SUPERSEDED', 'UNDER_REVIEW']);
+    const rows = await h.db.document.findMany({ where: { orderId, docTypeKey: 'photos' }, orderBy: { revision: 'asc' }, select: { status: true, s3Key: true } });
+    expect(rows.map((r) => r.status)).toEqual(['UNDER_REVIEW']);
+    expect(h.storage.objects.has(before.s3Key)).toBe(false);
+    expect(h.storage.objects.has(rows[0]!.s3Key)).toBe(true);
+    expect((await h.call('GET', `/api/customer/orders/${orderId}/documents/${before.id}/download`, { cookie: priya })).statusCode).toBe(404);
+  });
+
+  it('a refused new file leaves the old one untouched', async () => {
+    const doc = await h.db.document.findFirstOrThrow({ where: { orderId, docTypeKey: 'photos' }, select: { id: true, s3Key: true } });
+    expect((await upload(priya, orderId, 'photos', PDF, 'image/png')).statusCode).toBe(400);
+    expect(await h.db.document.findUniqueOrThrow({ where: { id: doc.id }, select: { status: true } })).toEqual({ status: 'UNDER_REVIEW' });
+    expect(h.storage.objects.has(doc.s3Key)).toBe(true);
+  });
+
+  it('S3 down while replacing: the customer is not bothered, the nightly run removes the old file', async () => {
+    const old = await h.db.document.findFirstOrThrow({ where: { orderId, docTypeKey: 'photos' }, select: { id: true, s3Key: true } });
+    const spy = vi.spyOn(h.storage, 'delete').mockImplementation(async (key) => {
+      if (key === old.s3Key) throw new Error('S3 down');
+      h.storage.objects.delete(key);
+    });
+    expect((await upload(priya, orderId, 'photos', PNG, 'image/png')).json().revision).toBe(3);
+    spy.mockRestore();
+    expect(h.storage.objects.has(old.s3Key)).toBe(true);
+    // already hidden from everyone
+    const o = (await h.call('GET', `/api/customer/orders/${orderId}`, { cookie: priya })).json();
+    expect(o.documents.find((d: { key: string }) => d.key === 'photos').uploads).toHaveLength(1);
+    await h.app.get(RetentionService).run();
+    expect(h.storage.objects.has(old.s3Key)).toBe(false);
+    expect(await h.db.document.count({ where: { id: old.id } })).toBe(0);
   });
 
   it('gives the owner a short download link with a name that holds no personal data', async () => {
@@ -220,7 +250,7 @@ describe('document upload', () => {
     const docId = photo.uploads[0].id;
     const res = await h.call('GET', `/api/customer/orders/${orderId}/documents/${docId}/download`, { cookie: priya });
     expect(res.statusCode).toBe(200);
-    expect(h.storage.downloads.at(-1)).toMatchObject({ fileName: expect.stringMatching(/^NS-10\d\d-photos-r2\.png$/), expiresSeconds: 300 });
+    expect(h.storage.downloads.at(-1)).toMatchObject({ fileName: expect.stringMatching(/^NS-10\d\d-photos-r3\.png$/), expiresSeconds: 300 });
     expect((await h.call('GET', `/api/customer/orders/${orderId}/documents/${docId}/download`, { cookie: other })).statusCode).toBe(404);
   });
 });
@@ -228,6 +258,8 @@ describe('document upload', () => {
 describe('review and tracker', () => {
   let orderId = '';
   const docIds: Record<string, string> = {};
+  let lawyer: Awaited<ReturnType<typeof caseLawyer>>;
+  let otherLawyer: Awaited<ReturnType<typeof caseLawyer>>;
 
   const latestIds = async () => {
     const d = (await h.call('GET', `/api/customer/orders/${orderId}`, { cookie: priya })).json();
@@ -239,6 +271,9 @@ describe('review and tracker', () => {
     orderId = (await h.call('POST', '/api/customer/orders', { cookie: priya, body: gazetteOrder({ caseType: 'adult' }) })).json().id;
     // Stand-in for the payment step (next phase): paid, now waiting for documents.
     await h.db.order.update({ where: { id: orderId }, data: { state: 'IN_PROGRESS', stageKey: 'DOCS_UPLOADED', stageIndex: 1 } });
+    lawyer = await caseLawyer(h, admin.id);
+    otherLawyer = await caseLawyer(h, admin.id, 'other.lawyer@law.example');
+    await lawyer.give(orderId);
   });
 
   it('moves to "documents verified" stage by itself once every required document is in', async () => {
@@ -252,18 +287,53 @@ describe('review and tracker', () => {
     expect(o.timeline.at(-1)).toMatchObject({ type: 'STAGE_CHANGED', fromStage: 'DOCS_UPLOADED', toStage: 'DOCS_VERIFIED' });
   });
 
-  it('keeps the review queue for admins, oldest first, without replaced files', async () => {
-    expect((await h.call('GET', '/api/admin/documents/review-queue', { cookie: priya })).statusCode).toBe(403);
-    const q = (await h.call('GET', '/api/admin/documents/review-queue?limit=50', { cookie: admin.cookie })).json();
-    const times = q.items.map((i: { uploadedAt: string }) => i.uploadedAt);
-    expect([...times].sort()).toEqual(times);
-    const superseded = await h.db.document.findMany({ where: { status: 'SUPERSEDED' }, select: { id: true } });
-    expect(q.items.some((i: { id: string }) => superseded.some((s) => s.id === i.id))).toBe(false);
-    expect(q.items.filter((i: { orderId: string }) => i.orderId === orderId)).toHaveLength(3);
+  it('the lawyer sees the case without contact details; other lawyers, the admin and the customer cannot act as them', async () => {
+    const res = await h.call('GET', `/api/lawyer/orders/${orderId}`, { cookie: lawyer.cookie });
+    expect(res.statusCode).toBe(200);
+    const o = res.json();
+    expect(o.documents.filter((d: { status: string }) => d.status === 'UNDER_REVIEW')).toHaveLength(3);
+    expect(o.answers).toMatchObject({ oldName: expect.any(String), newName: expect.any(String) });
+    for (const key of ['customer', 'delivery', 'price', 'payments', 'payNow']) expect(o).not.toHaveProperty(key);
+    expect(JSON.stringify(o)).not.toMatch(/9876543210|fileName|@/);
+    const doc = `/api/lawyer/orders/${orderId}/documents/${docIds['photos']}`;
+    expect((await h.call('GET', `${doc}/download`, { cookie: lawyer.cookie })).statusCode).toBe(200);
+    expect(await h.db.auditLog.count({ where: { action: 'DOCUMENT_VIEWED', actorRole: 'LAWYER', entityId: docIds['photos'] } })).toBe(1);
+    for (const path of [`/api/lawyer/orders/${orderId}`, `${doc}/download`]) {
+      expect((await h.call('GET', path, { cookie: otherLawyer.cookie })).statusCode).toBe(404);
+      expect((await h.call('GET', path, { cookie: admin.cookie })).statusCode).toBe(403);
+      expect((await h.call('GET', path, { cookie: priya })).statusCode).toBe(403);
+    }
+    expect((await h.call('POST', `${doc}/verify`, { cookie: otherLawyer.cookie })).statusCode).toBe(404);
+    // the admin has no way to do the work
+    for (const path of [`documents/${docIds['photos']}/verify`, `orders/${orderId}/advance`, `orders/${orderId}/hold`, `orders/${orderId}/drafts`]) {
+      expect((await h.call('POST', `/api/admin/${path}`, { cookie: admin.cookie, body: {} })).statusCode).toBe(404);
+    }
+  });
+
+  it('the customer deletes a file: gone from S3, the tracker goes back; only their own, never a verified one', async () => {
+    const doc = await h.db.document.findFirstOrThrow({ where: { orderId, docTypeKey: 'address_proof' }, select: { id: true, s3Key: true } });
+    const url = `/api/customer/orders/${orderId}/documents/${doc.id}`;
+    expect((await h.call('DELETE', url, { cookie: other })).statusCode).toBe(404);
+    expect((await h.call('DELETE', url, { cookie: admin.cookie })).statusCode).toBe(403);
+    expect(h.storage.objects.has(doc.s3Key)).toBe(true);
+
+    const res = await h.call('DELETE', url, { cookie: priya });
+    expect(res.json()).toEqual({ deleted: true, orderStageKey: 'DOCS_UPLOADED' });
+    expect(h.storage.objects.has(doc.s3Key)).toBe(false);
+    expect(await h.db.document.count({ where: { id: doc.id } })).toBe(0);
+    const o = (await h.call('GET', `/api/customer/orders/${orderId}`, { cookie: priya })).json();
+    expect(o.documents.find((d: { key: string }) => d.key === 'address_proof')).toMatchObject({ status: 'MISSING', uploads: [] });
+    expect(o.timeline.some((e: { type: string }) => e.type === 'DOCUMENT_DELETED')).toBe(true);
+    // a lawyer with the old page open gets a clear answer
+    expect((await h.call('POST', `/api/lawyer/orders/${orderId}/documents/${doc.id}/verify`, { cookie: lawyer.cookie })).json().code).toBe('DOCUMENT_NOT_FOUND');
+
+    // deleting does not reset the count of uploads
+    expect((await upload(priya, orderId, 'address_proof', PNG, 'image/png')).json().revision).toBe(2);
+    await latestIds();
   });
 
   it('a rejection sends the order back to "upload", with the reason for the customer only', async () => {
-    const res = await h.call('POST', `/api/admin/documents/${docIds['photos']}/reject`, { cookie: admin.cookie, body: { reason: 'Face is not clear' } });
+    const res = await h.call('POST', `/api/lawyer/orders/${orderId}/documents/${docIds['photos']}/reject`, { cookie: lawyer.cookie, body: { reason: 'Face is not clear' } });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ status: 'REJECTED', orderStageKey: 'DOCS_UPLOADED' });
 
@@ -273,29 +343,30 @@ describe('review and tracker', () => {
     expect(o.stages.find((s: { status: string }) => s.status === 'current').key).toBe('DOCS_UPLOADED');
 
     const audit = await h.db.auditLog.findFirstOrThrow({ where: { action: 'DOCUMENT_REJECTED' }, select: { metadata: true, actorId: true } });
-    expect(audit.actorId).toBe(admin.id);
+    expect(audit.actorId).toBe(lawyer.id);
     expect(JSON.stringify(audit.metadata)).not.toContain('Face');
-    expect((await h.call('POST', `/api/admin/documents/${docIds['photos']}/verify`, { cookie: admin.cookie })).json().code).toBe('NOT_UNDER_REVIEW');
+    expect((await h.call('POST', `/api/lawyer/orders/${orderId}/documents/${docIds['photos']}/verify`, { cookie: lawyer.cookie })).json().code).toBe('NOT_UNDER_REVIEW');
   });
 
   it('re-upload, then verifying everything moves the order on to the draft', async () => {
     await upload(priya, orderId, 'photos', JPEG);
     await latestIds();
     for (const key of ['id_proof_old_name', 'photos', 'address_proof']) {
-      const res = await h.call('POST', `/api/admin/documents/${docIds[key]}/verify`, { cookie: admin.cookie });
+      const res = await h.call('POST', `/api/lawyer/orders/${orderId}/documents/${docIds[key]}/verify`, { cookie: lawyer.cookie });
       expect(res.statusCode).toBe(200);
     }
     const o = (await h.call('GET', `/api/customer/orders/${orderId}`, { cookie: priya })).json();
     expect(o.stages.find((s: { status: string }) => s.status === 'current').key).toBe('DRAFT_APPROVED');
     expect(o.stages.filter((s: { status: string }) => s.status === 'done').map((s: { key: string }) => s.key)).toEqual(['PAID', 'DOCS_UPLOADED', 'DOCS_VERIFIED']);
     expect((await upload(priya, orderId, 'photos', JPEG)).json().code).toBe('DOCUMENT_ALREADY_VERIFIED');
+    expect((await h.call('DELETE', `/api/customer/orders/${orderId}/documents/${docIds['photos']}`, { cookie: priya })).json().code).toBe('DOCUMENT_ALREADY_VERIFIED');
   });
 
   it('admin sees the full case with contact details, and every view is audited', async () => {
     const res = await h.call('GET', `/api/admin/orders/${orderId}`, { cookie: admin.cookie });
     expect(res.statusCode).toBe(200);
     expect(res.json().customer).toMatchObject({ mobile: '+919876543210' });
-    expect(res.json().timeline.some((e: { actorRole?: string }) => e.actorRole === 'ADMIN')).toBe(true);
+    expect(res.json().timeline.some((e: { actorRole?: string }) => e.actorRole === 'LAWYER')).toBe(true);
     await h.call('GET', `/api/admin/orders/${orderId}/documents/${docIds['photos']}/download`, { cookie: admin.cookie });
     expect(await h.db.auditLog.count({ where: { action: { in: ['ORDER_VIEWED', 'DOCUMENT_VIEWED'] }, actorId: admin.id } })).toBe(2);
   });
@@ -340,7 +411,11 @@ describe('review and tracker', () => {
     const d = res.json();
     expect(d.today.inProgress).toBe(await h.db.order.count({ where: { state: 'IN_PROGRESS' } }));
     expect(d.today.paymentPending).toBe(await h.db.order.count({ where: { state: 'PAYMENT_PENDING' } }));
-    expect(d.attention.documentsToReview).toBe(await h.db.document.count({ where: { status: 'UNDER_REVIEW' } }));
+    const waiting = (await h.call('GET', '/api/admin/orders?needs=lawyer&limit=50', { cookie: admin.cookie })).json();
+    expect(d.attention.ordersWithoutLawyer).toBe(waiting.items.length);
+    expect(waiting.items.every((o: { state: string; lawyer: unknown }) => ['IN_PROGRESS', 'ON_HOLD'].includes(o.state) && o.lawyer === null)).toBe(true);
+    const given = (await h.call('GET', `/api/admin/orders?limit=50`, { cookie: admin.cookie })).json().items.find((o: { id: string }) => o.id === orderId);
+    expect(given.lawyer).toEqual({ name: 'Case Lawyer', status: 'ACCEPTED' });
     expect(d.days).toHaveLength(30);
     const todayIst = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
     expect(d.days.at(-1).day).toBe(todayIst);

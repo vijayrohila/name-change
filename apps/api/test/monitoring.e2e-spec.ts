@@ -54,7 +54,7 @@ describe('system health', () => {
     await h.app.get(RetentionService).run();
     const hb = await h.db.systemHeartbeat.findUniqueOrThrow({ where: { key: 'retention' } });
     expect(hb.lastOkAt).toBeInstanceOf(Date);
-    expect(hb.detail).toMatch(/^unpaid orders closed \d+, documents \d+, task files \d+, sessions \d+$/);
+    expect(hb.detail).toMatch(/^unpaid orders closed \d+, documents \d+, finished papers \d+, sessions \d+$/);
     // the same SQL as infra/backup-db.sh (psql fills :'note' with a quoted literal)
     const note = "2026-12-28T033000Z it's fine";
     await h.db.$executeRaw`INSERT INTO system_heartbeats (key, last_ok_at, detail) VALUES ('backup', now(), ${note}) ON CONFLICT (key) DO UPDATE SET last_ok_at = now(), detail = EXCLUDED.detail`;

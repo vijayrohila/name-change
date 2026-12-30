@@ -169,7 +169,7 @@ export const rupees = (paise: number) => `${paise < 0 ? '-' : ''}${Math.floor(Ma
 const rate = (r: number) => (Number.isInteger(r) ? String(r) : r.toFixed(2).replace(/0+$/, ''));
 
 const cell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-const csv = (header: string[], rows: string[][]) => [header, ...rows].map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
+export const csv = (header: string[], rows: string[][]) => [header, ...rows].map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
 
 export const GSTR1_SECTIONS = ['b2cs', 'b2cl', 'cdnur', 'hsn', 'docs'] as const;
 export type Gstr1Section = (typeof GSTR1_SECTIONS)[number];

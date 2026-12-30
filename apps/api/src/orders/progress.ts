@@ -16,7 +16,7 @@ export async function lockOrder(tx: Tx, orderId: string): Promise<void> {
 /** Status of the newest upload of each checklist item (reads the order's few document rows once). */
 export async function latestDocumentStatus(tx: Tx, orderId: string): Promise<Map<string, DocumentStatus>> {
   const rows = await tx.document.findMany({
-    where: { orderId },
+    where: { orderId, status: { not: 'SUPERSEDED' } }, // replaced or deleted, about to be removed
     orderBy: [{ docTypeKey: 'asc' }, { revision: 'desc' }],
     select: { docTypeKey: true, status: true },
   });

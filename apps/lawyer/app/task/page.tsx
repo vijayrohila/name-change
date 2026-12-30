@@ -1,40 +1,38 @@
 'use client';
 
-import { declineTaskSchema, DOCUMENT_MIME_TYPES, MAX_DOCUMENT_BYTES, TASK_DECLINE_REASONS } from '@naamsaathi/shared';
+import { declineTaskSchema, INDIAN_STATES, TASK_DECLINE_REASONS } from '@naamsaathi/shared';
 import { useSearchParams } from 'next/navigation';
-import { Suspense, useState } from 'react';
+import { Suspense } from 'react';
 import { ActionButton, day, ErrorNote, Loading, Pill, rupees, Section, when } from '@naamsaathi/ui/staff/widgets';
 import { BackLink } from '@naamsaathi/ui/staff/shell';
 import { useConfirm } from '@naamsaathi/ui/staff/confirm';
-import { FilterSelect, FormError, SelectField, SubmitButton, useForm } from '@naamsaathi/ui/staff/form';
-import { downloadFile, useApi, useLoad } from '@/lib/api';
+import { FormError, SelectField, SubmitButton, useForm } from '@naamsaathi/ui/staff/form';
+import { CaseWork } from '@/components/case-work';
+import { useApi, useLoad } from '@/lib/api';
 
+interface Offer {
+  steps: { key: string; label: string; needs: string | null; drafts: string[]; address: boolean; status: 'done' | 'current' | 'upcoming' }[];
+  documents: { label: string; optional: boolean; status: string }[];
+}
 interface Task {
   id: string;
+  /** set while this lawyer may work on the order */
+  orderId: string | null;
   caseNo: string;
   service: { en: string; hi: string };
+  plan: string | null;
   stateCode: string;
   caseType: string | null;
-  workType: string;
+  givenAt: string;
+  offer: Offer | null;
   status: string;
-  /** null once the task is declined, cancelled or finished */
-  brief: string | null;
+  note: string | null;
   dueAt: string;
   payoutPaise: number;
+  costs: string | null;
   declineReason: string | null;
-  returnReason: string | null;
-  result: { mimeType: string; submittedAt: string } | null;
   approvedAt: string | null;
-  drafts: { id: string; kind: string; version: number; body: string | null }[];
 }
-
-const RETURN_TEXT: Record<string, string> = {
-  WRONG_FILE: 'The wrong file was uploaded.',
-  INCOMPLETE: 'The work is not complete.',
-  POOR_QUALITY: 'The scan or photo is not clear enough.',
-  DETAILS_WRONG: 'Some details do not match the case.',
-  OTHER: 'Please contact the NaamSaathi team.',
-};
 
 export default function TaskPage() {
   return (
@@ -49,8 +47,6 @@ function TaskScreen() {
   const valid = /^[0-9a-f-]{36}$/i.test(id);
   const { call } = useApi();
   const t = useLoad<Task>(valid ? `/lawyer/tasks/${id}` : null);
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
 
   if (!valid) return <ErrorNote text="No case selected." />;
   if (t.error) return <ErrorNote text={t.error} />;
@@ -62,155 +58,142 @@ function TaskScreen() {
     return { ok: r.ok, message: r.ok ? undefined : r.message };
   };
 
-  async function upload(file: File) {
-    setNote(null);
-    if (file.size > MAX_DOCUMENT_BYTES) return setNote({ ok: false, text: 'The file is larger than 5 MB.' });
-    if (!(DOCUMENT_MIME_TYPES as readonly string[]).includes(file.type)) return setNote({ ok: false, text: 'Only PDF, JPG or PNG files can be uploaded.' });
-    setBusy(true);
-    const intent = await call<{ upload: { url: string; fields: Record<string, string> }; uploadToken: string }>(`/lawyer/tasks/${id}/result/upload-url`, {
-      method: 'POST',
-      body: { fileName: file.name.slice(0, 150) || 'work', mimeType: file.type, sizeBytes: file.size },
-    });
-    if (!intent.ok) {
-      setBusy(false);
-      return setNote({ ok: false, text: intent.status === 503 ? 'Uploads are not available right now. Please try again later.' : intent.message });
-    }
-    // straight to private S3: the policy fields first, the file last
-    const form = new FormData();
-    for (const [k, v] of Object.entries(intent.data.upload.fields)) form.append(k, v);
-    form.append('file', file);
-    const s3 = await fetch(intent.data.upload.url, { method: 'POST', body: form }).catch(() => null);
-    if (!s3?.ok) {
-      setBusy(false);
-      return setNote({ ok: false, text: 'The upload did not finish. Please try again.' });
-    }
-    const done = await call(`/lawyer/tasks/${id}/result`, { method: 'POST', body: { uploadToken: intent.data.uploadToken } });
-    setBusy(false);
-    setNote(done.ok ? { ok: true, text: 'Uploaded and sent to the NaamSaathi team for review.' } : { ok: false, text: done.message });
-    await t.reload();
-  }
-
-  const canUpload = d.status === 'ACCEPTED' || d.status === 'REJECTED';
   return (
     <>
       <BackLink href="/tasks/" label="My cases" />
       <div className="panel-h">
         <h1 style={{ margin: 0 }}>
-          {d.caseNo} · {d.workType}
+          {d.caseNo} · {d.service.en}
         </h1>
         <Pill v={d.status} />
       </div>
       <p className="mut">
-        {d.service.en} · {d.stateCode}
-        {d.caseType ? ` · ${d.caseType}` : ''} · due {day(d.dueAt)} · payout {rupees(d.payoutPaise)}
+        {d.plan ? `${d.plan} plan · ` : ''}
+        {stateName(d.stateCode)}
+        {d.caseType ? ` · ${d.caseType}` : ''} · due {day(d.dueAt)} · your fee {rupees(d.payoutPaise)}
       </p>
+      {d.note ? (
+        <Section title="Note from the team">
+          <p style={{ whiteSpace: 'pre-wrap' }}>{d.note}</p>
+        </Section>
+      ) : null}
 
-      <div className="grid2">
-        <div>
-          <Section title="What to do">
-            {d.brief !== null ? <p style={{ whiteSpace: 'pre-wrap' }}>{d.brief}</p> : <p className="mut">This task is closed, so its details are no longer shown.</p>}
-          </Section>
-          {d.drafts.length ? (
-            <Section title="Approved text">
-              <p className="small mut">The customer approved this text. Use it exactly as written.</p>
-              {d.drafts.map((x) => (
-                <div key={x.kind}>
-                  <h3>
-                    {x.kind.replace(/_/g, ' ')} <span className="small mut">version {x.version}</span>
-                  </h3>
-                  <pre className="draft">{x.body}</pre>
-                  <PrintDraft id={x.id} path={`/lawyer/tasks/${d.id}/drafts/${x.id}/pdf`} fileName={`${d.caseNo}-${x.kind}-v${x.version}.pdf`} />
-                </div>
-              ))}
-            </Section>
-          ) : null}
-        </div>
-        <div>
-          {d.status === 'NEW' ? (
+      {d.status === 'NEW' ? (
+        <div className="grid2">
+          <div>{d.offer ? <WorkAhead offer={d.offer} /> : null}</div>
+          <div>
             <Section title="Take this case?">
+              <p className="small mut" style={{ margin: 0 }}>
+                Your fee for the whole case
+              </p>
+              <p className="stat-value" style={{ margin: '2px 0 12px' }}>
+                {rupees(d.payoutPaise)}
+              </p>
+              <p className={`alert ${d.costs === 'SEPARATE' ? 'ok' : 'warn'}`}>{COSTS[d.costs ?? ''] ?? COSTS_UNKNOWN}</p>
+              <dl className="kv">
+                <dt>Due</dt>
+                <dd>{when(d.dueAt)}</dd>
+                <dt>Service</dt>
+                <dd>{d.service.en}</dd>
+                {d.plan ? (
+                  <>
+                    <dt>Plan</dt>
+                    <dd>{d.plan}</dd>
+                  </>
+                ) : null}
+                {d.caseType ? (
+                  <>
+                    <dt>Case type</dt>
+                    <dd>{d.caseType}</dd>
+                  </>
+                ) : null}
+                <dt>State</dt>
+                <dd>{stateName(d.stateCode)}</dd>
+                <dt>Given to you</dt>
+                <dd>{when(d.givenAt)}</dd>
+              </dl>
+              <p className="small mut" style={{ marginTop: 12 }}>
+                The team approves the fee when the case is closed; it is then in your next payout. The customer&apos;s details and papers open after you accept.
+              </p>
               <div className="row">
-                <ActionButton label="Accept" run={act('accept')} />
+                <ActionButton label={`Accept for ${rupees(d.payoutPaise)}`} className="btn" run={act('accept')} />
               </div>
               <DeclineForm run={(reason) => act('decline', { reason })()} />
             </Section>
-          ) : null}
-
-          {d.status === 'REJECTED' && d.returnReason ? (
-            <p className="alert warn" role="status">
-              Returned by the team: {RETURN_TEXT[d.returnReason] ?? d.returnReason} Please upload the work again.
-            </p>
-          ) : null}
-
-          {canUpload || d.result ? (
-            <Section title="Your work">
-              {d.result ? (
-                <p className="row">
-                  <span>
-                    Uploaded {when(d.result.submittedAt)} ({d.result.mimeType})
-                  </span>
-                  <ActionButton
-                    label="Open"
-                    className="btn light sm"
-                    run={async () => {
-                      const r = await call<{ url: string }>(`/lawyer/tasks/${id}/result/download`);
-                      if (r.ok) window.open(r.data.url, '_blank', 'noopener');
-                      return { ok: r.ok, message: r.ok ? undefined : r.message };
-                    }}
-                  />
-                </p>
-              ) : null}
-              {canUpload ? (
-                <label className="btn sm up">
-                  {busy ? 'Uploading…' : d.result ? 'Upload again' : 'Upload work (PDF, JPG or PNG, up to 5 MB)'}
-                  <input
-                    type="file"
-                    accept="application/pdf,image/jpeg,image/png"
-                    disabled={busy}
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = '';
-                      if (f) void upload(f);
-                    }}
-                  />
-                </label>
-              ) : null}
-              {d.status === 'SUBMITTED' ? <p className="small mut">With the NaamSaathi team for review.</p> : null}
-              {d.status === 'APPROVED' ? <p className="alert ok">Approved {day(d.approvedAt)}. It will be in your next payout.</p> : null}
-              {note ? (
-                <p className={`alert ${note.ok ? 'ok' : 'bad'}`} role="status">
-                  {note.text}
-                </p>
-              ) : null}
-            </Section>
-          ) : null}
-          {d.status === 'DECLINED' ? <p className="alert warn">You declined this case{d.declineReason ? ` (${d.declineReason.toLowerCase().replace(/_/g, ' ')})` : ''}.</p> : null}
-          {d.status === 'CANCELLED' ? <p className="alert warn">The team cancelled this case. No more work is needed.</p> : null}
+          </div>
         </div>
-      </div>
+      ) : null}
+
+      {d.status === 'ACCEPTED' ? <p className="small mut">{COSTS[d.costs ?? ''] ?? 'It is not written down who pays the notary, stamp paper, newspaper, Gazette fee and courier costs. Please ask the NaamSaathi team.'}</p> : null}
+      {d.orderId ? <CaseWork orderId={d.orderId} closed={t.reload} /> : null}
+
+      {d.status === 'SUBMITTED' ? <p className="alert ok">This case is closed. Your fee is with the NaamSaathi team for approval.</p> : null}
+      {d.status === 'APPROVED' ? <p className="alert ok">Fee approved {day(d.approvedAt)}. It will be in your next payout.</p> : null}
+      {d.status === 'DECLINED' ? <p className="alert warn">You declined this case{d.declineReason ? ` (${d.declineReason.toLowerCase().replace(/_/g, ' ')})` : ''}.</p> : null}
+      {d.status === 'CANCELLED' ? <p className="alert warn">The team took this case back. No more work is needed.</p> : null}
     </>
   );
 }
 
-/** Paper choice for printing a draft: plain A4, or room at the top of page 1 for the e-stamp. */
-const PAPER = [
-  ['0', 'Plain A4'],
-  ['110', 'E-stamp paper: leave the top 110 mm empty'],
-  ['150', 'E-stamp paper: leave the top 150 mm empty'],
-] as const;
+const stateName = (code: string) => INDIAN_STATES.find((s) => s[0] === code)?.[1] ?? code;
 
-function PrintDraft({ path, fileName, id }: { path: string; fileName: string; id: string }) {
-  const [space, setSpace] = useState('0');
+/** Notary, stamp paper, newspaper ad, Gazette fee and courier: as agreed when the case was given. */
+const COSTS: Record<string, string> = {
+  INCLUDED: 'Notary, stamp paper, newspaper, Gazette fee and courier costs are included in this fee: you pay them.',
+  SEPARATE: 'Notary, stamp paper, newspaper, Gazette fee and courier costs are not part of this fee. Keep every receipt: the NaamSaathi team pays them back.',
+};
+const COSTS_UNKNOWN = 'Ask the NaamSaathi team who pays the notary, stamp paper, newspaper, Gazette fee and courier costs before you accept.';
+
+/** What a step means for the lawyer, in one line. */
+function stepWork(s: Offer['steps'][number]): { who: string; text: string } {
+  if (s.needs === 'payment') return { who: 'Customer', text: 'Pays for the order.' };
+  if (s.needs === 'documents') return { who: 'Customer', text: 'Uploads the documents listed below.' };
+  if (s.needs === 'verification') return { who: 'You', text: 'Check each document; verify it, or reject it with a reason.' };
+  if (s.needs === 'approval') return { who: 'You', text: `Write: ${s.drafts.join(', ').toLowerCase()}. The customer reads and approves, or asks for changes.` };
+  if (s.address) return { who: 'You', text: 'Arrange the courier. The customer’s address and mobile are shown at this step.' };
+  return { who: 'You', text: 'Get this done and mark the step as finished. Upload the paper for the customer if there is one.' };
+}
+
+const DOC_TEXT: Record<string, string> = { MISSING: 'not uploaded yet', UNDER_REVIEW: 'waiting for your check', VERIFIED: 'already verified', REJECTED: 'customer to upload again' };
+
+/** Everything the lawyer takes on, before they accept: each step, who does it, and the papers to check. */
+function WorkAhead({ offer }: { offer: Offer }) {
+  const left = offer.steps.filter((s) => s.status !== 'done');
+  const yours = left.filter((s) => stepWork(s).who === 'You').length;
   return (
-    <div className="inline-form" style={{ marginTop: 8 }}>
-      <FilterSelect id={`pp-${id}`} label="Print on" value={space} onChange={setSpace} options={PAPER} />
-      <ActionButton
-        label="Download PDF"
-        run={async () => {
-          const ok = await downloadFile(`${path}${space !== '0' ? `?topSpaceMm=${space}` : ''}`, fileName);
-          return { ok, message: ok ? undefined : 'Could not create the PDF.' };
-        }}
-      />
-    </div>
+    <>
+      <Section title="What you will do">
+        <p className="mut">
+          {left.length} step{left.length === 1 ? '' : 's'} left, {yours} of them yours. You handle the case until the last one.
+        </p>
+        <ol className="work-list">
+          {offer.steps.map((s) => {
+            const w = stepWork(s);
+            return (
+              <li key={s.key} className={s.status}>
+                <div>
+                  <b>{s.label}</b> <span className={`pill ${s.status === 'done' ? 'ok' : w.who === 'You' ? 'cor' : ''}`}>{s.status === 'done' ? 'done' : w.who === 'You' ? 'your work' : 'customer'}</span>
+                  {s.status === 'current' ? <span className="small mut"> · now here</span> : null}
+                  {s.status !== 'done' ? <small>{w.text}</small> : null}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      </Section>
+      {offer.documents.length ? (
+        <Section title="Documents you will check">
+          <ul className="log">
+            {offer.documents.map((x) => (
+              <li key={x.label}>
+                {x.label} {x.optional ? <span className="small mut">(optional)</span> : null}
+                <span className="small mut"> · {DOC_TEXT[x.status] ?? x.status.toLowerCase()}</span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+    </>
   );
 }
 

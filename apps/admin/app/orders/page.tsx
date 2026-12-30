@@ -21,7 +21,9 @@ interface Row {
   paidPaise: number;
   lastActivityAt: string;
   createdAt: string;
+  lawyer: { name: string | null; status: string } | null;
 }
+const NEEDS = { lawyer: 'Needs a lawyer', refund: 'Refund due', fee: 'Fee to approve' } as const;
 const STATES = ['PAYMENT_PENDING', 'IN_PROGRESS', 'ON_HOLD', 'COMPLETED', 'CANCELLED', 'REFUNDED'] as const;
 const label = (s: string) => s.charAt(0) + s.slice(1).replace(/_/g, ' ').toLowerCase();
 const DAY = 86_400_000;
@@ -40,8 +42,11 @@ function Orders() {
   const params = useSearchParams();
   const search = params?.get('q')?.trim() ?? '';
   const counts = useLoad<{ all: number; byState: Record<string, number> }>('/admin/order-counts');
-  // the overview links here with ?state=… or ?late=1
-  const [state, setState] = useState(() => (STATES as readonly string[]).find((x) => x === params?.get('state')) ?? '');
+  // the overview links here with ?state=…, ?needs=… or ?late=1
+  const [tab, setTab] = useState(() => {
+    const needs = params?.get('needs') ?? '';
+    return needs in NEEDS ? `needs:${needs}` : ((STATES as readonly string[]).find((x) => x === params?.get('state')) ?? '');
+  });
   const [rows, setRows] = useState<Row[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -52,13 +57,13 @@ function Orders() {
 
   const load = useCallback(
     async (after: string | null) => {
-      const q = new URLSearchParams({ limit: '50', ...(state && { state }), ...(search && { q: search }), ...(after && { cursor: after }) });
+      const q = new URLSearchParams({ limit: '50', ...(tab.startsWith('needs:') ? { needs: tab.slice(6) } : tab && { state: tab }), ...(search && { q: search }), ...(after && { cursor: after }) });
       const r = await call<{ items: Row[]; nextCursor: string | null }>(`/admin/orders?${q}`);
       if (!r.ok) return setError(r.message);
       setRows((old) => [...(after ? (old ?? []) : []), ...r.data.items]);
       setCursor(r.data.nextCursor);
     },
-    [call, state, search],
+    [call, tab, search],
   );
   useEffect(() => {
     setRows(null);
@@ -76,9 +81,9 @@ function Orders() {
       </PageHead>
       <FilterTabs
         label="Order status"
-        value={state}
-        onChange={setState}
-        options={[['', 'All', counts.data?.all], ...STATES.map((s) => [s, label(s), counts.data?.byState[s] ?? (counts.data ? 0 : undefined)] as const)]}
+        value={tab}
+        onChange={setTab}
+        options={[['', 'All', counts.data?.all], ...Object.entries(NEEDS).map(([k, l]) => [`needs:${k}`, l] as const), ...STATES.map((s) => [s, label(s), counts.data?.byState[s] ?? (counts.data ? 0 : undefined)] as const)]}
       />
       {error ? <ErrorNote text={error} /> : null}
       <div className="card list-card">
@@ -99,14 +104,14 @@ function Orders() {
           <>
           <TableScroll minWidth={900}>
             <table className="stack fixed">
-              <Cols widths={[100, null, 130, null, 64, 160, 176]} />
+              <Cols widths={[100, null, 130, null, 150, 160, 130]} />
               <thead>
                 <tr>
                   <th scope="col">Case</th>
                   <th scope="col">Service</th>
                   <th scope="col">Status</th>
                   <th scope="col">Step</th>
-                  <th scope="col">State</th>
+                  <th scope="col">Lawyer</th>
                   <th scope="col">Paid / total</th>
                   <th scope="col">Last activity</th>
                 </tr>
@@ -127,7 +132,11 @@ function Orders() {
                       <Pill v={r.state} />
                     </td>
                     <td data-l="Step">{r.stageLabel}</td>
-                    <td data-l="State">{r.stateCode}</td>
+                    <td data-l="Lawyer">
+                      {r.lawyer ? r.lawyer.name : ['IN_PROGRESS', 'ON_HOLD'].includes(r.state) ? <span className="late">Not given yet</span> : '–'}
+                      {r.lawyer?.status === 'NEW' ? <span className="small mut"> · not accepted yet</span> : null}
+                      {r.lawyer?.status === 'SUBMITTED' ? <span className="small mut"> · fee to approve</span> : null}
+                    </td>
                     <td data-l="Paid / total">
                       {rupees(r.paidPaise)} / {rupees(r.totalPaise)}
                     </td>

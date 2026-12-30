@@ -9,9 +9,10 @@ interface Dashboard {
   asOf: string;
   today: { newOrders: number; billedPaise: number; inProgress: number; onHold: number; paymentPending: number };
   attention: {
-    documentsToReview: number;
+    ordersWithoutLawyer: number;
+    refundsDue: number;
     noUpdate5Days: number;
-    lawyerWorkToCheck: number;
+    lawyerFeesToApprove: number;
     privacyDueIn7Days: number;
     privacyOverdue: number;
     payoutsToPay: number;
@@ -63,9 +64,10 @@ function Body({ data, sys }: { data: Dashboard; sys: SystemStatus | null }) {
         <section className="card dash-card" aria-labelledby="att-h">
           <h2 id="att-h">Needs attention</h2>
           <ul className="todo">
-            <Todo n={a.documentsToReview} text="documents to review" href="/documents/" />
+            <Todo n={a.ordersWithoutLawyer} text="paid orders waiting for a lawyer" href="/orders/?needs=lawyer" urgent />
+            <Todo n={a.refundsDue} text="cancelled orders with money to refund" href="/orders/?needs=refund" urgent />
             <Todo n={a.noUpdate5Days} text="open orders with no update for 5+ days" href="/orders/?late=1" />
-            <Todo n={a.lawyerWorkToCheck} text="lawyer work submitted, waiting for your check" href="/orders/?state=IN_PROGRESS" />
+            <Todo n={a.lawyerFeesToApprove} text="closed cases: lawyer fees to approve" href="/orders/?needs=fee" />
             <Todo n={a.privacyOverdue} text="privacy requests overdue" href="/requests/" urgent />
             <Todo n={a.privacyDueIn7Days} text="privacy requests due in the next 7 days" href="/requests/" />
             <Todo n={a.payoutsToPay} text={`lawyer payouts to pay${a.payoutsToPay ? ` (${rupees(a.payoutsToPayPaise)})` : ''}`} href="/payouts/" />

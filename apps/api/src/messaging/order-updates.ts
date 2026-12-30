@@ -28,6 +28,31 @@ export const ORDER_UPDATES = {
     en: 'Your case has moved to the next step.',
     hi: 'आपका केस अगले चरण में पहुंच गया है।',
   },
+  ADDRESS_NEEDED: {
+    sms: 'delivery address needed',
+    en: 'Your case has reached the step where papers are collected or sent. Please add your address in My orders.',
+    hi: 'आपका केस उस चरण पर है जहां कागज़ात लिए या भेजे जाते हैं। कृपया "मेरे ऑर्डर" में अपना पता जोड़ें।',
+  },
+  COURIER_SENT: {
+    sms: 'papers sent by courier',
+    en: 'Your papers have been sent by courier. The company and tracking number are in My orders.',
+    hi: 'आपके कागज़ात कूरियर से भेज दिए गए हैं। कंपनी और ट्रैकिंग नंबर "मेरे ऑर्डर" में हैं।',
+  },
+  PAPERS_GIVEN: {
+    sms: 'papers given to you',
+    en: 'Your advocate has recorded that your papers were given to you in person. If you do not have them, please contact us.',
+    hi: 'आपके वकील ने दर्ज किया है कि कागज़ात आपको हाथ में दे दिए गए हैं। अगर आपको नहीं मिले, तो कृपया हमसे संपर्क करें।',
+  },
+  PICKUP_BOOKED: {
+    sms: 'courier pickup booked',
+    en: 'A courier has been booked to collect your original papers. The details are in My orders.',
+    hi: 'आपके मूल कागज़ात लेने के लिए कूरियर बुक हो गया है। जानकारी "मेरे ऑर्डर" में है।',
+  },
+  FILE_READY: {
+    sms: 'new document to download',
+    en: 'A finished document is ready. You can download it in My orders.',
+    hi: 'एक तैयार दस्तावेज़ आ गया है। आप उसे "मेरे ऑर्डर" से डाउनलोड कर सकते हैं।',
+  },
   ON_HOLD: {
     sms: 'on hold',
     en: 'Your case is on hold for now. Please check My orders to see if anything is needed from you.',
@@ -64,18 +89,18 @@ export const SYSTEM_LINK = 'https://admin.naamsaathi.com/system/';
 export const ACCOUNT_UPDATES = {
   TASK_ASSIGNED: {
     link: LAWYER_PANEL_LINK,
-    en: 'A new task has been sent to you. Please accept or decline it in your panel.',
-    hi: 'आपको एक नया काम भेजा गया है। कृपया पैनल में स्वीकार या अस्वीकार करें।',
+    en: 'A new case has been given to you. Please accept or decline it in your panel.',
+    hi: 'आपको एक नया केस दिया गया है। कृपया पैनल में स्वीकार या अस्वीकार करें।',
   },
-  TASK_RETURNED: {
+  CASE_NEEDS_YOU: {
     link: LAWYER_PANEL_LINK,
-    en: 'Your submitted work was returned. The reason is in your panel; please upload it again.',
-    hi: 'आपका जमा किया गया काम लौटाया गया है। कारण पैनल में है; कृपया फिर से अपलोड करें।',
+    en: 'The customer has answered on one of your cases. Please open it in your panel.',
+    hi: 'आपके एक केस पर ग्राहक ने जवाब दिया है। कृपया उसे पैनल में खोलें।',
   },
   TASK_CANCELLED: {
     link: LAWYER_PANEL_LINK,
-    en: 'A task sent to you has been cancelled. No further work is needed on it.',
-    hi: 'आपको भेजा गया एक काम रद्द कर दिया गया है। उस पर आगे काम की ज़रूरत नहीं है।',
+    en: 'A case given to you has been taken back by the team. No further work is needed on it.',
+    hi: 'आपको दिया गया एक केस टीम ने वापस ले लिया है। उस पर आगे काम की ज़रूरत नहीं है।',
   },
   PAYOUT_PAID: {
     link: LAWYER_PANEL_LINK,

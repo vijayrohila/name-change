@@ -1,12 +1,14 @@
 'use client';
 
-import { DOCUMENT_MIME_TYPES, MAX_DOCUMENT_BYTES } from '@naamsaathi/shared';
+import { ADDRESS_STAGES, DOCUMENT_MIME_TYPES, MAX_DOCUMENT_BYTES, COLLECT_STAGE, type CourierInput, type DeliveryAddress } from '@naamsaathi/shared';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dictionary } from '@/lib/dictionaries';
 import { formatDate, pick, rupees } from '@/lib/i18n';
 import { useConfirm } from '@naamsaathi/ui/staff/confirm';
 import { useApi, useHref } from './api-context';
+import { CourierCard, type CourierView } from './courier-card';
+import { DeliveryCard } from './delivery-card';
 import { failText, useNoticePopup } from './notice-popup';
 import type { Me } from './require-login';
 
@@ -22,6 +24,12 @@ interface Order {
   payNow: { fullPaise: number | null; advancePaise: number | null; balancePaise: number | null };
   payments: { id: string; kind: string; status: string; amountPaise: number; at: string }[];
   stages: { key: string; label: Bi; status: 'done' | 'current' | 'upcoming' }[];
+  /** set once an advocate has accepted the case */
+  lawyerName: string | null;
+  couriers: CourierView[];
+  needsAddress: boolean;
+  delivery: { mode: string | null; address: DeliveryAddress } | null;
+  files: { id: string; kind: string; label: Bi; at: string; until: string | null }[];
   documents: { key: string; label: Bi; hint: Bi | null; optional: boolean; status: string; uploads: Upload[] }[];
   drafts: { kind: string; label: Bi; status: string; latest: { id: string; version: number; status: string; body: string | null; changeRequest: string | null } | null }[];
   timeline: { type: string; at: string; params: Record<string, unknown> | null }[];
@@ -159,6 +167,15 @@ export function OrderView({ id, t, me }: { id: string; t: Dictionary; me: Me }) 
     await load();
   }
 
+  async function removeDocument(docId: string, docTypeKey: string) {
+    if (!(await confirm({ title: t.delAskH, text: t.delAskP, confirmLabel: t.delYes, cancelLabel: t.delKeep, tone: 'danger' }))) return;
+    setBusy(`doc:${docTypeKey}`);
+    const r = await call(`/customer/orders/${id}/documents/${docId}`, { method: 'DELETE' });
+    setBusy('');
+    setNotice(r.ok ? { kind: 'ok', text: t.docDeleted } : { kind: 'bad', text: failText(t, r) });
+    await load();
+  }
+
   /** The GST invoice PDF: fetched with the login cookie, then saved by the browser. */
   async function downloadInvoice(invoiceId: string, invoiceNo: string, kind: 'invoices' | 'credit-notes' = 'invoices') {
     const { apiBase } = apiCtx;
@@ -185,9 +202,33 @@ export function OrderView({ id, t, me }: { id: string; t: Dictionary; me: Me }) 
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   }
 
-  async function download(docId: string) {
-    const r = await call<{ url: string }>(`/customer/orders/${id}/documents/${docId}/download`);
+  async function download(docId: string, what: 'documents' | 'files' = 'documents') {
+    const r = await call<{ url: string }>(`/customer/orders/${id}/${what}/${docId}/download`);
     if (r.ok) window.location.assign(r.data.url);
+    else setNotice({ kind: 'bad', text: failText(t, r) });
+  }
+
+  async function saveAddress(a: DeliveryAddress) {
+    const r = await call(`/customer/orders/${id}/delivery`, { method: 'POST', body: a });
+    setNotice(r.ok ? { kind: 'ok', text: t.adrSaved } : { kind: 'bad', text: failText(t, r) });
+    if (r.ok) await load();
+    return r;
+  }
+
+  // ───────────── courier ─────────────
+
+  async function saveCourier(c: CourierInput) {
+    const r = await call(`/customer/orders/${id}/courier`, { method: 'POST', body: c });
+    setNotice(r.ok ? { kind: 'ok', text: t.curSaved } : { kind: 'bad', text: failText(t, r) });
+    if (r.ok) await load();
+    return r;
+  }
+
+  async function gotCourier(courierId: string) {
+    if (!(await confirm({ title: t.curGotAsk, text: t.curGotAskP, confirmLabel: t.curGotYes, cancelLabel: t.curGotNo, tone: 'question' }))) return;
+    const r = await call(`/customer/orders/${id}/courier/${courierId}/received`, { method: 'POST' });
+    if (!r.ok) setNotice({ kind: 'bad', text: failText(t, r) });
+    await load();
   }
 
   // ───────────── drafts ─────────────
@@ -249,6 +290,17 @@ export function OrderView({ id, t, me }: { id: string; t: Dictionary; me: Me }) 
           <span className="small mut">
             {t.orderedOn} {formatDate(o.createdAt, lang)}
           </span>
+          {o.lawyerName ? (
+            <p className="case-lawyer">
+              <span className="av" aria-hidden>
+                {o.lawyerName.trim().charAt(0).toUpperCase()}
+              </span>
+              <span>
+                <small>{t.yourAdvocate}</small>
+                <b>{o.lawyerName}</b>
+              </span>
+            </p>
+          ) : null}
         </div>
       </div>
 
@@ -291,6 +343,45 @@ export function OrderView({ id, t, me }: { id: string; t: Dictionary; me: Me }) 
             </section>
           ) : null}
 
+          <CourierCard t={t} couriers={o.couriers} canSend={open && o.state !== 'PAYMENT_PENDING' && o.stages.find((s) => s.status === 'current')?.key === COLLECT_STAGE} save={saveCourier} received={gotCourier} />
+
+          {o.files.length ? (
+            <section className="card" style={{ padding: 24 }} aria-labelledby="files-h">
+              <h2 id="files-h" style={{ fontSize: 24 }}>
+                {t.filesH}
+              </h2>
+              <p className="small mut">
+                {t.filesP}
+                {o.files[0]!.until ? ` ${t.filesUntil}: ${formatDate(o.files[0]!.until, lang)}.` : ''}
+              </p>
+              {o.files.map((f) => (
+                <div className="doc" key={f.id} style={{ gridTemplateColumns: 'auto minmax(0,1fr) auto' }}>
+                  <span className="di" aria-hidden>
+                    📄
+                  </span>
+                  <div>
+                    <b>{pick(f.label, lang)}</b>
+                    <small>{formatDate(f.at, lang)}</small>
+                  </div>
+                  <button type="button" className="btn sm" aria-label={`${t.fileDl}: ${pick(f.label, lang)}`} onClick={() => download(f.id, 'files')}>
+                    {t.fileDl}
+                  </button>
+                </div>
+              ))}
+            </section>
+          ) : null}
+
+          {o.needsAddress && (o.state !== 'PAYMENT_PENDING' || o.delivery) ? (
+            <DeliveryCard
+              key={JSON.stringify(o.delivery?.address ?? null)}
+              t={t}
+              address={o.delivery?.address ?? null}
+              open={open}
+              urgent={ADDRESS_STAGES.includes(o.stages.find((s) => s.status === 'current')?.key ?? '')}
+              save={saveAddress}
+            />
+          ) : null}
+
           {o.documents.length ? (
             <section className="card" style={{ padding: 24 }} aria-labelledby="docs-h">
               <h2 id="docs-h" style={{ fontSize: 24 }}>
@@ -318,6 +409,14 @@ export function OrderView({ id, t, me }: { id: string; t: Dictionary; me: Me }) 
                           <button type="button" className="lnk" onClick={() => download(last.id)}>
                             {last.fileName}
                           </button>
+                          {canUpload ? (
+                            <>
+                              {' · '}
+                              <button type="button" className="lnk" disabled={Boolean(busy)} aria-label={`${t.delDoc}: ${pick(d.label, lang)}`} onClick={() => removeDocument(last.id, d.key)}>
+                                {t.delDoc}
+                              </button>
+                            </>
+                          ) : null}
                         </small>
                       ) : null}
                     </div>

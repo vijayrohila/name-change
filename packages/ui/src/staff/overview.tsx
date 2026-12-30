@@ -11,13 +11,20 @@ import Link from 'next/link';
 export const shortDay = (d: string) => new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${d}T00:00:00Z`));
 export const rupeesShort = (paise: number) => `₹${Math.round(paise / 100).toLocaleString('en-IN')}`;
 
-export function Stat({ label, value, hint, href }: { label: string; value: string; hint?: string; href: string }) {
-  return (
-    <Link className="card stat" href={href}>
+export function Stat({ label, value, hint, href }: { label: string; value: string; hint?: string; href?: string }) {
+  const body = (
+    <>
       <span className="stat-label">{label}</span>
       <span className="stat-value">{value}</span>
       {hint ? <span className="stat-hint">{hint}</span> : null}
+    </>
+  );
+  return href ? (
+    <Link className="card stat" href={href}>
+      {body}
     </Link>
+  ) : (
+    <div className="card stat">{body}</div>
   );
 }
 

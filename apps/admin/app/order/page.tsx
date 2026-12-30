@@ -1,6 +1,6 @@
 'use client';
 
-import { assignTaskSchema, cancelOrderSchema, CANCEL_REASONS, createDraftSchema, holdOrderSchema, HOLD_REASONS, rejectDocumentSchema, returnTaskSchema, TASK_RETURN_REASONS } from '@naamsaathi/shared';
+import { assignTaskSchema, cancelOrderSchema, CANCEL_REASONS } from '@naamsaathi/shared';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { z } from 'zod';
@@ -21,6 +21,8 @@ interface Order {
   price: { units: number; servicePaise: number; gstPaise: number; govtFeePaise: number | null; govtFeeNote: Bi | null; totalPaise: number; paidPaise: number };
   payments: { id: string; kind: string; status: string; amountPaise: number; refundedPaise: number; method: string | null; appliedToOrder?: boolean; at: string }[];
   stages: { key: string; label: Bi; status: string }[];
+  files: { id: string; kind: string; label: Bi; at: string }[];
+  couriers: { id: string; direction: 'FROM_CUSTOMER' | 'TO_CUSTOMER'; carrier: string; carrierName: string; trackingNo: string | null; trackUrl: string | null; sentOn: string; by: string; receivedAt: string | null }[];
   documents: { key: string; label: Bi; optional: boolean; status: string; uploads: { id: string; revision: number; status: string; fileName: string; rejectReason: string | null; uploadedAt: string }[] }[];
   drafts: { kind: string; label: Bi; status: string; latest: { id: string; version: number; status: string; body: string | null; changeRequest: string | null } | null }[];
   timeline: { type: string; fromStage: string | null; toStage: string | null; params: Record<string, unknown> | null; actorRole?: string | null; at: string }[];
@@ -33,8 +35,8 @@ interface Task {
   status: string;
   dueAt: string;
   payoutPaise: number;
+  costs: string | null;
   declineReason: string | null;
-  returnReason: string | null;
   submittedAt: string | null;
   approvedAt: string | null;
   lawyer: { id: string; name: string | null; city: string };
@@ -66,7 +68,7 @@ function OrderScreen() {
   if (order.error) return <ErrorNote text={order.error} />;
   const o = order.data;
   if (!o) return <Loading />;
-  const current = o.stages.find((s) => s.status === 'current');
+  const withLawyer = (tasks.data ?? []).some((t) => t.status === 'NEW' || t.status === 'ACCEPTED');
   const open = ['PAYMENT_PENDING', 'IN_PROGRESS', 'ON_HOLD'].includes(o.state);
 
   return (
@@ -94,10 +96,11 @@ function OrderScreen() {
 
       <div className="grid2" style={{ marginTop: 20 }}>
         <div>
-          <StepActions o={o} current={current} call={call} reload={reload} />
-          <Documents o={o} call={call} reload={reload} />
-          <Drafts o={o} call={call} reload={reload} open={open} />
-          <Tasks o={o} tasks={tasks.data ?? []} call={call} reload={reload} />
+          <CaseLawyer o={o} tasks={tasks.data ?? []} call={call} reload={reload} />
+          <Documents o={o} call={call} />
+          <Drafts o={o} />
+          <Files o={o} call={call} />
+          <Couriers o={o} />
           <Section title="Timeline">
             <ul className="log">
               {[...o.timeline].reverse().map((e, i) => (
@@ -151,6 +154,7 @@ function OrderScreen() {
             reload={reload}
             invoices={[...(invoices.data ?? []).map((x) => ({ id: x.id, no: x.invoiceNo, totalPaise: x.totalPaise, kind: 'invoices' as const })), ...(creditNotes.data ?? []).map((x) => ({ id: x.id, no: x.creditNoteNo, totalPaise: -x.totalPaise, kind: 'credit-notes' as const }))]}
           />
+          {open && !withLawyer ? <CancelOrder o={o} call={call} reload={reload} /> : null}
         </div>
       </div>
     </>
@@ -159,58 +163,22 @@ function OrderScreen() {
 
 const asOptions = (list: readonly string[]) => list.map((r) => [r, r] as const);
 
-function StepActions({ o, current, call, reload }: { o: Order; current?: Order['stages'][number]; call: Call; reload: () => Promise<void> }) {
-  const post = async (path: string, body?: unknown) => {
-    const r = await call(`/admin/orders/${o.id}/${path}`, { method: 'POST', body });
-    await reload();
-    return r;
-  };
-  const open = ['PAYMENT_PENDING', 'IN_PROGRESS', 'ON_HOLD'].includes(o.state);
-  if (!open) return null;
+/** The admin cancels only while nobody has the case; otherwise its lawyer does. */
+function CancelOrder({ o, call, reload }: { o: Order; call: Call; reload: () => Promise<void> }) {
   return (
-    <Section title="Order actions">
-      {o.state === 'IN_PROGRESS' && current ? (
-        <p className="row">
-          <span>
-            Current step: <b>{current.label.en}</b>
-          </span>
-          <ActionButton label="Mark this step done" run={async () => result(await post('advance', { fromStageKey: current.key }))} />
-        </p>
-      ) : null}
-      {o.state === 'ON_HOLD' ? (
-        <p className="row">
-          <span>The order is on hold.</span>
-          <ActionButton label="Resume work" run={async () => result(await post('resume'))} />
-        </p>
-      ) : null}
-      {o.state === 'IN_PROGRESS' ? <HoldForm post={post} /> : null}
-      <CancelForm post={post} />
-      <p className="small mut">The customer gets an SMS/email for each of these. Money already paid is refunded separately (Payments).</p>
+    <Section title="Cancel the order">
+      <CancelForm
+        post={async (path, body) => {
+          const r = await call(`/admin/orders/${o.id}/${path}`, { method: 'POST', body });
+          await reload();
+          return r;
+        }}
+      />
     </Section>
   );
 }
 
 type Post = (path: string, body?: unknown) => Promise<{ ok: boolean; message?: string }>;
-
-function HoldForm({ post }: { post: Post }) {
-  const f = useForm(holdOrderSchema, { reason: '' as (typeof HOLD_REASONS)[number] });
-  return (
-    <form
-      className="inline-form"
-      noValidate
-      onSubmit={f.submit(async (v) => {
-        const r = await post('hold', v);
-        if (!r.ok) f.setError('_form', r.message ?? 'Failed');
-      })}
-    >
-      <SelectField form={f} name="reason" label="Put on hold, reason" placeholder="Choose a reason" options={asOptions(HOLD_REASONS)} />
-      <SubmitButton busy={f.busy} className="btn light sm">
-        Put on hold
-      </SubmitButton>
-      <FormError form={f} />
-    </form>
-  );
-}
 
 function CancelForm({ post }: { post: Post }) {
   const f = useForm(cancelOrderSchema, { reason: '' as (typeof CANCEL_REASONS)[number] });
@@ -241,13 +209,9 @@ function CancelForm({ post }: { post: Post }) {
   );
 }
 
-function Documents({ o, call, reload }: { o: Order; call: Call; reload: () => Promise<void> }) {
+/** To look at only: the case's lawyer checks them. Opening one is recorded in the audit log. */
+function Documents({ o, call }: { o: Order; call: Call }) {
   if (!o.documents.length) return null;
-  const view = async (docId: string) => {
-    const r = await call<{ url: string }>(`/admin/orders/${o.id}/documents/${docId}/download`);
-    if (r.ok) window.open(r.data.url, '_blank', 'noopener');
-    return result(r);
-  };
   return (
     <section id="documents">
       <Section title="Documents">
@@ -268,22 +232,17 @@ function Documents({ o, call, reload }: { o: Order; call: Call; reload: () => Pr
                   )}
                 </div>
                 {u ? (
-                  <div className="row">
-                    <ActionButton label="View" className="btn light sm" run={() => view(u.id)} />
-                    {u.status === 'UNDER_REVIEW' ? (
-                      <ActionButton
-                        label="Verify"
-                        run={async () => {
-                          const r = await call(`/admin/documents/${u.id}/verify`, { method: 'POST' });
-                          await reload();
-                          return result(r);
-                        }}
-                      />
-                    ) : null}
-                  </div>
+                  <ActionButton
+                    label="View"
+                    className="btn light sm"
+                    run={async () => {
+                      const r = await call<{ url: string }>(`/admin/orders/${o.id}/documents/${u.id}/download`);
+                      if (r.ok) window.open(r.data.url, '_blank', 'noopener');
+                      return result(r);
+                    }}
+                  />
                 ) : null}
               </div>
-              {u?.status === 'UNDER_REVIEW' ? <RejectForm uploadId={u.id} what={d.label.en} call={call} reload={reload} /> : null}
             </div>
           );
         })}
@@ -292,25 +251,60 @@ function Documents({ o, call, reload }: { o: Order; call: Call; reload: () => Pr
   );
 }
 
-function RejectForm({ uploadId, what, call, reload }: { uploadId: string; what: string; call: Call; reload: () => Promise<void> }) {
-  const f = useForm(rejectDocumentSchema, { reason: '' });
+/** Papers on their way, as the lawyer or the customer entered them. */
+function Couriers({ o }: { o: Order }) {
+  if (!o.couriers.length) return null;
   return (
-    <form
-      className="inline-form row-form"
-      noValidate
-      aria-label={`Reject ${what}`}
-      onSubmit={f.submit(async (v) => {
-        const r = await call(`/admin/documents/${uploadId}/reject`, { method: 'POST', body: { reason: v.reason.trim() } });
-        if (!r.ok) return f.setError('_form', r.message);
-        await reload();
-      })}
-    >
-      <TextField form={f} name="reason" label="Reason to reject (the customer sees it)" placeholder="e.g. Old name is not readable" maxLength={300} />
-      <SubmitButton busy={f.busy} className="btn ghost sm">
-        Reject
-      </SubmitButton>
-      <FormError form={f} />
-    </form>
+    <Section title="Courier">
+      <ul className="log">
+        {o.couriers.map((c) => (
+          <li key={c.id}>
+            <b>{c.direction === 'TO_CUSTOMER' ? 'To the customer' : 'From the customer'}</b> <Pill v={c.receivedAt ? 'RECEIVED' : 'ON_THE_WAY'} />
+            <br />
+            {c.carrierName} {c.trackingNo ? '· ' : ''}
+            {c.trackUrl ? (
+              <a className="mono" href={c.trackUrl} target="_blank" rel="noopener noreferrer">
+                {c.trackingNo}
+              </a>
+            ) : (
+              <span className="mono">{c.trackingNo}</span>
+            )}
+            <time dateTime={c.sentOn}>
+              {c.trackingNo ? 'Sent' : 'Given'} {day(c.sentOn)}
+              {c.receivedAt && c.trackingNo ? ` · received ${when(c.receivedAt)}` : ''}
+            </time>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+/** What the lawyer made for the customer (the customer downloads the same files). */
+function Files({ o, call }: { o: Order; call: Call }) {
+  return (
+    <Section title="Finished documents">
+      {o.files.map((f) => (
+        <div className="doc-block" key={f.id}>
+          <div className="doc" style={{ gridTemplateColumns: 'minmax(0,1fr) auto' }}>
+            <div>
+              <b>{f.label.en}</b>
+              <small>{when(f.at)}</small>
+            </div>
+            <ActionButton
+              label="Open"
+              className="btn light sm"
+              run={async () => {
+                const r = await call<{ url: string }>(`/admin/orders/${o.id}/files/${f.id}/download`);
+                if (r.ok) window.open(r.data.url, '_blank', 'noopener');
+                return result(r);
+              }}
+            />
+          </div>
+        </div>
+      ))}
+      {!o.files.length ? <p className="empty">The lawyer has not uploaded any yet.</p> : null}
+    </Section>
   );
 }
 
@@ -337,9 +331,8 @@ function PrintDraft({ path, fileName, id }: { path: string; fileName: string; id
   );
 }
 
-function Drafts({ o, call, reload, open }: { o: Order; call: Call; reload: () => Promise<void>; open: boolean }) {
+function Drafts({ o }: { o: Order }) {
   if (!o.drafts.length) return null;
-  const canWrite = open && o.state !== 'PAYMENT_PENDING';
   return (
     <Section title="Drafts">
       {o.drafts.map((d) => (
@@ -352,41 +345,9 @@ function Drafts({ o, call, reload, open }: { o: Order; call: Call; reload: () =>
             <PrintDraft id={d.latest.id} path={`/admin/orders/${o.id}/drafts/${d.latest.id}/pdf`} fileName={`${o.caseNo}-${d.kind}-v${d.latest.version}.pdf`} />
           ) : null}
           {d.latest?.changeRequest ? <p className="alert warn">Customer asked: {d.latest.changeRequest}</p> : null}
-          {canWrite && d.status !== 'APPROVED' ? <DraftForm key={d.latest?.id ?? 'new'} o={o} d={d} call={call} reload={reload} /> : null}
         </div>
       ))}
     </Section>
-  );
-}
-
-const draftForm = createDraftSchema.pick({ body: true });
-
-function DraftForm({ o, d, call, reload }: { o: Order; d: Order['drafts'][number]; call: Call; reload: () => Promise<void> }) {
-  const f = useForm(draftForm, { body: d.latest?.body ?? '' });
-  return (
-    <form
-      noValidate
-      onSubmit={f.submit(async (v) => {
-        const r = await call(`/admin/orders/${o.id}/drafts`, { method: 'POST', body: { kind: d.kind, body: v.body.trim() } });
-        if (!r.ok) return f.setError('_form', r.message);
-        await reload();
-      })}
-    >
-      <TextAreaField
-        form={f}
-        name="body"
-        label={d.latest ? 'New version (the customer reads and approves this)' : 'Draft text (the customer reads and approves this)'}
-        hint="A line starting with “# ” prints as a centred heading; a blank line starts a new paragraph. No mobile numbers or emails."
-        rows={10}
-        maxLength={20_000}
-      />
-      <FormError form={f} />
-      <div className="form-actions">
-        <SubmitButton busy={f.busy} className="btn sm">
-          Send to customer
-        </SubmitButton>
-      </div>
-    </form>
   );
 }
 
@@ -486,198 +447,157 @@ function RefundForm({ paymentId, left, call, reload }: { paymentId: string; left
   );
 }
 
-const WORK = [
-  ['DRAFT', 'Drafting and legal review'],
-  ['NOTARY', 'Notary'],
-  ['STAMP', 'E-stamp'],
-  ['NEWS', 'Newspaper'],
-] as const;
-
 const sendForm = z.object({
-  workType: z.string().min(1, 'Choose the kind of work'),
   lawyerId: z.string().min(1, 'Choose a lawyer'),
   due: z
     .string()
     .min(1, 'Choose when it is due')
     .refine((v) => Date.parse(v) > Date.now(), 'Choose a time in the future'),
-  brief: assignTaskSchema.shape.brief,
+  fee: rupeeText({ min: 0, max: 10_000_000 }),
+  costs: z.string().min(1, 'Choose who pays the costs'),
+  note: z.string(),
 });
 
 interface LawyerPick {
   id: string;
   name: string | null;
   city: string;
-  status: string;
+  workTypes: string[];
   openTasks: number;
   payoutPerTaskPaise: number;
 }
 
-function Tasks({ o, tasks, call, reload }: { o: Order; tasks: Task[]; call: Call; reload: () => Promise<void> }) {
-  const active = o.state === 'IN_PROGRESS' || o.state === 'ON_HOLD';
+const TASK_TEXT: Record<string, string> = {
+  NEW: 'Waiting for the lawyer to accept',
+  ACCEPTED: 'The lawyer is working on it',
+  DECLINED: 'Declined',
+  SUBMITTED: 'Order closed: fee to approve',
+  APPROVED: 'Fee approved',
+  CANCELLED: 'Taken back, no fee',
+};
+
+/** Who handles the order. One lawyer from start to end; the admin gives it, takes it back, approves the fee. */
+function CaseLawyer({ o, tasks, call, reload }: { o: Order; tasks: Task[]; call: Call; reload: () => Promise<void> }) {
+  const now = tasks.find((t) => ['NEW', 'ACCEPTED', 'SUBMITTED', 'APPROVED'].includes(t.status));
+  const past = tasks.filter((t) => t !== now);
+  const canGive = ['IN_PROGRESS', 'ON_HOLD'].includes(o.state) && !now;
+  const post = (path: string) => async () => {
+    const r = await call(`/admin/tasks/${path}`, { method: 'POST' });
+    await reload();
+    return result(r);
+  };
   return (
-    <Section title="Lawyer work">
-      {tasks.length ? (
-        <table className="stack">
-          <thead>
-            <tr>
-              <th scope="col">Work</th>
-              <th scope="col">Lawyer</th>
-              <th scope="col">Status</th>
-              <th scope="col">Due</th>
-              <th scope="col">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {tasks.map((t) => (
-              <tr key={t.id}>
-                <td data-l="Work">
-                  {t.workType} · {rupees(t.payoutPaise)}
-                </td>
-                <td data-l="Lawyer">
-                  {t.lawyer.name} <span className="small mut">{t.lawyer.city}</span>
-                </td>
-                <td data-l="Status">
-                  <Pill v={t.status} />
-                  {t.declineReason ? <span className="small"> {t.declineReason}</span> : null}
-                  {t.returnReason ? <span className="small"> returned: {t.returnReason}</span> : null}
-                </td>
-                <td data-l="Due">{day(t.dueAt)}</td>
-                <td data-l="Actions">
-                  <div className="row">
-                    {t.status === 'SUBMITTED' ? (
-                      <>
-                        <ActionButton
-                          label="Open file"
-                          className="btn light sm"
-                          run={async () => {
-                            const r = await call<{ url: string }>(`/admin/tasks/${t.id}/result/download`);
-                            if (r.ok) window.open(r.data.url, '_blank', 'noopener');
-                            return result(r);
-                          }}
-                        />
-                        <ActionButton
-                          label="Approve"
-                          run={async () => {
-                            const r = await call(`/admin/tasks/${t.id}/approve`, { method: 'POST' });
-                            await reload();
-                            return result(r);
-                          }}
-                        />
-                      </>
-                    ) : null}
-                    {['NEW', 'ACCEPTED', 'SUBMITTED', 'REJECTED'].includes(t.status) ? (
-                      <ActionButton
-                        label="Cancel"
-                        confirm={{ title: `Cancel this ${t.workType.toLowerCase()} work?`, text: `${t.lawyer.name ?? 'The lawyer'} is told the work is no longer needed.`, confirmLabel: 'Yes, cancel the work', tone: 'danger' }}
-                        className="btn ghost sm"
-                        run={async () => {
-                          const r = await call(`/admin/tasks/${t.id}/cancel`, { method: 'POST' });
-                          await reload();
-                          return result(r);
-                        }}
-                      />
-                    ) : null}
-                  </div>
-                  {t.status === 'SUBMITTED' ? <ReturnForm taskId={t.id} call={call} reload={reload} /> : null}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : (
-        <p className="empty">No work sent yet.</p>
-      )}
-      {active ? <SendWork o={o} call={call} reload={reload} /> : null}
+    <Section title="Lawyer">
+      {now ? (
+        <>
+          <p>
+            <b>{now.lawyer.name}</b> <span className="mut">{now.lawyer.city}</span>
+          </p>
+          <dl className="kv">
+            <dt>Status</dt>
+            <dd>{TASK_TEXT[now.status] ?? now.status}</dd>
+            <dt>Due</dt>
+            <dd className={now.status !== 'APPROVED' && now.status !== 'SUBMITTED' && new Date(now.dueAt).getTime() < Date.now() ? 'late' : undefined}>{day(now.dueAt)}</dd>
+            <dt>Fee</dt>
+            <dd>{rupees(now.payoutPaise)}</dd>
+            <dt>Costs</dt>
+            <dd>{now.costs === 'INCLUDED' ? 'Included in the fee' : now.costs === 'SEPARATE' ? 'Paid back against receipts' : 'Not agreed'}</dd>
+          </dl>
+          <div className="row" style={{ marginTop: 12 }}>
+            {now.status === 'SUBMITTED' ? (
+              <>
+                <ActionButton label={`Approve ${rupees(now.payoutPaise)}`} run={post(`${now.id}/approve`)} />
+                <ActionButton
+                  label="No fee"
+                  className="btn ghost sm"
+                  confirm={{ title: 'Pay no fee for this case?', text: `${now.lawyer.name ?? 'The lawyer'} gets nothing for it and is told by email. This cannot be undone.`, confirmLabel: 'Yes, no fee', tone: 'danger' }}
+                  run={post(`${now.id}/cancel`)}
+                />
+              </>
+            ) : null}
+            {now.status === 'NEW' || now.status === 'ACCEPTED' ? (
+              <ActionButton
+                label="Take the case back"
+                className="btn ghost sm"
+                confirm={{ title: 'Take this case back?', text: `${now.lawyer.name ?? 'The lawyer'} loses access at once, is told by email and gets no fee. You can then give the order to another lawyer.`, confirmLabel: 'Yes, take it back', tone: 'danger' }}
+                run={post(`${now.id}/cancel`)}
+              />
+            ) : null}
+          </div>
+          {now.status === 'ACCEPTED' ? <p className="small mut">The lawyer checks the documents, writes the drafts and moves the steps. You refund money and approve the fee.</p> : null}
+        </>
+      ) : null}
+      {canGive ? <GiveCase o={o} call={call} reload={reload} /> : null}
+      {!now && !canGive ? <p className="empty">{o.state === 'PAYMENT_PENDING' ? 'The order can go to a lawyer once the customer has paid.' : 'No lawyer worked on this order.'}</p> : null}
+      {past.length ? (
+        <ul className="log">
+          {past.map((t) => (
+            <li key={t.id}>
+              {t.lawyer.name}: {TASK_TEXT[t.status] ?? t.status}
+              {t.declineReason ? ` (${t.declineReason.replace(/_/g, ' ').toLowerCase()})` : ''}
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </Section>
   );
 }
 
-function ReturnForm({ taskId, call, reload }: { taskId: string; call: Call; reload: () => Promise<void> }) {
-  const f = useForm(returnTaskSchema, { reason: '' as (typeof TASK_RETURN_REASONS)[number] });
-  return (
-    <form
-      className="inline-form row-form"
-      noValidate
-      onSubmit={f.submit(async (v) => {
-        const r = await call(`/admin/tasks/${taskId}/return`, { method: 'POST', body: v });
-        if (!r.ok) return f.setError('_form', r.message);
-        await reload();
-      })}
-    >
-      <SelectField form={f} name="reason" label="Return to the lawyer, reason" placeholder="Choose a reason" options={asOptions(TASK_RETURN_REASONS)} />
-      <SubmitButton busy={f.busy} className="btn ghost sm">
-        Return
-      </SubmitButton>
-      <FormError form={f} />
-    </form>
-  );
-}
+const EMPTY_SEND = { lawyerId: '', due: '', fee: '', costs: '', note: '' };
 
-const EMPTY_SEND = { workType: '', lawyerId: '', due: '', brief: '' };
-
-function SendWork({ o, call, reload }: { o: Order; call: Call; reload: () => Promise<void> }) {
+function GiveCase({ o, call, reload }: { o: Order; call: Call; reload: () => Promise<void> }) {
   const f = useForm(sendForm, EMPTY_SEND);
-  const [lawyers, setLawyers] = useState<LawyerPick[] | null>(null);
-  const [sent, setSent] = useState('');
-  const workType = f.values.workType;
-
-  // the lawyer list follows the kind of work
-  useEffect(() => {
-    setLawyers(null);
-    if (!workType) return;
-    let live = true;
-    void call<{ items: LawyerPick[] }>(`/admin/lawyers?workType=${workType}&limit=50`).then((r) => {
-      if (live) setLawyers(r.ok ? r.data.items.filter((l) => l.status === 'ACTIVE') : []);
-    });
-    return () => {
-      live = false;
-    };
-  }, [workType, call]);
-
+  const lawyers = useLoad<{ items: LawyerPick[] }>('/admin/lawyers?status=ACTIVE&limit=200');
+  const list = lawyers.data?.items;
   const chosen = f.values.lawyerId;
-  const stale = Boolean(chosen && lawyers && !lawyers.some((l) => l.id === chosen));
+
+  // the fee starts at the chosen lawyer's usual one
   useEffect(() => {
-    if (stale) f.set('lawyerId', '');
-  }, [stale, f]);
+    const l = list?.find((x) => x.id === chosen);
+    if (l) f.set('fee', String(l.payoutPerTaskPaise / 100));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when another lawyer is chosen
+  }, [chosen, list]);
 
   return (
     <form
       noValidate
       onSubmit={f.submit(async (v) => {
-        setSent('');
-        const body = assignTaskSchema.safeParse({ lawyerId: v.lawyerId, workType: v.workType, dueAt: new Date(v.due).toISOString(), brief: v.brief.trim() });
-        if (!body.success) return f.setError('_form', body.error.issues[0]?.message ?? 'Please check the form');
+        const body = assignTaskSchema.safeParse({ lawyerId: v.lawyerId, dueAt: new Date(v.due).toISOString(), payoutPaise: rupeesToPaise(v.fee), costs: v.costs, ...(v.note.trim() && { note: v.note.trim() }) });
+        if (!body.success) return f.setError(body.error.issues[0]?.path[0] === 'note' ? 'note' : '_form', body.error.issues[0]?.message ?? 'Please check the form');
         const r = await call(`/admin/orders/${o.id}/tasks`, { method: 'POST', body: body.data });
         if (!r.ok) return f.setError('_form', r.message);
-        f.reset(EMPTY_SEND);
-        setSent('Sent. The lawyer gets an email and sees it under My cases.');
         await reload();
       })}
     >
-      <h3 className="form-sub">Send work to a lawyer</h3>
+      <p className="mut">Choose who handles this order. They do all the work on it, from checking documents to the last step.</p>
+      <SelectField
+        form={f}
+        name="lawyerId"
+        label="Lawyer"
+        placeholder={!list ? 'Loading…' : list.length ? 'Choose…' : 'No active lawyer: add one under Lawyers'}
+        options={(list ?? []).map((l) => [l.id, `${l.name} · ${l.city} · ${l.openTasks} open · ${l.workTypes.join(', ').toLowerCase()}`] as const)}
+      />
       <div className="form-grid">
-        <SelectField form={f} name="workType" label="Work type" placeholder="Choose…" options={WORK} />
-        <SelectField
-          form={f}
-          name="lawyerId"
-          label="Lawyer"
-          placeholder={!workType ? 'Choose the work type first' : !lawyers ? 'Loading…' : lawyers.length ? 'Choose…' : 'No active lawyer for this work'}
-          options={(lawyers ?? []).map((l) => [l.id, `${l.name} · ${l.city} · ${l.openTasks} open · ${rupees(l.payoutPerTaskPaise)}`] as const)}
-        />
         <TextField form={f} name="due" label="Due" type="datetime-local" />
+        <TextField form={f} name="fee" label="Fee for the case (₹)" inputMode="decimal" />
       </div>
-      <TextAreaField form={f} name="brief" label="Brief" hint="What to do, with the minimum case details. Never a mobile number, email or address." rows={5} maxLength={4000} />
+      <SelectField
+        form={f}
+        name="costs"
+        label="Notary, stamp paper, newspaper, Gazette fee and courier costs"
+        placeholder="Choose…"
+        options={[
+          ['INCLUDED', 'Included in the fee: the lawyer pays them'],
+          ['SEPARATE', 'Not included: we pay them back against receipts'],
+        ]}
+      />
+      <TextAreaField form={f} name="note" label="Note for the lawyer (optional)" hint="Never a mobile number, email or address." rows={3} maxLength={2000} />
       <FormError form={f} />
       <div className="form-actions">
         <SubmitButton busy={f.busy} className="btn sm">
-          Send case
+          Give the case
         </SubmitButton>
       </div>
-      {sent ? (
-        <p className="alert ok" role="status">
-          {sent}
-        </p>
-      ) : null}
     </form>
   );
 }

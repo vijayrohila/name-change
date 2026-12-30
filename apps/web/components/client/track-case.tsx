@@ -53,7 +53,7 @@ export function TrackCase({ t, x }: { t: Dictionary; x: TrackText }) {
         <label className="f" htmlFor="case-no">
           {x.caseLabel}
         </label>
-        <input id="case-no" inputMode="text" autoComplete="off" maxLength={20} value={caseNo} onChange={(e) => setCaseNo(e.target.value)} aria-invalid={Boolean(error)} aria-describedby={error ? 'case-err' : undefined} />
+        <input type="text" id="case-no" inputMode="text" autoComplete="off" maxLength={20} value={caseNo} onChange={(e) => setCaseNo(e.target.value)} aria-invalid={Boolean(error)} aria-describedby={error ? 'case-err' : undefined} />
         <button className="btn" type="submit" disabled={busy || !caseNo.trim()} style={{ marginTop: 10 }}>
           {busy ? <span className="spinner" aria-hidden /> : null} {x.open}
         </button>

@@ -126,7 +126,7 @@ export function LawyerForm({ lawyer }: { lawyer?: LawyerProfile }) {
           <TextField form={f} name="city" label="City" maxLength={60} />
           <TextField form={f} name="barCouncilNo" label="Bar Council no." maxLength={40} />
           <TextField form={f} name="notaryRegNo" label="Notary registration no." hint="Needed for notary work." maxLength={40} />
-          <TextField form={f} name="rate" label="Payout per task (₹)" inputMode="decimal" hint={editing ? 'Applies to work sent from now on.' : undefined} />
+          <TextField form={f} name="rate" label="Usual fee per case (₹)" inputMode="decimal" hint={editing ? 'Applies to cases given from now on.' : undefined} />
         </div>
         <CheckGroupField form={f} name="workTypes" label="Work they handle" options={WORK_TYPES} />
       </Section>

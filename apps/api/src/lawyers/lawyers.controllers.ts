@@ -1,10 +1,6 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Res } from '@nestjs/common';
-import type { FastifyReply } from 'fastify';
-import { sendPdf } from '../orders/draft-pdf.js';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import {
-  draftPdfQuerySchema,
-  type DraftPdfQuery,
   assignTaskSchema,
   createPayoutSchema,
   declineTaskSchema,
@@ -15,9 +11,6 @@ import {
   updateLawyerSchema,
   resetLawyerPasswordSchema,
   payoutListQuerySchema,
-  returnTaskSchema,
-  uploadCompleteSchema,
-  uploadIntentSchema,
   uuidSchema,
   type AssignTask,
   type CreatePayout,
@@ -29,9 +22,6 @@ import {
   type UpdateLawyer,
   type ResetLawyerPassword,
   type PayoutListQuery,
-  type ReturnTask,
-  type UploadComplete,
-  type UploadIntent,
 } from '@naamsaathi/shared';
 import { CurrentUser, Roles, type AuthUser } from '../auth/decorators.js';
 import { LawyersService } from './lawyers.service.js';
@@ -40,7 +30,6 @@ import { TasksService } from './tasks.service.js';
 
 const id = { schema: uuidSchema };
 const TEN_MINUTES = 10 * 60_000;
-const resultUploadSchema = uploadIntentSchema.omit({ docTypeKey: true });
 
 /** Admin: lawyers, the work sent to them, and their payouts. */
 @Roles('ADMIN')
@@ -113,21 +102,10 @@ export class AdminLawyersController {
     return this.tasks.listForOrder(orderId);
   }
 
-  @Get('tasks/:taskId/result/download')
-  result(@CurrentUser() user: AuthUser, @Param('taskId', id) taskId: string) {
-    return this.tasks.resultDownload(user, taskId);
-  }
-
   @Post('tasks/:taskId/approve')
   @HttpCode(200)
   approve(@CurrentUser() user: AuthUser, @Param('taskId', id) taskId: string) {
     return this.tasks.approve(user, taskId);
-  }
-
-  @Post('tasks/:taskId/return')
-  @HttpCode(200)
-  returnTask(@CurrentUser() user: AuthUser, @Param('taskId', id) taskId: string, @Body({ schema: returnTaskSchema }) body: ReturnTask) {
-    return this.tasks.returnToLawyer(user, taskId, body.reason);
   }
 
   @Post('tasks/:taskId/cancel')
@@ -189,37 +167,6 @@ export class LawyerPanelController {
   @HttpCode(200)
   decline(@CurrentUser() user: AuthUser, @Param('taskId', id) taskId: string, @Body({ schema: declineTaskSchema }) body: DeclineTask) {
     return this.tasks.decline(user.id, taskId, body.reason);
-  }
-
-  @Throttle({ default: { limit: 30, ttl: TEN_MINUTES } })
-  @Post('tasks/:taskId/result/upload-url')
-  @HttpCode(200)
-  uploadUrl(@CurrentUser() user: AuthUser, @Param('taskId', id) taskId: string, @Body({ schema: resultUploadSchema }) body: Omit<UploadIntent, 'docTypeKey'>) {
-    return this.tasks.createResultUpload(user.id, taskId, body);
-  }
-
-  @Throttle({ default: { limit: 30, ttl: TEN_MINUTES } })
-  @Post('tasks/:taskId/result')
-  @HttpCode(200)
-  submit(@CurrentUser() user: AuthUser, @Param('taskId', id) taskId: string, @Body({ schema: uploadCompleteSchema }) body: UploadComplete) {
-    return this.tasks.submitResult(user.id, taskId, body.uploadToken);
-  }
-
-  /** An approved draft of the case, print-ready (optionally leaving room for the e-stamp header). */
-  @Get('tasks/:taskId/drafts/:draftId/pdf')
-  async draftPdf(
-    @CurrentUser() user: AuthUser,
-    @Param('taskId', id) taskId: string,
-    @Param('draftId', id) draftId: string,
-    @Query({ schema: draftPdfQuerySchema }) q: DraftPdfQuery,
-    @Res() reply: FastifyReply,
-  ) {
-    sendPdf(reply, await this.tasks.draftPdf(user.id, taskId, draftId, q.topSpaceMm));
-  }
-
-  @Get('tasks/:taskId/result/download')
-  result(@CurrentUser() user: AuthUser, @Param('taskId', id) taskId: string) {
-    return this.tasks.resultDownload(user, taskId);
   }
 
   @Get('payouts')

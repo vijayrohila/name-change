@@ -14,6 +14,7 @@ export const day = (iso: string | null | undefined) => (iso ? new Intl.DateTimeF
 const TONE: Record<string, string> = {
   VERIFIED: 'ok', APPROVED: 'ok', COMPLETED: 'ok', CAPTURED: 'ok', PAID: 'ok', CLOSED: 'ok', ACTIVE: 'ok', PROCESSED: 'ok', OK: 'ok', REPAIRED: 'ok',
   REJECTED: 'bad', CANCELLED: 'bad', FAILED: 'bad', DECLINED: 'bad', INACTIVE: 'bad', REFUNDED: 'bad', ISSUES: 'bad', NOT_REPAIRED: 'bad',
+  RECEIVED: 'ok', ON_THE_WAY: 'warn',
   UNDER_REVIEW: 'warn', ON_HOLD: 'warn', SUBMITTED: 'warn', PENDING: 'warn', OPEN: 'warn', RUNNING: 'warn', SKIPPED: '', IN_PROGRESS: 'cor', PAYMENT_PENDING: 'cor', NEW: 'cor', AWAITING_APPROVAL: 'cor',
 };
 export const Pill = ({ v }: { v: string }) => <span className={`pill ${TONE[v] ?? ''}`}>{v.replace(/_/g, ' ').toLowerCase()}</span>;

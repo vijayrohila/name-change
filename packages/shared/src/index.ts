@@ -20,7 +20,7 @@ export type LawyerWorkType = (typeof LAWYER_WORK_TYPES)[number];
 export const LANGUAGES = ['EN', 'HI'] as const;
 
 /** Version of the privacy notice shown with the consent box. Bump it when the notice text changes. */
-export const PRIVACY_NOTICE_VERSION = '2026-12-v2'; // v2: SMS by AWS, WhatsApp by Meta
+export const PRIVACY_NOTICE_VERSION = '2026-12-v3'; // v2: SMS by AWS, WhatsApp by Meta; v3: one advocate handles the case and checks the documents
 
 // ───────────── Auth request bodies (strict: unknown keys are rejected) ─────────────
 
@@ -71,6 +71,8 @@ export type PageQuery = z.infer<typeof pageQuerySchema>;
 export const adminOrderListQuerySchema = z.strictObject({
   ...pageQuerySchema.shape,
   state: z.enum(ORDER_STATES).optional(),
+  /** what waits for the admin: a paid order without a lawyer, a cancelled one with money to give back, a closed one whose lawyer's fee is not approved */
+  needs: z.enum(['lawyer', 'refund', 'fee']).optional(),
   /** a case number (NS-1001), or the customer's exact mobile or email (matched by blind index) */
   q: z.string().trim().min(1).max(254).optional(),
 });

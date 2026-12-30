@@ -32,7 +32,7 @@ Status: flow only. Do not write code yet.
   - **e-Stamp purchase**: buying e-stamp paper (from SHCIL centres, banks or authorised vendors) for the client.
   - **Newspaper ad booking**: booking the name change ad with a newspaper or ad agency.
 
-Courier work is arranged by the admin outside the system (courier API in Phase 2).
+Courier work is arranged by the case's lawyer (or the customer sends the originals); the company and tracking number are entered by hand and shown to the customer, lawyer and admin. A courier API (automatic status) is Phase 2.
 
 ### 2a. Logins and panels
 
@@ -184,7 +184,9 @@ Data model impact: `cases` becomes `orders` with a `service_id`. Each service st
 
 ---
 
-## 8. Admin / Ops panel
+## 8. Admin and lawyer panels
+
+**Decided 30 Dec 2026:** the admin does not work on orders. The admin gives each paid order to one lawyer (due date + fee), can take it back and give it to another, makes refunds, and approves the lawyer's fee when the order closes. The lawyer accepts, then verifies / rejects documents, writes drafts, marks steps done, holds, resumes or cancels. An order nobody has can be cancelled by the admin. Where this document says "Ops" for work on a case, read "the case's lawyer".
 
 - **Case list**: filter by status, plan, state, case manager, delay (no status change for X days → flag in red).
 - **Case detail**: customer info, documents (view / verify / reject with reason), drafts (upload / edit), status changer, internal notes, timeline, payments.

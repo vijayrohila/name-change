@@ -1,10 +1,11 @@
-import { CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../core/prisma.service.js';
 import type { Role } from '@naamsaathi/shared';
 import type { FastifyRequest } from 'fastify';
-import { ACCESS_COOKIE } from './cookies.js';
+import { ENV, type Env } from '../config/env.js';
+import { appOf, readToken } from './cookies.js';
 import { ALLOW_PENDING_PASSWORD, IS_PUBLIC, ROLES, type AuthUser } from './decorators.js';
 import { JWT_AUDIENCE, JWT_ISSUER, type AccessPayload } from './session.service.js';
 
@@ -12,6 +13,8 @@ import { JWT_AUDIENCE, JWT_ISSUER, type AccessPayload } from './session.service.
  * Global guard (docs/STANDARDS.md 1.3):
  * - @Public routes pass;
  * - everything else needs a valid access cookie AND a matching @Roles entry (deny by default);
+ * - each app only reaches its own role's routes with its own cookie: a page of the lawyer panel can
+ *   never act with the admin login of the same browser;
  * - a staff member who must replace the password someone else gave them can only reach the routes
  *   marked @AllowPendingPasswordChange until they do;
  * - the token's session must still be open and its user active: logout, a password change, an
@@ -28,6 +31,7 @@ export class AuthGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly jwt: JwtService,
     private readonly prisma: PrismaService,
+    @Inject(ENV) private readonly env: Env,
   ) {}
 
   private async sessionOpen(sid: string, userId: string): Promise<boolean> {
@@ -46,7 +50,10 @@ export class AuthGuard implements CanActivate {
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets)) return true;
 
     const req = ctx.switchToHttp().getRequest<FastifyRequest & { user?: AuthUser }>();
-    const token = req.cookies?.[ACCESS_COOKIE];
+    const allowed = this.reflector.getAllAndOverride<Role[] | undefined>(ROLES, targets) ?? [];
+    const app = appOf(req, this.env);
+    if (app && !allowed.includes(app)) throw new ForbiddenException();
+    const token = readToken(req, 'access', app, allowed);
     if (!token) throw new UnauthorizedException();
 
     let payload: AccessPayload;
@@ -56,8 +63,7 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException();
     }
 
-    const allowed = this.reflector.getAllAndOverride<Role[] | undefined>(ROLES, targets);
-    if (!allowed?.length || !allowed.includes(payload.role)) throw new ForbiddenException();
+    if (!allowed.includes(payload.role)) throw new ForbiddenException();
     if (!(await this.sessionOpen(payload.sid, payload.sub))) throw new UnauthorizedException();
 
     if (payload.pwc && !this.reflector.getAllAndOverride<boolean>(ALLOW_PENDING_PASSWORD, targets)) {

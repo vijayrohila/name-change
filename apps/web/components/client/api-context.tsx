@@ -18,7 +18,7 @@ export type ApiResult<T> =
 // so it would log a CSP violation on every page. Jitless mode skips that attempt.
 zodConfig({ jitless: true });
 
-type Call = <T>(path: string, init?: { method?: 'GET' | 'POST' | 'PATCH'; body?: unknown }) => Promise<ApiResult<T>>;
+type Call = <T>(path: string, init?: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown }) => Promise<ApiResult<T>>;
 
 const Ctx = createContext<{ call: Call; apiBase: string; lang: Lang } | null>(null);
 

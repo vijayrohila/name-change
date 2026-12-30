@@ -2,7 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { OtpService } from '../src/auth/otp.service.js';
 import { seedCatalogue } from '../src/catalogue/seed.js';
-import { adminLogin, customerLogin, staffLogin, startHarness, type Harness } from './harness.js';
+import { adminLogin, caseLawyer, customerLogin, staffLogin, startHarness, type Harness } from './harness.js';
 
 let h: Harness;
 let otp: OtpService;
@@ -78,11 +78,13 @@ describe('lawyers never get contact details', () => {
     const priya = await customerLogin(h, '9000000005');
     const order = (await h.call('POST', '/api/customer/orders', { cookie: priya, body: { serviceId: 'gazette', planCode: 'basic', caseType: 'adult', stateCode: 'DL', answers: { oldName: 'Priya Kumari', newName: 'Priya Sharma' } } })).json();
     await h.db.order.update({ where: { id: order.id }, data: { state: 'IN_PROGRESS' } });
+    const lawyer = await caseLawyer(h, admin.id);
+    await lawyer.give(order.id);
     for (const body of ['I, PRIYA KUMARI, can be reached on 98765 43210 for this affidavit.', 'I, PRIYA KUMARI, email priya@example.com, affirm as follows.']) {
-      const r = await h.call('POST', `/api/admin/orders/${order.id}/drafts`, { cookie: admin.cookie, body: { kind: 'affidavit', body } });
+      const r = await h.call('POST', `/api/lawyer/orders/${order.id}/drafts`, { cookie: lawyer.cookie, body: { kind: 'affidavit', body } });
       expect(r.statusCode, body).toBe(400);
     }
-    expect((await h.call('POST', `/api/admin/orders/${order.id}/drafts`, { cookie: admin.cookie, body: { kind: 'affidavit', body: 'I, PRIYA KUMARI, resident of Lucknow, affirm that I have changed my name.' } })).statusCode).toBe(201);
+    expect((await h.call('POST', `/api/lawyer/orders/${order.id}/drafts`, { cookie: lawyer.cookie, body: { kind: 'affidavit', body: 'I, PRIYA KUMARI, resident of Lucknow, affirm that I have changed my name.' } })).statusCode).toBe(201);
   });
 });
 

@@ -182,6 +182,8 @@ export class PrivacyService {
           createdAt: true,
           documents: { orderBy: [{ docTypeKey: 'asc' }, { revision: 'asc' }], select: { docTypeKey: true, revision: true, status: true, originalNameEnc: true, createdAt: true } },
           drafts: { orderBy: [{ kind: 'asc' }, { version: 'asc' }], select: { kind: true, version: true, status: true, bodyEnc: true } },
+          files: { orderBy: { createdAt: 'asc' }, select: { kind: true, createdAt: true } },
+          couriers: { orderBy: { createdAt: 'asc' }, select: { direction: true, carrier: true, carrierName: true, trackingNo: true, sentOn: true, receivedAt: true } },
           payments: { where: { status: { not: 'CREATED' } }, select: { kind: true, status: true, amountPaise: true, refundedPaise: true, method: true, createdAt: true } },
         },
       }),
@@ -215,6 +217,8 @@ export class PrivacyService {
         createdAt: o.createdAt,
         documents: o.documents.map(({ originalNameEnc, ...d }) => ({ ...d, fileName: this.crypto.decryptString(originalNameEnc, AAD.documentName) })),
         drafts: o.drafts.map(({ bodyEnc, ...d }) => ({ ...d, body: dec(bodyEnc, AAD.draftBody) })),
+        finishedPapers: o.files,
+        couriers: o.couriers,
         payments: o.payments,
       })),
       consents,
@@ -299,6 +303,8 @@ export class PrivacyService {
       });
       // Files go with the next retention run (S3 delete + row delete).
       const docs = await tx.document.updateMany({ where: { order: { customerId } }, data: { originalNameEnc: erased(AAD.documentName), rejectReasonEnc: null, deleteAfter: now } });
+      await tx.orderFile.updateMany({ where: { order: { customerId } }, data: { deleteAfter: now } });
+      await tx.orderCourier.deleteMany({ where: { order: { customerId } } }); // a tracking number leads to the address
       await tx.draft.updateMany({ where: { order: { customerId } }, data: { bodyEnc: null, changeRequestEnc: null } });
       await tx.lawyerTask.updateMany({ where: { order: { customerId } }, data: { briefEnc: erased(AAD.taskBrief) } });
       await tx.consent.updateMany({ where: { userId: customerId }, data: { ipEnc: null, userAgentEnc: null } });
