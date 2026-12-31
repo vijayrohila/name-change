@@ -138,6 +138,21 @@ describe('withdrawing consent to processing', () => {
     expect((await me('/consents/processing/withdraw', 'POST')).json().code).toBe('NO_ACTIVE_CONSENT');
   });
 
+  it('takes no new document, address or courier details; an upload begun before is refused too', async () => {
+    const post = (path: string, body: object) => h.call('POST', `/api/customer/orders/${paid}/${path}`, { cookie: priya, body });
+    const intent = { docTypeKey: 'photos', fileName: 'p.jpg', mimeType: 'image/jpeg', sizeBytes: 6 };
+    expect((await post('documents/upload-url', intent)).json().code).toBe('CONSENT_REQUIRED');
+    expect((await post('delivery', { name: 'Priya Sharma', line1: '12 Park Street', city: 'New Delhi', stateCode: 'DL', pincode: '110001' })).json().code).toBe('CONSENT_REQUIRED');
+
+    // a link taken while consent was there cannot be used after it is withdrawn
+    await me('/consents/processing', 'POST', { processing: true, noticeVersion: PRIVACY_NOTICE_VERSION });
+    const begun = (await post('documents/upload-url', intent)).json();
+    h.storage.browserUpload(begun.upload as PresignedUpload, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9, 9]));
+    await me('/consents/processing/withdraw', 'POST');
+    expect((await post('documents', { uploadToken: begun.uploadToken })).json().code).toBe('CONSENT_REQUIRED');
+    expect(await h.db.document.count({ where: { orderId: paid } })).toBe(0);
+  });
+
   it('consent can be given again', async () => {
     expect((await me('/consents/processing', 'POST', { processing: true, noticeVersion: PRIVACY_NOTICE_VERSION })).json()).toEqual({ processing: true });
   });

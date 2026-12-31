@@ -14,6 +14,7 @@ import { CatalogueService } from '../catalogue/catalogue.service.js';
 import { AAD, AAD_ROW, CryptoService } from '../core/crypto.service.js';
 import { PrismaService } from '../core/prisma.service.js';
 import { NotificationService } from '../messaging/notification.service.js';
+import { consented } from '../orders/case-access.js';
 import { decodeCursor, encodeCursor } from '../portals/cursor.js';
 import { DASHBOARD_DAYS, istMidnight } from '../portals/dashboard.js';
 
@@ -207,12 +208,15 @@ export class TasksService {
             service: { select: { nameEn: true, nameHi: true } },
             // how much is already in, never the files themselves
             documents: { where: { status: { not: 'SUPERSEDED' } }, select: { docTypeKey: true, status: true } },
+            customer: { select: { consents: { where: consented.customer.consents.some, select: { id: true }, take: 1 } } },
           },
         },
       },
     });
     if (!t) throw notFound();
     const open = OPEN.includes(t.status);
+    // a closed case keeps its outline; an open one shows nothing to work from without consent
+    const consentWithdrawn = open && !t.order.customer.consents.length;
     const config = (await this.catalogue.get(t.order.serviceId, { includeInactive: true }))?.config;
     return {
       id: t.id,
@@ -224,11 +228,12 @@ export class TasksService {
       status: t.status,
       givenAt: t.createdAt,
       /** what the work is, to decide on before accepting */
-      offer: t.status === 'NEW' && config ? this.offer(config, t.order) : null,
+      offer: t.status === 'NEW' && config && !consentWithdrawn ? this.offer(config, t.order) : null,
       /** set while the lawyer may work on the order */
-      orderId: t.status === 'ACCEPTED' ? t.orderId : null,
+      orderId: t.status === 'ACCEPTED' && !consentWithdrawn ? t.orderId : null,
+      consentWithdrawn,
       // the note only while the case is open; a declined, taken back or finished one keeps its outline
-      note: open ? this.crypto.decryptString(t.briefEnc, AAD.taskBrief) || null : null,
+      note: open && !consentWithdrawn ? this.crypto.decryptString(t.briefEnc, AAD.taskBrief) || null : null,
       dueAt: t.dueAt,
       payoutPaise: t.payoutPaise,
       costs: t.costs,

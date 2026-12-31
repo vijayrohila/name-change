@@ -15,7 +15,7 @@ import { NotificationService } from '../messaging/notification.service.js';
 import { EXTENSION } from '../storage/file-type.js';
 import { ObjectStorage } from '../storage/object-storage.js';
 import { UploadFlow } from '../storage/upload-flow.js';
-import { caseOf, tellCaseLawyer } from './case-access.js';
+import { assertConsent, caseOf, tellCaseLawyer } from './case-access.js';
 import { advanceIfReady, backToDocumentsIfNeeded, lockOrder, type Tx } from './progress.js';
 
 /** Download links (docs/STANDARDS.md 1.1: at most 5 minutes). */
@@ -51,6 +51,7 @@ export class DocumentsService {
   async createUpload(customerId: string, orderId: string, body: UploadIntent) {
     const { service, order } = await this.ownedOpenOrder(customerId, orderId);
     this.checklistItem(service, order.caseType, body.docTypeKey);
+    await assertConsent(this.prisma.db, customerId);
     await this.assertCanUpload(this.prisma.db, orderId, body.docTypeKey);
 
     return this.uploads.begin({ scope: 'doc', refId: orderId, userId: customerId, key: body.docTypeKey, mimeType: body.mimeType, fileName: body.fileName });
@@ -60,11 +61,13 @@ export class DocumentsService {
     const t = this.uploads.open(uploadToken, { scope: 'doc', refId: orderId, userId: customerId });
     const { service, order } = await this.ownedOpenOrder(customerId, orderId);
     this.checklistItem(service, order.caseType, t.k);
+    await assertConsent(this.prisma.db, customerId); // before the file is kept
     const file = await this.uploads.receive(t);
 
     try {
       const { old, ...doc } = await this.prisma.db.$transaction(async (tx) => {
         await lockOrder(tx, orderId);
+        await assertConsent(tx, customerId); // it may have been withdrawn meanwhile
         const fresh = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { state: true } });
         if (!isOpen(fresh.state)) throw new ConflictException({ code: 'ORDER_CLOSED', message: 'This order no longer accepts documents.' });
         const revision = await this.assertCanUpload(tx, orderId, t.k);

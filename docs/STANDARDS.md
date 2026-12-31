@@ -19,6 +19,7 @@ Owner's requirement (24 Dec 2026): full security, customer data encrypted, every
 | Secrets | Only in `.env` on the server / AWS SSM. Never in git, never in logs, never sent to the browser. |
 
 ### 1.2 Login and sessions
+- Login and signup bodies (mobile, email, password, codes) are **encrypted by the app** before they are sent, on top of HTTPS (`packages/shared/src/sealed.ts`); the API refuses them in plain text. A new route that takes a password or a code goes into `SEALED_PATHS`.
 - Customers: mobile OTP. The OTP is 6 digits, **stored hashed**, expires in 5 minutes, allows max 5 tries, has a 30-second resend cooldown, and is rate-limited per phone and per IP.
 - Admin and lawyers: email + password hashed with **Argon2id** + 2-step OTP. The account locks after repeated failures.
 - Tokens: short-lived access token (15 min) + rotating refresh token (stored hashed, revocable). Both go in **httpOnly, Secure, SameSite cookies**. No tokens in `localStorage`.
@@ -39,7 +40,7 @@ Owner's requirement (24 Dec 2026): full security, customer data encrypted, every
 - Payments: amounts are always computed on the server. Verify the Razorpay signature and the webhook signature, and use idempotency keys so a payment is never counted twice.
 
 ### 1.5 Logging, audit, DPDP
-- **No personal data in logs**: a redaction filter masks mobile, email, names and tokens.
+- **No personal data in logs**: a redaction filter masks mobile, email, names and tokens. Web access logs keep the client IP for 180 days (CERT-In), never query strings or headers.
 - An `audit_log` row is written for every admin or lawyer action (who, what, when, before/after IDs).
 - Retention jobs delete documents and personal data as the privacy notice promises (documents: 90 days after the order closes).
 - Data breach runbook: contain → assess → notify the Data Protection Board and affected users as the DPDP Rules require.

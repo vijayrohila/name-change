@@ -31,7 +31,7 @@ import { PrismaService } from '../core/prisma.service.js';
 import { afterCursor, decodeCursor, encodeCursor } from '../portals/cursor.js';
 import { NotificationService } from '../messaging/notification.service.js';
 import { COURIER_SELECT, presentCourier } from './couriers.service.js';
-import { caseOf, tellCaseLawyer, WITH_LAWYER } from './case-access.js';
+import { assertConsent, caseOf, tellCaseLawyer, WITH_LAWYER } from './case-access.js';
 
 /** Unpaid orders one customer may keep open (stops abuse of the order and upload endpoints). */
 const MAX_UNPAID_ORDERS = 10;
@@ -244,6 +244,7 @@ export class OrdersService {
     const db = this.prisma.db;
     const o = await db.order.findFirst({ where: { id: orderId, customerId }, select: { state: true, stageKey: true, serviceId: true, plan: { select: { code: true } } } });
     if (!o) throw new NotFoundException({ code: 'ORDER_NOT_FOUND', message: 'Order not found.' });
+    await assertConsent(db, customerId);
     const service = await this.catalogue.get(o.serviceId, { includeInactive: true });
     const stages = service ? stagesForPlan(service.config.stages, o.plan?.code ?? null) : [];
     if (!stages.some((s) => ADDRESS_STAGES.includes(s.key))) throw bad('DELIVERY_NOT_ALLOWED', 'This service has no delivery.');

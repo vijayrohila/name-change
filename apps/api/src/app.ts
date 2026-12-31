@@ -8,6 +8,7 @@ import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fa
 import { ThrottlerModule } from '@nestjs/throttler';
 import { randomUUID } from 'node:crypto';
 import { AuthModule } from './auth/auth.module.js';
+import { acceptSealedBodies } from './auth/sealed-body.js';
 import type { Env } from './config/env.js';
 import { CoreModule, type CoreOverrides } from './core/core.module.js';
 import { AllExceptionsFilter } from './core/exception.filter.js';
@@ -95,6 +96,8 @@ export async function createApp(env: Env, overrides: CoreOverrides = {}): Promis
     allowedHeaders: ['Content-Type'],
     maxAge: 600,
   });
+  // login and signup bodies arrive encrypted (auth/sealed-body.ts)
+  acceptSealedBodies(app.getHttpAdapter().getInstance(), { plaintextOk: env.AUTH_PLAINTEXT_OK });
   app.setGlobalPrefix('api');
   app.useGlobalPipes(new StandardSchemaValidationPipe());
   app.useGlobalFilters(new AllExceptionsFilter());

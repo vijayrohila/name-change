@@ -20,7 +20,7 @@ export type LawyerWorkType = (typeof LAWYER_WORK_TYPES)[number];
 export const LANGUAGES = ['EN', 'HI'] as const;
 
 /** Version of the privacy notice shown with the consent box. Bump it when the notice text changes. */
-export const PRIVACY_NOTICE_VERSION = '2026-12-v3'; // v2: SMS by AWS, WhatsApp by Meta; v3: one advocate handles the case and checks the documents
+export const PRIVACY_NOTICE_VERSION = '2026-12-v4'; // v2: SMS by AWS, WhatsApp by Meta; v3: one advocate handles the case and checks the documents; v4: access logs kept 180 days
 
 // ───────────── Auth request bodies (strict: unknown keys are rejected) ─────────────
 
@@ -77,3 +77,4 @@ export const adminOrderListQuerySchema = z.strictObject({
   q: z.string().trim().min(1).max(254).optional(),
 });
 export type AdminOrderListQuery = z.infer<typeof adminOrderListQuerySchema>;
+export * from './sealed.js';

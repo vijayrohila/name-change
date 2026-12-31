@@ -1,5 +1,8 @@
 'use client';
 
+// the sub-path: without the schemas (zod), which every page would otherwise load
+import { sealBody, SEALED_PATHS, type SealKey } from '@naamsaathi/shared/sealed';
+
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { config as zodConfig, z } from 'zod';
 import { FormError, PasswordField, SubmitButton, TextField, useForm } from './form';
@@ -57,6 +60,13 @@ export interface Me {
   passwordChangeRequired?: boolean;
 }
 
+/** A fresh key each time: logins are rare, and the API's key changes when it restarts. */
+async function sealFor(base: string, path: string, body: unknown) {
+  const res = await fetch(`${base}/api/auth/key`, { cache: 'no-store' });
+  if (!res.ok) throw new Error('no key');
+  return sealBody((await res.json()) as SealKey, path, body);
+}
+
 export function ApiProvider({ children, panel }: { children: React.ReactNode; panel: PanelConfig }) {
   const refreshing = useRef<Promise<boolean> | null>(null);
   const [me, setMe] = useState<Me | null>(null);
@@ -71,13 +81,15 @@ export function ApiProvider({ children, panel }: { children: React.ReactNode; pa
 
   const call = useCallback<Call>(
     async (path, init = {}) => {
-      const send = () =>
+      // login and signup bodies are encrypted before they leave the browser
+      const sealed = init.body !== undefined && SEALED_PATHS.includes(path);
+      const send = async () =>
         fetch(`${API_BASE}/api${path}`, {
           method: init.method ?? 'GET',
           credentials: 'include',
           cache: 'no-store',
           headers: init.body !== undefined ? { 'content-type': 'application/json' } : undefined,
-          body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+          body: init.body !== undefined ? JSON.stringify(sealed ? await sealFor(API_BASE, path, init.body) : init.body) : undefined,
         });
       let res: Response;
       try {

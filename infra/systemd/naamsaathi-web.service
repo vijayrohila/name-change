@@ -21,6 +21,8 @@ RestartSec=3
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
+# same user as the API: the website must not be able to open the API's secrets either
+InaccessiblePaths=-/srv/naamsaathi/.env -/srv/naamsaathi/.env.deploy
 PrivateTmp=true
 PrivateDevices=true
 ProtectKernelTunables=true

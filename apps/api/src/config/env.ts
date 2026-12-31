@@ -32,6 +32,8 @@ export const envSchema = z
     OTP_TTL_SECONDS: z.coerce.number().int().min(60).max(900).default(300),
     /** Development only: print OTP codes to the console instead of sending them. */
     OTP_DEV_ECHO: z.stringbool().default(false),
+    /** Development only (scripts and curl): accept unencrypted login and signup bodies. */
+    AUTH_PLAINTEXT_OK: z.stringbool().default(false),
     /** most login codes the whole system sends in an hour (SMS bill protection) */
     OTP_GLOBAL_HOURLY_MAX: z.coerce.number().int().min(10).max(100_000).default(500),
     /** address the API listens on: Caddy on the same server is the only client */
@@ -110,6 +112,9 @@ export const envSchema = z
   .superRefine((e, ctx) => {
     if (e.NODE_ENV === 'production' && e.OTP_DEV_ECHO) {
       ctx.addIssue({ code: 'custom', path: ['OTP_DEV_ECHO'], message: 'must be false in production' });
+    }
+    if (e.NODE_ENV === 'production' && e.AUTH_PLAINTEXT_OK) {
+      ctx.addIssue({ code: 'custom', path: ['AUTH_PLAINTEXT_OK'], message: 'must be false in production' });
     }
     if (e.NODE_ENV === 'production') {
       for (const k of [

@@ -4,6 +4,7 @@
  * balance, completion — plus cancelling. Razorpay is the fake server; files go to memory.
  */
 import { STEP_TASKS, stepMissing } from '@naamsaathi/shared';
+import { PRIVACY_NOTICE_VERSION } from '@naamsaathi/shared';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { seedCatalogue } from '../src/catalogue/seed.js';
 import { AAD } from '../src/core/crypto.service.js';
@@ -159,6 +160,20 @@ describe('a Gazette case from start to finish', () => {
     expect((await lawyerPost('advance', { fromStageKey: 'NEWSPAPER_PUBLISHED' })).json().code).toBe('ORDER_NOT_ACTIVE');
     expect((await lawyerPost('resume')).json()).toEqual({ state: 'IN_PROGRESS', stageKey: 'NEWSPAPER_PUBLISHED' });
     expect(updatesFor(orderId).slice(-3)).toEqual(['STAGE_CHANGED', 'ON_HOLD', 'RESUMED']);
+  });
+
+  it('consent withdrawn: the lawyer can neither see nor move the case until it is given again', async () => {
+    const privacy = (path: string, body?: object) => h.call('POST', `/api/customer/privacy/consents/processing${path}`, { cookie: priya, body });
+    const get = (url: string) => h.call('GET', url, { cookie: lawyer.cookie });
+    expect((await privacy('/withdraw')).statusCode).toBeLessThan(300);
+    expect((await get(`/api/lawyer/orders/${orderId}`)).statusCode).toBe(404);
+    expect((await lawyerPost('resume')).statusCode).toBe(404);
+    expect((await lawyerPost('drafts', { kind: 'affidavit', body: 'x'.repeat(30) })).statusCode).toBe(404);
+    expect((await get(`/api/lawyer/tasks/${taskId}`)).json()).toMatchObject({ consentWithdrawn: true, orderId: null, note: null });
+
+    expect((await privacy('', { processing: true, noticeVersion: PRIVACY_NOTICE_VERSION, language: 'EN' })).statusCode).toBeLessThan(300);
+    expect((await get(`/api/lawyer/tasks/${taskId}`)).json()).toMatchObject({ consentWithdrawn: false, orderId });
+    expect((await lawyerPost('resume')).json()).toMatchObject({ state: 'IN_PROGRESS' });
   });
 
   it('the last step needs the balance paid, then the case completes', async () => {

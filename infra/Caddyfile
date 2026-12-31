@@ -1,22 +1,46 @@
 # Caddy gets and renews HTTPS certificates automatically.
 # Point these DNS A records at the Lightsail static IP first.
 
+# Access log of every site, kept 180 days (CERT-In). Client IP, time, method, path and status only:
+# no query strings (the admin searches by mobile) and no headers.
+(access_log) {
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size 50MiB
+			roll_keep 1000
+			roll_keep_for 4320h
+		}
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp "\?.*$" ""
+				request>headers delete
+				resp_headers delete
+			}
+		}
+	}
+}
+
 naamsaathi.com {
+	import access_log
 	encode gzip
 	reverse_proxy 127.0.0.1:3000
 }
 
 # one address for the site (search engines, and the API only allows naamsaathi.com)
 www.naamsaathi.com {
+	import access_log
 	redir https://naamsaathi.com{uri} permanent
 }
 
 api.naamsaathi.com {
+	import access_log
 	encode gzip
 	reverse_proxy 127.0.0.1:4000
 }
 
 admin.naamsaathi.com {
+	import access_log
 	root * /srv/naamsaathi/apps/admin/out
 	encode gzip
 	# static export with trailing slashes: /orders/ -> /orders/index.html
@@ -40,6 +64,7 @@ admin.naamsaathi.com {
 }
 
 lawyer.naamsaathi.com {
+	import access_log
 	root * /srv/naamsaathi/apps/lawyer/out
 	encode gzip
 	# static export with trailing slashes: /orders/ -> /orders/index.html

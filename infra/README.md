@@ -69,7 +69,9 @@ aws s3api put-bucket-ownership-controls --bucket $B --ownership-controls 'Rules=
 aws s3api put-bucket-versioning --bucket $B --versioning-configuration Status=Enabled
 aws s3api put-bucket-encryption --bucket $B --server-side-encryption-configuration \
   '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"aws:kms","KMSMasterKeyID":"DOCUMENTS_KEY_ID"},"BucketKeyEnabled":true}]}'
-aws s3api put-bucket-policy    --bucket $B --policy file://s3/documents-bucket-policy.json
+# the policy file names naamsaathi-documents: put your bucket's name in. This REPLACES the whole
+# bucket policy, so anything added in the console (e.g. a CloudFront read permission) is removed.
+aws s3api put-bucket-policy    --bucket $B --policy "$(sed "s/naamsaathi-documents/$B/g" s3/documents-bucket-policy.json)"
 aws s3api put-bucket-cors      --bucket $B --cors-configuration file://s3/documents-cors.json
 aws s3api put-bucket-lifecycle-configuration --bucket $B --lifecycle-configuration file://s3/documents-lifecycle.json
 ```
@@ -78,7 +80,7 @@ aws s3api put-bucket-lifecycle-configuration --bucket $B --lifecycle-configurati
 |---|---|
 | `s3/documents-cors.json` | Only our website may POST uploads from the browser |
 | `s3/documents-lifecycle.json` | `incoming/` (uploads never confirmed) emptied after 1 day; deleted documents' old versions gone after 7 days |
-| `s3/documents-bucket-policy.json` | Refuses non-HTTPS access and any encryption other than KMS |
+| `s3/documents-bucket-policy.json` | Refuses non-HTTPS access, and an upload that asks for encryption other than KMS (one that asks for none gets the bucket's default KMS) |
 | `s3/app-iam-policy.json` | The API's only S3 rights: `incoming/*`, `docs/*` (customer documents) and `tasks/*` (lawyers' work) in this bucket, and the bucket's KMS key |
 - Secrets live in `.env` on the server (or AWS SSM Parameter Store), never in git.
 - Turn on automatic security updates for the OS.
@@ -93,6 +95,8 @@ aws s3api put-bucket-lifecycle-configuration --bucket $B --lifecycle-configurati
 | `systemd/naamsaathi-web.service` | The website (Next.js standalone) as a service |
 | `postgres/naamsaathi.conf` | PostgreSQL settings: localhost only, slow-query logging, memory for 2 GB |
 | `deploy.sh` | Pull `main`, install, build everything, migrate, seed the catalogue, restart, health check |
+| `env.deploy.example` | The database owner's password, for `deploy.sh` only |
+| `journald/naamsaathi.conf` | Keeps system and application logs 180 days |
 | `backup-db.sh` | Daily `pg_dump` → gzip → S3 (run by cron) |
 | `s3/` | Documents bucket: CORS, lifecycle, bucket policy, the API's IAM policy |
 
@@ -100,8 +104,9 @@ aws s3api put-bucket-lifecycle-configuration --bucket $B --lifecycle-configurati
 
 Ubuntu 24.04 LTS on Lightsail (Mumbai), 2 GB RAM. Everything runs as the `naamsaathi` user from
 `/srv/naamsaathi`; its home folder is separate (`/home/naamsaathi`), so credentials never land in
-the code folder. Secrets live only in `/srv/naamsaathi/.env` (API, mode 600); the website gets its
-own `/srv/naamsaathi/web.env` with public settings only.
+the code folder. The API's secrets live in `/srv/naamsaathi/.env` and the database owner's
+password in `/srv/naamsaathi/.env.deploy` (only `deploy.sh` reads it), both mode 600; the website gets
+its own `/srv/naamsaathi/web.env` with public settings only.
 
 Lightsail servers cannot have an IAM role, so AWS access uses two IAM users with access keys:
 
@@ -124,7 +129,8 @@ sudo mkdir -p /srv/naamsaathi && sudo chown naamsaathi:naamsaathi /srv/naamsaath
 sudo -u naamsaathi git clone https://github.com/vijayrohila/name-change.git /srv/naamsaathi
 sudo -u naamsaathi cp /srv/naamsaathi/.env.example /srv/naamsaathi/.env          # then fill it in
 sudo -u naamsaathi cp /srv/naamsaathi/infra/web.env.example /srv/naamsaathi/web.env   # then fill it in
-sudo chmod 600 /srv/naamsaathi/.env /srv/naamsaathi/web.env
+sudo -u naamsaathi cp /srv/naamsaathi/infra/env.deploy.example /srv/naamsaathi/.env.deploy   # then fill it in
+sudo chmod 600 /srv/naamsaathi/.env /srv/naamsaathi/.env.deploy /srv/naamsaathi/web.env
 # backup keys (profile naamsaathi-backup), outside the code folder
 sudo -u naamsaathi aws configure --profile naamsaathi-backup
 
@@ -132,13 +138,17 @@ sudo -u naamsaathi aws configure --profile naamsaathi-backup
 sudo cp /srv/naamsaathi/infra/postgres/naamsaathi.conf /etc/postgresql/16/main/conf.d/
 sudo systemctl restart postgresql
 sudo -u postgres createdb --encoding UTF8 --template template0 naamsaathi
-# edit the two passwords in roles.sql first, then put them in .env (DATABASE_URL, MIGRATE_DATABASE_URL)
+# edit the two passwords in roles.sql first, then: app one in .env (DATABASE_URL), owner one in .env.deploy
 sudo -u postgres psql -v ON_ERROR_STOP=1 -f /srv/naamsaathi/infra/postgres/roles.sql
 
 # services, HTTPS, first deploy, first admin
 sudo cp /srv/naamsaathi/infra/systemd/*.service /etc/systemd/system/ && sudo systemctl daemon-reload
 sudo systemctl enable naamsaathi-api naamsaathi-web
-sudo cp /srv/naamsaathi/infra/Caddyfile /etc/caddy/Caddyfile && sudo systemctl reload caddy
+sudo cp /srv/naamsaathi/infra/Caddyfile /etc/caddy/Caddyfile
+sudo caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
+sudo chown -R caddy:caddy /var/log/caddy && sudo systemctl restart caddy   # validate may create the log as root
+sudo mkdir -p /etc/systemd/journald.conf.d && sudo cp /srv/naamsaathi/infra/journald/naamsaathi.conf /etc/systemd/journald.conf.d/
+sudo systemctl restart systemd-journald
 echo 'naamsaathi ALL=(root) NOPASSWD: /usr/bin/systemctl restart naamsaathi-api naamsaathi-web' | sudo tee /etc/sudoers.d/naamsaathi
 sudo -u naamsaathi /srv/naamsaathi/infra/deploy.sh
 sudo -u naamsaathi bash -c 'cd /srv/naamsaathi && npm run admin:create -w @naamsaathi/api -- --email you@example.com --name "Your Name"'
@@ -146,6 +156,11 @@ sudo -u naamsaathi bash -c 'cd /srv/naamsaathi && npm run admin:create -w @naams
 # daily backup (cron of the naamsaathi user)
 sudo -u naamsaathi crontab -l 2>/dev/null; echo '30 3 * * * /srv/naamsaathi/infra/backup-db.sh >> /srv/naamsaathi/backup.log 2>&1' | sudo -u naamsaathi crontab -
 ```
+
+**Logs** are kept 180 days (CERT-In): web traffic in `/var/log/caddy/access.log` (rotated files
+beside it), the applications and system in the journal. They stay on this server: copy them off (for
+example with the weekly snapshot) if they must survive losing it. Keep the clock synced
+(`timedatectl`).
 
 Updates later: `sudo -u naamsaathi /srv/naamsaathi/infra/deploy.sh`. Logs: `journalctl -u naamsaathi-api -f`.
 

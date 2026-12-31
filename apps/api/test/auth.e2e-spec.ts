@@ -4,7 +4,7 @@
  */
 import { ENV } from '../src/config/env.js';
 import type { PrismaClient } from '@naamsaathi/db';
-import { PRIVACY_NOTICE_VERSION } from '@naamsaathi/shared';
+import { PRIVACY_NOTICE_VERSION, sealBody, type SealKey } from '@naamsaathi/shared';
 import { AAD, AAD_ROW, type CryptoService } from '../src/core/crypto.service.js';
 import { createStaffAccount, StaffAccountExistsError } from '../src/users/staff-accounts.js';
 import { cookiesOf, jar, startHarness, type Harness } from './harness.js';
@@ -274,21 +274,21 @@ describe('admin and lawyer login (password + OTP)', () => {
   });
 
   it('5 wrong passwords lock that address only; the real owner can still log in from elsewhere', async () => {
-    const from = (ip: string, pw: string) => h.app.inject({ method: 'POST', url: '/api/auth/staff/login', payload: { email: lawyerEmail, password: pw }, remoteAddress: ip });
+    const from = (ip: string, pw: string) => h.call('POST', '/api/auth/staff/login', { body: { email: lawyerEmail, password: pw }, ip });
     await db.otpChallenge.deleteMany({}); // a code was sent moments ago: skip the 30-second resend wait
     for (let i = 0; i < 5; i++) expect((await from('203.0.113.7', 'wrong password ' + i)).statusCode).toBe(401);
     expect((await from('203.0.113.7', password)).statusCode).toBe(401); // this address is locked out
     expect((await from('198.51.100.20', password)).statusCode).toBe(200); // the owner, elsewhere, is not
     // unknown emails leave the same trace (no way to tell staff emails by timing or behaviour)
     const before = await db.staffLoginFailure.count();
-    await h.app.inject({ method: 'POST', url: '/api/auth/staff/login', payload: { email: 'nobody@nowhere.example', password: 'whatever it is' }, remoteAddress: '203.0.113.8' });
+    await h.call('POST', '/api/auth/staff/login', { body: { email: 'nobody@nowhere.example', password: 'whatever it is' }, ip: '203.0.113.8' });
     expect(await db.staffLoginFailure.count()).toBe(before + 1);
   });
 
   it('a flood from many addresses (50 an hour) locks the account itself', async () => {
     await db.otpChallenge.deleteMany({});
-    for (let i = 0; i < 50; i++) await h.app.inject({ method: 'POST', url: '/api/auth/staff/login', payload: { email: lawyerEmail, password: 'flood ' + i }, remoteAddress: `192.0.2.${i + 1}` });
-    const res = await h.app.inject({ method: 'POST', url: '/api/auth/staff/login', payload: { email: lawyerEmail, password }, remoteAddress: '198.51.100.21' });
+    for (let i = 0; i < 50; i++) await h.call('POST', '/api/auth/staff/login', { body: { email: lawyerEmail, password: 'flood ' + i }, ip: `192.0.2.${i + 1}` });
+    const res = await h.call('POST', '/api/auth/staff/login', { body: { email: lawyerEmail, password }, ip: '198.51.100.21' });
     expect(res.statusCode).toBe(401);
     await db.staffLoginFailure.deleteMany({});
   });
@@ -358,5 +358,27 @@ describe('one browser, three apps', () => {
     expect(r.json().code).toBe('WRONG_PANEL');
     expect((await staffIn('admin', 'rakesh@law.example')).json().code).toBe('WRONG_PANEL');
     expect(cookies).toEqual({});
+  });
+});
+
+describe('login and signup bodies are encrypted', () => {
+  const server = () => h.app.getHttpAdapter().getInstance();
+  const post = (path: string, payload: object) => server().inject({ method: 'POST', url: `/api${path}`, payload });
+  const key = async () => (await server().inject({ method: 'GET', url: '/api/auth/key' })).json() as SealKey;
+  const login = { email: 'nobody@example.com', password: 'a-long-password' };
+
+  it('refuses a plain body, a tampered one, an old one and one sealed for another route', async () => {
+    expect((await post('/auth/staff/login', login)).json().code).toBe('ENCRYPTION_REQUIRED');
+    const good = await sealBody(await key(), '/auth/staff/login', login);
+    expect(JSON.stringify(good)).not.toContain('nobody@example.com');
+    const flipped = Buffer.from(good.data, 'base64');
+    flipped[0] = flipped[0]! ^ 1;
+    expect((await post('/auth/staff/login', { ...good, data: flipped.toString('base64') })).json().code).toBe('ENCRYPTION_INVALID');
+    const old = await sealBody({ ...(await key()), now: Date.now() - 10 * 60_000 }, '/auth/staff/login', login);
+    expect((await post('/auth/staff/login', old)).json().code).toBe('ENCRYPTION_INVALID');
+    const elsewhere = await sealBody(await key(), '/auth/staff/verify', login);
+    expect((await post('/auth/staff/login', elsewhere)).json().code).toBe('ENCRYPTION_INVALID');
+    // the good one reaches the login itself (which then says the person is unknown)
+    expect((await post('/auth/staff/login', good)).statusCode).toBe(401);
   });
 });

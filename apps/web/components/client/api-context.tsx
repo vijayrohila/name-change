@@ -1,5 +1,8 @@
 'use client';
 
+// the sub-path: without the schemas (zod), which every page would otherwise load
+import { sealBody, SEALED_PATHS, type SealKey } from '@naamsaathi/shared/sealed';
+
 import { createContext, useCallback, useContext, useMemo, useRef } from 'react';
 import { config as zodConfig } from 'zod';
 import type { Lang } from '@/lib/i18n';
@@ -22,6 +25,13 @@ type Call = <T>(path: string, init?: { method?: 'GET' | 'POST' | 'PATCH' | 'DELE
 
 const Ctx = createContext<{ call: Call; apiBase: string; lang: Lang } | null>(null);
 
+/** A fresh key each time: logins are rare, and the API's key changes when it restarts. */
+async function sealFor(base: string, path: string, body: unknown) {
+  const res = await fetch(`${base}/api/auth/key`, { cache: 'no-store' });
+  if (!res.ok) throw new Error('no key');
+  return sealBody((await res.json()) as SealKey, path, body);
+}
+
 export function ApiProvider({ apiBase, lang, children }: { apiBase: string; lang: Lang; children: React.ReactNode }) {
   const base = apiBase.replace(/\/$/, '');
   const refreshing = useRef<Promise<boolean> | null>(null);
@@ -39,12 +49,14 @@ export function ApiProvider({ apiBase, lang, children }: { apiBase: string; lang
 
   const call = useCallback<Call>(
     async (path, init = {}) => {
-      const send = () =>
+      // login and signup bodies are encrypted before they leave the browser
+      const sealed = init.body !== undefined && SEALED_PATHS.includes(path);
+      const send = async () =>
         fetch(`${base}/api${path}`, {
           method: init.method ?? 'GET',
           credentials: 'include',
           headers: init.body !== undefined ? { 'content-type': 'application/json' } : undefined,
-          body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+          body: init.body !== undefined ? JSON.stringify(sealed ? await sealFor(base, path, init.body) : init.body) : undefined,
           cache: 'no-store',
         });
       let res: Response;

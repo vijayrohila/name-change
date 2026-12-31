@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
 import { changePasswordSchema, type ChangePassword } from '@naamsaathi/shared';
 import { Throttle } from '@nestjs/throttler';
 import {
@@ -13,6 +13,7 @@ import {
 } from '@naamsaathi/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { AuthService } from './auth.service.js';
+import { sealKey } from './sealed-body.js';
 import { clearAuthCookies, readToken, setAuthCookies } from './cookies.js';
 import { AllowPendingPasswordChange, CurrentUser, Public, Roles, type AuthUser } from './decorators.js';
 import type { RequestMeta } from './session.service.js';
@@ -28,6 +29,12 @@ const metaOf = (req: FastifyRequest): RequestMeta => ({
 @Controller('auth')
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
+
+  /** The public key login and signup bodies are encrypted with. */
+  @Get('key')
+  key() {
+    return sealKey();
+  }
 
   // ───────────── customers ─────────────
 

@@ -5,6 +5,11 @@
 set -euo pipefail
 cd /srv/naamsaathi
 
+# The database owner's password lives in its own file, which the services cannot open. Stop before
+# touching anything if it is missing, or still sits in the file the API loads.
+[ -r .env.deploy ] || { echo "missing /srv/naamsaathi/.env.deploy (see infra/env.deploy.example)"; exit 1; }
+! grep -q '^MIGRATE_DATABASE_URL=' .env || { echo "move MIGRATE_DATABASE_URL out of .env into .env.deploy"; exit 1; }
+
 git fetch --quiet origin main
 git reset --hard origin/main
 # Install first, with no secrets in the environment: no dependency's install script can read them.
@@ -27,8 +32,9 @@ npm run build -w @naamsaathi/lawyer
 # database changes with the owner role (the running app's role cannot change tables), then the
 # catalogue (both safe to repeat). Values read from .env without running it as shell code.
 env_value() { sed -n "s/^$1=//p" .env | tail -n 1; }
-DATABASE_URL="$(env_value MIGRATE_DATABASE_URL)" npm run deploy -w @naamsaathi/db
-psql "$(env_value MIGRATE_DATABASE_URL | sed 's/?.*//')" -q -X -v ON_ERROR_STOP=1 -f infra/postgres/grants.sql
+owner_url="$(sed -n 's/^MIGRATE_DATABASE_URL=//p' .env.deploy | tail -n 1)"
+DATABASE_URL="$owner_url" npm run deploy -w @naamsaathi/db
+psql "${owner_url%%\?*}" -q -X -v ON_ERROR_STOP=1 -f infra/postgres/grants.sql
 DATABASE_URL="$(env_value DATABASE_URL)" npm run catalogue:seed -w @naamsaathi/api
 
 sudo systemctl restart naamsaathi-api naamsaathi-web

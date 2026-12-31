@@ -31,6 +31,7 @@ export function useNoticePopup(t: Dictionary): (n: Notice) => void {
 export function failText(t: Dictionary, r: ApiResult<unknown>): string {
   if (r.ok) return '';
   if (r.code === 'STORAGE_UNAVAILABLE') return t.uploadsOff;
+  if (r.code === 'CONSENT_REQUIRED') return t.eConsGone;
   if (r.code === 'PAYMENTS_UNAVAILABLE') return t.paymentsOff;
   if (r.code === 'FILE_TYPE_NOT_ALLOWED') return t.fileType;
   if (r.code === 'FILE_TOO_LARGE') return t.tBig;

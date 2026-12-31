@@ -21,6 +21,8 @@ RestartSec=3
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
+# the database owner's password is for deploys only
+InaccessiblePaths=-/srv/naamsaathi/.env.deploy
 PrivateTmp=true
 PrivateDevices=true
 ProtectKernelTunables=true

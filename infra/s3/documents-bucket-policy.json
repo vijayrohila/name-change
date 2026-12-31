@@ -15,7 +15,10 @@
       "Principal": "*",
       "Action": "s3:PutObject",
       "Resource": "arn:aws:s3:::naamsaathi-documents/*",
-      "Condition": { "StringNotEqualsIfExists": { "s3:x-amz-server-side-encryption": "aws:kms" } }
+      "Condition": {
+        "Null": { "s3:x-amz-server-side-encryption": "false" },
+        "StringNotEquals": { "s3:x-amz-server-side-encryption": "aws:kms" }
+      }
     }
   ]
 }

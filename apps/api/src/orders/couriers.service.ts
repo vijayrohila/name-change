@@ -3,7 +3,7 @@ import type { CourierDirection, Prisma } from '@naamsaathi/db';
 import { ADDRESS_STAGES, CARRIERS, carrierUrl, COLLECT_STAGE, type CarrierKey, type CourierInput } from '@naamsaathi/shared';
 import { PrismaService } from '../core/prisma.service.js';
 import { NotificationService } from '../messaging/notification.service.js';
-import { caseOf, tellCaseLawyer } from './case-access.js';
+import { assertConsent, caseOf, tellCaseLawyer } from './case-access.js';
 import { lockOrder, type Tx } from './progress.js';
 
 type Who = { id: string; role: 'CUSTOMER' | 'LAWYER' };
@@ -50,6 +50,7 @@ export class CouriersService {
       await lockOrder(tx, orderId);
       const o = await tx.order.findFirst({ where: { id: orderId, ...this.mine(who) }, select: { state: true, stageKey: true } });
       if (!o) throw notFound();
+      if (who.role === 'CUSTOMER') await assertConsent(tx, who.id);
       const direction: CourierDirection = o.stageKey === COLLECT_STAGE ? 'FROM_CUSTOMER' : 'TO_CUSTOMER';
       const atStep = who.role === 'LAWYER' ? ADDRESS_STAGES.includes(o.stageKey) : o.stageKey === COLLECT_STAGE;
       if (!['IN_PROGRESS', 'ON_HOLD'].includes(o.state) || !atStep) throw conflict('NO_COURIER_NOW', 'Courier details can be added at the step that collects or sends papers.');

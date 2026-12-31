@@ -18,6 +18,7 @@ interface Task {
   id: string;
   /** set while this lawyer may work on the order */
   orderId: string | null;
+  consentWithdrawn: boolean;
   caseNo: string;
   service: { en: string; hi: string };
   plan: string | null;
@@ -78,7 +79,11 @@ function TaskScreen() {
         </Section>
       ) : null}
 
-      {d.status === 'NEW' ? (
+      {d.consentWithdrawn ? (
+        <p className="alert warn">The customer has withdrawn their consent to use their data. Please stop work on this case: it is closed to you until the NaamSaathi team tells you otherwise.</p>
+      ) : null}
+
+      {d.status === 'NEW' && !d.consentWithdrawn ? (
         <div className="grid2">
           <div>{d.offer ? <WorkAhead offer={d.offer} /> : null}</div>
           <div>
@@ -124,7 +129,7 @@ function TaskScreen() {
         </div>
       ) : null}
 
-      {d.status === 'ACCEPTED' ? <p className="small mut">{COSTS[d.costs ?? ''] ?? 'It is not written down who pays the notary, stamp paper, newspaper, Gazette fee and courier costs. Please ask the NaamSaathi team.'}</p> : null}
+      {d.status === 'ACCEPTED' && !d.consentWithdrawn ? <p className="small mut">{COSTS[d.costs ?? ''] ?? 'It is not written down who pays the notary, stamp paper, newspaper, Gazette fee and courier costs. Please ask the NaamSaathi team.'}</p> : null}
       {d.orderId ? <CaseWork orderId={d.orderId} closed={t.reload} /> : null}
 
       {d.status === 'SUBMITTED' ? <p className="alert ok">This case is closed. Your fee is with the NaamSaathi team for approval.</p> : null}

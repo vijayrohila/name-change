@@ -10,7 +10,7 @@ import 'reflect-metadata';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import type { PrismaClient } from '@naamsaathi/db';
-import { PRIVACY_NOTICE_VERSION } from '@naamsaathi/shared';
+import { PRIVACY_NOTICE_VERSION, sealBody, SEALED_PATHS, type SealKey } from '@naamsaathi/shared';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { LightMyRequestResponse } from 'fastify';
 import { randomBytes } from 'node:crypto';
@@ -101,18 +101,25 @@ export async function startHarness(port: number, extraEnv: Record<string, string
     storage,
     sent,
     updates,
-    call: (method, url, opts = {}) =>
-      app.getHttpAdapter().getInstance().inject({
+    call: async (method, url, opts = {}) => {
+      // login and signup bodies are sealed, as the apps do it
+      const path = url.replace(/^\/api/, '');
+      let body = opts.body;
+      if (method === 'POST' && body && SEALED_PATHS.includes(path)) {
+        body = await sealBody((await app.getHttpAdapter().getInstance().inject({ method: 'GET', url: '/api/auth/key', ...(opts.ip && { remoteAddress: opts.ip }) })).json() as SealKey, path, body);
+      }
+      return app.getHttpAdapter().getInstance().inject({
         method,
         url,
         ...(opts.ip && { remoteAddress: opts.ip }),
-        payload: opts.raw ?? (opts.body as object | undefined),
+        payload: opts.raw ?? (body as object | undefined),
         headers: {
           ...(opts.body || opts.raw ? { 'content-type': 'application/json' } : {}),
           ...(opts.cookie ? { cookie: opts.cookie } : {}),
           ...opts.headers,
         },
-      }),
+      });
+    },
     close: async () => {
       await app.close();
       await server.stop();
